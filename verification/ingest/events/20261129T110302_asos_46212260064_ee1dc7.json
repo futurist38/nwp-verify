@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "asos",
+  "label": "ASOS",
+  "kind": "observation",
+  "issue": "2026112910",
+  "started_kst": "2026-11-29T11:02:58+09:00",
+  "ended_kst": "2026-11-29T11:03:02+09:00",
+  "duration_s": 4.1,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "46212260064",
+  "run_attempt": "1"
+}
