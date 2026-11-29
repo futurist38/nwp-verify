@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gfs",
+  "label": "GFS",
+  "kind": "model",
+  "issue": "2026112906",
+  "started_kst": "2026-11-29T18:28:25+09:00",
+  "ended_kst": "2026-11-29T18:38:25+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GFS]  f126 수신 실패 (건너뜀)\n[GFS]  f138 수신 실패 (건너뜀)\n[GFS]  f150 수신 실패 (건너뜀)\n[GFS]  f162 수신 실패 (건너뜀)\n[GFS]  f174 수신 실패 (건너뜀)\n[GFS]  f186 수신 실패 (건너뜀)\n[GFS]  f198 수신 실패 (건너뜀)\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "46247313787",
+  "run_attempt": "1"
+}
