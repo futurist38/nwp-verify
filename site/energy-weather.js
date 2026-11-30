@@ -3,6 +3,13 @@ const reportFetch=(url,opts)=>window.ENERGY_PREVIEW?.data?.[url.split('?')[0]]?P
 const el=id=>document.getElementById(id);
 const format=d=>`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;
 const clone=o=>JSON.parse(JSON.stringify(o));
+// Preserve edits saved before anomaly boxes became independent objects.
+function migrateAnomalyScene(base,saved){
+ if(!base?.anomalySchema||saved?.anomalySchema)return saved;
+ const out={...saved,anomalySchema:base.anomalySchema,texts:[...(saved.texts||[])]};
+ for(const g of base.texts||[]){if(g.kind!=='anomaly')continue;const n=(base.labels||[]).findIndex(t=>t.anomalyObject===g.id);const box=clone(g);if(n>=0&&Object.hasOwn(saved.labelOverrides||{},n))box.text=saved.labelOverrides[n];if(n>=0&&saved.labelColors?.[n])box.colors=clone(saved.labelColors[n]);out.texts.push(box);}
+ return out;
+}
 const labels={clear:'맑음',sun_cloud_a:'구름조금',sun_cloud_b:'구름많음',cloudy:'흐림',rain:'비',shower:'소나기',snow:'눈',snow_rain_a:'눈·비',thunderstorm:'뇌우',fog:'안개',haze:'연무',dust:'황사',arrow_right:'화살표 →',parentheses:'괄호 (  )'};
 // Editor-only symbols are available for both archived and newly generated reports.
 const editorSymbols={arrow_right:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="76" height="50" viewBox="0 0 76 50"><path d="M2 13 H46 V2 L74 25 L46 48 V37 H2 Z" fill="#ffd1c9" stroke="#c74848" stroke-width="3" stroke-linejoin="round"/></svg>')};
@@ -71,7 +78,8 @@ class ReportEditor {
   const input=this.node('textInput'),text=input.value.replace(/\r\n?/g,'\n').slice(0,200).trim();
   if(!text){this.node('editStatus').textContent='주석 문구를 입력한 뒤 글상자를 삽입해 주세요.';input.focus();return;}
   const prev=replace?this.selectedObject():null;if(prev?.text===text)return;
-  const m=this.textMetrics(text),scale=prev?prev.w/this.textMetrics(prev.text).w:1;
+  if(prev?.kind==='anomaly'){this.remember();prev.text=text;prev.colors=[];this.controls();this.draw();return;}
+   const m=this.textMetrics(text),scale=prev?prev.w/this.textMetrics(prev.text).w:1;
   this.remember();this.scene.texts=this.scene.texts||[];
   const g={id:prev?.id||'text-'+Date.now(),text,x:prev?.x??800,y:prev?.y??(this.page===2?300:450),w:m.w*scale,h:m.h*scale};
   this.constrain(g,'text');
@@ -185,11 +193,11 @@ class ReportEditor {
 
  draw(handles=this.editing){
   this.canvas.hidden=!this.editing&&!this.changed;el('page'+this.page).hidden=this.editing||this.changed;
-  const c=this.ctx;c.clearRect(0,0,1920,1080);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,1920,1080);this.drawPanels();
+  const c=this.ctx;c.clearRect(0,0,1920,1080);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,1920,1080);for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawText(g);this.drawPanels();
   if(this.page===1)for(const b of this.scene.boundaries){const p=b.points;c.beginPath();c.moveTo(...p[0]);c.bezierCurveTo(...p[1],...p[2],...p[3]);c.strokeStyle=b.color;c.lineWidth=b.width;c.stroke();}
   c.save();if(this.page===2){const b=this.bounds();c.beginPath();c.rect(b.x,b.y,b.w,b.h);c.clip();}
   for(let i=0;i<this.scene.groups.length;i++){const g=this.scene.groups[i],im=this.sprites.get(g.src);if(im)c.drawImage(im,g.x,g.y,g.w,g.h);}c.restore();
-  for(const g of this.scene.texts||[])this.drawText(g);
+  for(const g of this.scene.texts||[])if(g.kind!=='anomaly')this.drawText(g);
   if(handles)this.drawSelection();
   if(handles&&this.page===1)for(const [bi,b] of this.scene.boundaries.entries())if(this.selection().some(s=>s.type==='boundary'&&s.index===bi)){c.strokeStyle='#6d28d9';c.lineWidth=1;c.setLineDash([6,6]);c.beginPath();c.moveTo(...b.points[0]);for(const xy of b.points.slice(1))c.lineTo(...xy);c.stroke();c.setLineDash([]);for(const xy of b.points){c.beginPath();c.arc(...xy,8,0,2*Math.PI);c.fillStyle='white';c.fill();c.strokeStyle='#7c3aed';c.lineWidth=3;c.stroke();}}
  }
@@ -198,11 +206,11 @@ class ReportEditor {
   try{
    const r=await reportFetch(`energy/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
    if(!Array.isArray(data.groups)||!Array.isArray(data.boundaries)||!data.palette)throw Error('schema');
-   data.palette={...data.palette,...editorSymbols};data.texts=[];
+   data.palette={...data.palette,...editorSymbols};data.texts=Array.isArray(data.texts)?data.texts:[];
    const bg=await image(`energy/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
    this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;
-   try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=saved;this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
-   this.scene.texts=(Array.isArray(this.scene.texts)?this.scene.texts:[]).filter(g=>g&&typeof g.text==='string'&&g.text.trim()&&g.text.length<=200&&['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0);this.scene.texts.forEach(g=>this.constrain(g,'text'));
+   try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=migrateAnomalyScene(data,saved);this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
+   this.scene.texts=(Array.isArray(this.scene.texts)?this.scene.texts:[]).filter(g=>g&&typeof g.text==='string'&&(g.kind==='anomaly'||g.text.trim())&&g.text.length<=(g.kind==='anomaly'?500:200)&&['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0);this.scene.texts.forEach(g=>this.constrain(g,'text'));
    this.scene.panels=this.scene.panels||clone(data.panels||[]);if(this.page===2){this.scene.boundaries=[];this.scene.panels=[];this.scene.groups.forEach(g=>this.constrain(g));}
    await Promise.all([...this.original.groups,...this.scene.groups,...this.scene.panels.filter(p=>p.updated)].map(g=>this.sprite(g.src)));if(token!==loadToken)return;
    this.node('iconChoice').replaceChildren();for(const name of Object.keys(this.scene.palette)){const option=document.createElement('option');option.value=name;option.textContent=labels[name]||name;this.node('iconChoice').append(option);}

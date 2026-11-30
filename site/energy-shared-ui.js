@@ -17,7 +17,7 @@
  function resolve(ref,ed){if(ref&&typeof ref.palette==='string'&&Object.hasOwn(ed.original.palette,ref.palette))return ed.original.palette[ref.palette];if(Number.isInteger(ref?.original)&&ed.original.groups[ref.original])return ed.original.groups[ref.original].src;if(safeURL(ref?.url))return ref.url;throw Error('Invalid shared image');}
  async function pack(ed,scene,day){
   ed={original:clone(ed.original)};
-  const out={schema:1,groups:[],boundaries:scene.boundaries||[],texts:scene.texts||[],labelOverrides:scene.labelOverrides||{},labelColors:scene.labelColors||{},publicationText:scene.publicationText||'',panels:[]};
+  const out={schema:1,...(scene.anomalySchema?{anomalySchema:scene.anomalySchema}:{}),groups:[],boundaries:scene.boundaries||[],texts:scene.texts||[],labelOverrides:scene.labelOverrides||{},labelColors:scene.labelColors||{},publicationText:scene.publicationText||'',panels:[]};
   for(const g of scene.groups)out.groups.push({...g,src:undefined,image:await source(g.src,ed,day)});
   for(const p of scene.panels||[]){const q={...p};delete q.src;if(p.updated)q.image=await source(p.src,ed,day);out.panels.push(q);}
   if(JSON.stringify(out).length>500000)throw Error('Edit too large');return out;
@@ -29,7 +29,7 @@
   const text=t=>{if(typeof t!=='string'||t.length>500)throw Error('Invalid text');return t;};
   const colors=a=>{if(!Array.isArray(a)||a.length>500)throw Error('Invalid colors');return a.map(x=>['#000000','#e60012','#0074bf','#666666'].includes(x)?x:null);};
   out.groups=list(p.groups,300).map(g=>({...box(g),src:resolve(g.image,ed)}));
-  out.texts=list(p.texts,100).map(g=>({...box(g),text:text(g.text),colors:colors(g.colors||[])}));
+  out.texts=list(p.texts,100).map(g=>({...box(g),text:text(g.text),colors:colors(g.colors||[]),...(g.kind==='anomaly'&&['hot','cold'].includes(g.tone)?{kind:'anomaly',tone:g.tone}:{})}));
   out.boundaries=ed.page===2?[]:list(p.boundaries,100).map(b=>{if(!/^#[0-9a-f]{6}$/i.test(b.color)||!Number.isFinite(b.width)||b.width<0||b.width>30)throw Error('Invalid boundary');return {color:b.color,width:b.width,points:list(b.points,4).map(x=>{if(!Array.isArray(x)||x.length!==2||!x.every(v=>Number.isFinite(v)&&Math.abs(v)<5000))throw Error('Invalid point');return x;})};});
   if(out.boundaries.some(b=>b.points.length!==4))throw Error('Invalid points');
   out.labelOverrides={};out.labelColors={};
@@ -37,6 +37,7 @@
   for(const [i,v] of Object.entries(p.labelColors||{}))if(/^\d+$/.test(i)&&out.labels?.[i])out.labelColors[i]=colors(v);
   out.publicationText=text(p.publicationText||'');
   if(ed.page===1)for(const q of list(p.panels,2)){const panel=out.panels.find(x=>x.id===q.id);if(!panel)throw Error('Invalid panel');for(const k of ['timeText','titleText','time'])if(q[k]!==undefined)panel[k]=text(q[k]);if(q.updated){panel.src=resolve(q.image,ed);panel.updated=true;panel.custom=!!q.custom;}}
+  if(ed.original.anomalySchema&&!p.anomalySchema){delete out.anomalySchema;return migrateAnomalyScene(ed.original,out);}
   return out;
  }
  async function apply(ed,scene,day,token){
@@ -70,7 +71,7 @@
   const reset=ed.node('reset').onclick;ed.node('reset').onclick=()=>{reset();note(ed,'자동 배치로 초기화했습니다. 모두에게 반영하려면 공유 저장을 눌러 주세요.');};
   const reload=document.createElement('button');reload.type='button';reload.className='shared-reload';reload.textContent='공유본 다시 불러오기';reload.onclick=async()=>{if(st(ed)?.busy)return;if(ed.editing&&!window.confirm('현재 화면 대신 최신 공유본을 불러올까요?'))return;await load(ed);};
   ed.node('editStatus').before(reload);
-  const local=document.createElement('button');local.type='button';local.textContent='이 브라우저 저장본 불러오기';local.onclick=async()=>{if(st(ed)?.busy||!ed.scene)return;try{if(!await unlock())return;const raw=JSON.parse(localStorage.getItem(ed.storageKey()));if(!raw){note(ed,'이 브라우저에 저장된 편집이 없습니다.');return;}const scene={...clone(ed.original),...raw,palette:clone(ed.original.palette),labels:clone(ed.original.labels||[])};await apply(ed,scene,ed.day,loadToken);note(ed,'브라우저 저장본을 불러왔습니다. 확인 후 공유 저장을 눌러 주세요.');}catch{note(ed,'브라우저 저장본을 불러오지 못했습니다.');}};
+  const local=document.createElement('button');local.type='button';local.textContent='이 브라우저 저장본 불러오기';local.onclick=async()=>{if(st(ed)?.busy||!ed.scene)return;try{if(!await unlock())return;const raw=JSON.parse(localStorage.getItem(ed.storageKey()));if(!raw){note(ed,'이 브라우저에 저장된 편집이 없습니다.');return;}const scene={...clone(ed.original),...migrateAnomalyScene(ed.original,raw),palette:clone(ed.original.palette),labels:clone(ed.original.labels||[])};await apply(ed,scene,ed.day,loadToken);note(ed,'브라우저 저장본을 불러왔습니다. 확인 후 공유 저장을 눌러 주세요.');}catch{note(ed,'브라우저 저장본을 불러오지 못했습니다.');}};
   ed.node('editorControls').append(local);
  }
 })();
