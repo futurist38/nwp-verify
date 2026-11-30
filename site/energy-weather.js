@@ -30,6 +30,17 @@ function resizedGroupRect(start,corner,x,y,bounds,maxWidth=800){
  const w=start.w*scale,h=start.h*scale;
  return {x:east?ax:ax-w,y:south?ay:ay-h,w,h};
 }
+// Unlike weather icons, anomaly boxes can span several dates without scaling their text.
+function resizedAnomalyRect(start,handle,x,y,b){
+ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+ let l=start.x,r=start.x+start.w,t=start.y,bot=start.y+start.h;
+ const minW=Math.min(140,start.w),minH=Math.min(48,start.h);
+ if(handle.includes('w'))l=clamp(x,b.x,r-minW);
+ if(handle.includes('e'))r=clamp(x,l+minW,b.x+b.w);
+ if(handle.includes('n'))t=clamp(y,b.y,bot-minH);
+ if(handle.includes('s'))bot=clamp(y,t+minH,b.y+b.h);
+ return {x:l,y:t,w:r-l,h:bot-t};
+}
 class ReportEditor {
  constructor(page){
   this.page=page;this.node=id=>el(id+(page===2?'2':''));
@@ -125,7 +136,7 @@ class ReportEditor {
  }
  pointerMove(e){
   if(!this.editing||!this.scene)return;const [x,y]=this.point(e);
-  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
   if(this.drag.type==='resize')Object.assign(this.objects(this.drag.objectType)[this.drag.index],resizedGroupRect(this.drag.start,this.drag.corner,x,y,this.bounds(this.drag.objectType),this.drag.objectType==='text'?1904:800));
   else if(this.drag.type==='point'&&this.page===1)this.scene.boundaries[this.drag.b].points[this.drag.p]=[Math.max(0,Math.min(1920,x)),Math.max(90,Math.min(1025,y))];
   else if(['group','text'].includes(this.drag.type)){const g=this.objects(this.drag.type)[this.drag.index];g.x=x-this.drag.dx;g.y=y-this.drag.dy;this.constrain(g,this.drag.type);}
@@ -252,7 +263,8 @@ Object.assign(ReportEditor.prototype,{
   if(isText)this.node('textTools').hidden=false;
   else if(count)this.node('textTools').hidden=true;
  },
- selectionHandles(){const g=this.selectionRect();return g?[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]]:[];},
+ singleAnomaly(){const list=this.selection();return list.length===1&&list[0].type==='text'&&this.objects('text')[list[0].index]?.kind==='anomaly';},
+ selectionHandles(){const g=this.selectionRect();if(!g)return [];const handles=[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]];if(this.singleAnomaly())handles.push(['w',g.x,g.y+g.h/2],['e',g.x+g.w,g.y+g.h/2],['n',g.x+g.w/2,g.y],['s',g.x+g.w/2,g.y+g.h]);return handles;},
  drawSelection(){
   const g=this.selectionRect();if(!g)return;const c=this.ctx,unit=1920/Math.max(1,this.canvas.getBoundingClientRect().width);
   c.save();c.strokeStyle='#2769b0';c.fillStyle='#fff';c.lineWidth=1.5*unit;c.setLineDash([5*unit,3*unit]);
@@ -275,7 +287,7 @@ Object.assign(ReportEditor.prototype,{
  pointerDown(e){
   if(!this.editing||!this.scene)return;activeEditor=this;this.canvas.focus({preventScroll:true});const [x,y]=this.point(e);this.drag=null;
   const multi=e.ctrlKey||e.metaKey,corner=multi?null:this.handleAt(x,y,e.pointerType);
-  if(corner){this.drag={type:'multiResize',corner,box:this.selectionRect(),items:this.snapshotSelection(),remembered:false};}
+  if(corner){this.drag={type:this.singleAnomaly()?'anomalyResize':'multiResize',corner,box:this.selectionRect(),items:this.snapshotSelection(),remembered:false};}
   else{
    let point=null;if(!multi&&this.selection().length===1&&this.selected.type==='boundary'){const b=this.objects('boundary')[this.selected.index];const k=b.points.findIndex(p=>Math.hypot(x-p[0],y-p[1])<15);if(k>=0)point={index:this.selected.index,k};}
    if(point)this.drag={type:'curvePoint',...point,remembered:false};
@@ -292,10 +304,11 @@ Object.assign(ReportEditor.prototype,{
  },
  resizeBounds(){const all=this.selection().map(s=>this.bounds(s.type));return {x:Math.max(...all.map(b=>b.x)),y:Math.max(...all.map(b=>b.y)),w:Math.min(...all.map(b=>b.x+b.w))-Math.max(...all.map(b=>b.x)),h:Math.min(...all.map(b=>b.y+b.h))-Math.max(...all.map(b=>b.y))};},
  pointerMove(e){
-  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
   const d=this.drag;if(!d.remembered){if(d.type==='multiMove'&&Math.hypot(x-d.x,y-d.y)<2)return;this.remember();d.remembered=true;}
   if(d.type==='multiMove')this.moveSnapshot(d.items,x-d.x,y-d.y);
-  if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
+  if(d.type==='anomalyResize'){const r=resizedAnomalyRect(d.box,d.corner,x,y,this.resizeBounds());Object.assign(this.objects('text')[d.items[0].index],r);}
+   if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
   if(d.type==='curvePoint'){const b=this.bounds();this.objects('boundary')[d.index].points[d.k]=[Math.max(b.x,Math.min(b.x+b.w,x)),Math.max(b.y,Math.min(b.y+b.h,y))];}
   this.draw();this.node('undo').disabled=!this.history.length;
  },
