@@ -30,6 +30,17 @@ function resizedGroupRect(start,corner,x,y,bounds,maxWidth=800){
  const w=start.w*scale,h=start.h*scale;
  return {x:east?ax:ax-w,y:south?ay:ay-h,w,h};
 }
+// Unlike weather icons, anomaly boxes can span several dates without scaling their text.
+function resizedAnomalyRect(start,handle,x,y,b){
+ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+ let l=start.x,r=start.x+start.w,t=start.y,bot=start.y+start.h;
+ const minW=Math.min(140,start.w),minH=Math.min(48,start.h);
+ if(handle.includes('w'))l=clamp(x,b.x,r-minW);
+ if(handle.includes('e'))r=clamp(x,l+minW,b.x+b.w);
+ if(handle.includes('n'))t=clamp(y,b.y,bot-minH);
+ if(handle.includes('s'))bot=clamp(y,t+minH,b.y+b.h);
+ return {x:l,y:t,w:r-l,h:bot-t};
+}
 class ReportEditor {
  constructor(page){
   this.page=page;this.node=id=>el(id+(page===2?'2':''));
@@ -125,7 +136,7 @@ class ReportEditor {
  }
  pointerMove(e){
   if(!this.editing||!this.scene)return;const [x,y]=this.point(e);
-  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
   if(this.drag.type==='resize')Object.assign(this.objects(this.drag.objectType)[this.drag.index],resizedGroupRect(this.drag.start,this.drag.corner,x,y,this.bounds(this.drag.objectType),this.drag.objectType==='text'?1904:800));
   else if(this.drag.type==='point'&&this.page===1)this.scene.boundaries[this.drag.b].points[this.drag.p]=[Math.max(0,Math.min(1920,x)),Math.max(90,Math.min(1025,y))];
   else if(['group','text'].includes(this.drag.type)){const g=this.objects(this.drag.type)[this.drag.index];g.x=x-this.drag.dx;g.y=y-this.drag.dy;this.constrain(g,this.drag.type);}
@@ -252,7 +263,8 @@ Object.assign(ReportEditor.prototype,{
   if(isText)this.node('textTools').hidden=false;
   else if(count)this.node('textTools').hidden=true;
  },
- selectionHandles(){const g=this.selectionRect();return g?[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]]:[];},
+ singleAnomaly(){const list=this.selection();return list.length===1&&list[0].type==='text'&&this.objects('text')[list[0].index]?.kind==='anomaly';},
+ selectionHandles(){const g=this.selectionRect();if(!g)return [];const handles=[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]];if(this.singleAnomaly())handles.push(['w',g.x,g.y+g.h/2],['e',g.x+g.w,g.y+g.h/2],['n',g.x+g.w/2,g.y],['s',g.x+g.w/2,g.y+g.h]);return handles;},
  drawSelection(){
   const g=this.selectionRect();if(!g)return;const c=this.ctx,unit=1920/Math.max(1,this.canvas.getBoundingClientRect().width);
   c.save();c.strokeStyle='#2769b0';c.fillStyle='#fff';c.lineWidth=1.5*unit;c.setLineDash([5*unit,3*unit]);
@@ -275,7 +287,7 @@ Object.assign(ReportEditor.prototype,{
  pointerDown(e){
   if(!this.editing||!this.scene)return;activeEditor=this;this.canvas.focus({preventScroll:true});const [x,y]=this.point(e);this.drag=null;
   const multi=e.ctrlKey||e.metaKey,corner=multi?null:this.handleAt(x,y,e.pointerType);
-  if(corner){this.drag={type:'multiResize',corner,box:this.selectionRect(),items:this.snapshotSelection(),remembered:false};}
+  if(corner){this.drag={type:this.singleAnomaly()?'anomalyResize':'multiResize',corner,box:this.selectionRect(),items:this.snapshotSelection(),remembered:false};}
   else{
    let point=null;if(!multi&&this.selection().length===1&&this.selected.type==='boundary'){const b=this.objects('boundary')[this.selected.index];const k=b.points.findIndex(p=>Math.hypot(x-p[0],y-p[1])<15);if(k>=0)point={index:this.selected.index,k};}
    if(point)this.drag={type:'curvePoint',...point,remembered:false};
@@ -292,10 +304,11 @@ Object.assign(ReportEditor.prototype,{
  },
  resizeBounds(){const all=this.selection().map(s=>this.bounds(s.type));return {x:Math.max(...all.map(b=>b.x)),y:Math.max(...all.map(b=>b.y)),w:Math.min(...all.map(b=>b.x+b.w))-Math.max(...all.map(b=>b.x)),h:Math.min(...all.map(b=>b.y+b.h))-Math.max(...all.map(b=>b.y))};},
  pointerMove(e){
-  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
   const d=this.drag;if(!d.remembered){if(d.type==='multiMove'&&Math.hypot(x-d.x,y-d.y)<2)return;this.remember();d.remembered=true;}
   if(d.type==='multiMove')this.moveSnapshot(d.items,x-d.x,y-d.y);
-  if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
+  if(d.type==='anomalyResize'){const r=resizedAnomalyRect(d.box,d.corner,x,y,this.resizeBounds());Object.assign(this.objects('text')[d.items[0].index],r);}
+   if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
   if(d.type==='curvePoint'){const b=this.bounds();this.objects('boundary')[d.index].points[d.k]=[Math.max(b.x,Math.min(b.x+b.w,x)),Math.max(b.y,Math.min(b.y+b.h,y))];}
   this.draw();this.node('undo').disabled=!this.history.length;
  },
@@ -440,6 +453,12 @@ Object.assign(ReportEditor.prototype,{
   c.restore();
  },
  draw(handles=this.editing){if(this.scene?.labels)this.changed=true;originalDraw.call(this,handles);},
+ addAnomaly(tone){
+  if(this.page!==2||!this.scene||!this.editing||!['hot','cold'].includes(tone))return;
+  this.remember();this.scene.texts??=[];
+  const box={id:'anomaly-added-'+Date.now(),kind:'anomaly',tone,text:tone==='hot'?'이상고온':'이상저온',x:196,y: tone==='hot'?540:780,w:176,h:140};
+  this.scene.texts.push(box);this.setSelection([{type:'text',index:this.scene.texts.length-1}]);this.controls();this.draw();this.node('editStatus').textContent='추가한 이상기온 박스를 끌어 옮기고 좌우·상하 핸들로 크기를 조절하세요.';
+ },
  buildPalette(){
   for(const target of ['paletteGrid','symbolGrid'])this.node(target).replaceChildren();
   for(const name of Object.keys(this.scene.palette)){
@@ -447,6 +466,7 @@ Object.assign(ReportEditor.prototype,{
    const im=document.createElement('img');im.src=this.scene.palette[name];im.alt='';const label=document.createElement('span');label.textContent=labels[name]||'날씨 아이콘';button.append(im,label);button.onclick=()=>{activeEditor=this;this.node('iconChoice').value=name;this.chooseIcon(false);};this.node(symbol?'symbolGrid':'paletteGrid').append(button);
   }
   const text=document.createElement('button');text.className='palette-item';text.innerHTML='<b style="font-size:20px">T</b><span>글상자</span>';text.onclick=()=>{this.setSelection([]);this.controls();this.draw();this.node('textTools').hidden=false;this.node('textInput').value='';this.node('textInput').focus();};this.node('symbolGrid').append(text);
+  if(this.page===2)for(const [tone,label,color] of [['hot','이상고온','#e60012'],['cold','이상저온','#0074bf']]){const button=document.createElement('button');button.type='button';button.className='palette-item';button.title=label+' 박스 추가';button.setAttribute('aria-label',label+' 박스 추가');const sample=document.createElement('b');sample.textContent='▭';sample.style.cssText='color:'+color+';font-size:28px;line-height:1';const name=document.createElement('span');name.textContent=label;button.append(sample,name);button.onclick=()=>{activeEditor=this;this.addAnomaly(tone);};this.node('symbolGrid').append(button);}
   if(this.page===1){const boundary=document.createElement('button');boundary.className='palette-item';boundary.textContent='경계선';boundary.onclick=()=>this.node('addBoundary').click();this.node('symbolGrid').append(boundary);}
  },
  async load(day,version,token){await originalLoad.call(this,day,version,token);if(this.scene&&token===loadToken){this.buildPalette();if(this.page===1)this.loadSourceChoices(day,version,token);this.node('editStatus').textContent='아이콘을 클릭해 추가하고, 화면에서 선택해 이동·크기 조절하세요.';this.controls();this.draw();}},
