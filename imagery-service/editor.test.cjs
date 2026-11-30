@@ -277,3 +277,14 @@ test('anomaly box side handles resize independently and preserve label size',()=
  assert.equal(t.run("editors[2].scene.texts[0].w"),176);
  assert.equal(t.run("editors[2].scene.texts[0].h"),230);
 });
+
+test('page 2 can insert hot and cold anomaly boxes even when none were forecast',()=>{
+ const t=setup();t.nodes.edit2.click();
+ t.run("editors[2].addAnomaly('hot');editors[2].addAnomaly('cold')");
+ assert.equal(t.run("editors[2].scene.texts.length"),2);
+ assert.equal(t.run("editors[2].scene.texts[0].text"),'이상고온');
+ assert.equal(t.run("editors[2].scene.texts[1].text"),'이상저온');
+ assert.equal(t.run("editors[2].scene.texts[1].tone"),'cold');
+ t.nodes.undo2.click();assert.equal(t.run("editors[2].scene.texts.length"),1);
+ t.nodes.saveLayout2.click();assert.ok([...t.saved.values()].some(v=>JSON.parse(v).texts?.[0]?.kind==='anomaly'));
+});
