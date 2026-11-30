@@ -261,3 +261,19 @@ test('fog lookup rounds to its observed time and applies to lower panel without 
  assert.equal(t.run("editors[1].scene.panels.find(p=>p.id==='satellite').src"),'old-satellite');
 });
 
+
+test('anomaly box side handles resize independently and preserve label size',()=>{
+ const t=setup();t.nodes.edit2.click();
+ t.run("editors[2].scene.texts=[{kind:'anomaly',tone:'hot',text:'이상고온',x:200,y:550,w:176,h:130}];editors[2].setSelection([{type:'text',index:0}]);editors[2].draw()");
+ assert.equal(t.run("editors[2].selectionHandles().length"),8);
+ const font=t.calls.texts.filter(x=>x.text==='이상고온').at(-1).font;
+ t.run("editors[2].pointerDown({clientX:376,clientY:615,pointerId:1,preventDefault(){}});editors[2].pointerMove({clientX:744,clientY:630})");
+ assert.equal(t.run("editors[2].scene.texts[0].w"),544);
+ assert.equal(t.run("editors[2].scene.texts[0].h"),130);
+ assert.equal(t.run("editors[2].scene.texts[0].x"),200);
+ assert.equal(t.calls.texts.filter(x=>x.text==='이상고온').at(-1).font,font);
+ t.nodes.undo2.click();assert.equal(t.run("editors[2].scene.texts[0].w"),176);
+ t.run("editors[2].setSelection([{type:'text',index:0}]);editors[2].pointerDown({clientX:288,clientY:680,pointerId:1,preventDefault(){}});editors[2].pointerMove({clientX:320,clientY:780})");
+ assert.equal(t.run("editors[2].scene.texts[0].w"),176);
+ assert.equal(t.run("editors[2].scene.texts[0].h"),230);
+});
