@@ -453,6 +453,12 @@ Object.assign(ReportEditor.prototype,{
   c.restore();
  },
  draw(handles=this.editing){if(this.scene?.labels)this.changed=true;originalDraw.call(this,handles);},
+ addAnomaly(tone){
+  if(this.page!==2||!this.scene||!this.editing||!['hot','cold'].includes(tone))return;
+  this.remember();this.scene.texts??=[];
+  const box={id:'anomaly-added-'+Date.now(),kind:'anomaly',tone,text:tone==='hot'?'이상고온':'이상저온',x:196,y: tone==='hot'?540:780,w:176,h:140};
+  this.scene.texts.push(box);this.setSelection([{type:'text',index:this.scene.texts.length-1}]);this.controls();this.draw();this.node('editStatus').textContent='추가한 이상기온 박스를 끌어 옮기고 좌우·상하 핸들로 크기를 조절하세요.';
+ },
  buildPalette(){
   for(const target of ['paletteGrid','symbolGrid'])this.node(target).replaceChildren();
   for(const name of Object.keys(this.scene.palette)){
@@ -460,6 +466,7 @@ Object.assign(ReportEditor.prototype,{
    const im=document.createElement('img');im.src=this.scene.palette[name];im.alt='';const label=document.createElement('span');label.textContent=labels[name]||'날씨 아이콘';button.append(im,label);button.onclick=()=>{activeEditor=this;this.node('iconChoice').value=name;this.chooseIcon(false);};this.node(symbol?'symbolGrid':'paletteGrid').append(button);
   }
   const text=document.createElement('button');text.className='palette-item';text.innerHTML='<b style="font-size:20px">T</b><span>글상자</span>';text.onclick=()=>{this.setSelection([]);this.controls();this.draw();this.node('textTools').hidden=false;this.node('textInput').value='';this.node('textInput').focus();};this.node('symbolGrid').append(text);
+  if(this.page===2)for(const [tone,label,color] of [['hot','이상고온','#e60012'],['cold','이상저온','#0074bf']]){const button=document.createElement('button');button.type='button';button.className='palette-item';button.title=label+' 박스 추가';button.setAttribute('aria-label',label+' 박스 추가');const sample=document.createElement('b');sample.textContent='▭';sample.style.cssText='color:'+color+';font-size:28px;line-height:1';const name=document.createElement('span');name.textContent=label;button.append(sample,name);button.onclick=()=>{activeEditor=this;this.addAnomaly(tone);};this.node('symbolGrid').append(button);}
   if(this.page===1){const boundary=document.createElement('button');boundary.className='palette-item';boundary.textContent='경계선';boundary.onclick=()=>this.node('addBoundary').click();this.node('symbolGrid').append(boundary);}
  },
  async load(day,version,token){await originalLoad.call(this,day,version,token);if(this.scene&&token===loadToken){this.buildPalette();if(this.page===1)this.loadSourceChoices(day,version,token);this.node('editStatus').textContent='아이콘을 클릭해 추가하고, 화면에서 선택해 이동·크기 조절하세요.';this.controls();this.draw();}},
