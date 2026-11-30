@@ -29,7 +29,7 @@
   const text=t=>{if(typeof t!=='string'||t.length>500)throw Error('Invalid text');return t;};
   const colors=a=>{if(!Array.isArray(a)||a.length>500)throw Error('Invalid colors');return a.map(x=>['#000000','#e60012','#0074bf','#666666'].includes(x)?x:null);};
   out.groups=list(p.groups,300).map(g=>({...box(g),src:resolve(g.image,ed)}));
-  out.texts=list(p.texts,100).map(g=>({...box(g),text:text(g.text),colors:colors(g.colors||[]),...(g.kind==='anomaly'&&['hot','cold'].includes(g.tone)?{kind:'anomaly',tone:g.tone}:{})}));
+  out.texts=list(p.texts,100).map(g=>({...box(g),text:text(g.text),colors:colors(g.colors||[]),...(g.kind==='anomaly'&&['hot','cold'].includes(g.tone)?{kind:'anomaly',tone:g.tone,...(Number.isFinite(g.labelDx)?{labelDx:Math.max(-1920,Math.min(1920,g.labelDx))}:{}),...(Number.isFinite(g.labelDy)?{labelDy:Math.max(-1080,Math.min(1080,g.labelDy))}:{})}:{})}));
   out.boundaries=ed.page===2?[]:list(p.boundaries,100).map(b=>{if(!/^#[0-9a-f]{6}$/i.test(b.color)||!Number.isFinite(b.width)||b.width<0||b.width>30)throw Error('Invalid boundary');return {color:b.color,width:b.width,points:list(b.points,4).map(x=>{if(!Array.isArray(x)||x.length!==2||!x.every(v=>Number.isFinite(v)&&Math.abs(v)<5000))throw Error('Invalid point');return x;})};});
   if(out.boundaries.some(b=>b.points.length!==4))throw Error('Invalid points');
   out.labelOverrides={};out.labelColors={};
