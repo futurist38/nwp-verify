@@ -71,7 +71,8 @@ class ReportEditor {
   const input=this.node('textInput'),text=input.value.replace(/\r\n?/g,'\n').slice(0,200).trim();
   if(!text){this.node('editStatus').textContent='주석 문구를 입력한 뒤 글상자를 삽입해 주세요.';input.focus();return;}
   const prev=replace?this.selectedObject():null;if(prev?.text===text)return;
-  const m=this.textMetrics(text),scale=prev?prev.w/this.textMetrics(prev.text).w:1;
+  if(prev?.kind==='anomaly'){this.remember();prev.text=text;prev.colors=[];this.controls();this.draw();return;}
+   const m=this.textMetrics(text),scale=prev?prev.w/this.textMetrics(prev.text).w:1;
   this.remember();this.scene.texts=this.scene.texts||[];
   const g={id:prev?.id||'text-'+Date.now(),text,x:prev?.x??800,y:prev?.y??(this.page===2?300:450),w:m.w*scale,h:m.h*scale};
   this.constrain(g,'text');
@@ -185,11 +186,11 @@ class ReportEditor {
 
  draw(handles=this.editing){
   this.canvas.hidden=!this.editing&&!this.changed;el('page'+this.page).hidden=this.editing||this.changed;
-  const c=this.ctx;c.clearRect(0,0,1920,1080);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,1920,1080);this.drawPanels();
+  const c=this.ctx;c.clearRect(0,0,1920,1080);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,1920,1080);for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawText(g);this.drawPanels();
   if(this.page===1)for(const b of this.scene.boundaries){const p=b.points;c.beginPath();c.moveTo(...p[0]);c.bezierCurveTo(...p[1],...p[2],...p[3]);c.strokeStyle=b.color;c.lineWidth=b.width;c.stroke();}
   c.save();if(this.page===2){const b=this.bounds();c.beginPath();c.rect(b.x,b.y,b.w,b.h);c.clip();}
   for(let i=0;i<this.scene.groups.length;i++){const g=this.scene.groups[i],im=this.sprites.get(g.src);if(im)c.drawImage(im,g.x,g.y,g.w,g.h);}c.restore();
-  for(const g of this.scene.texts||[])this.drawText(g);
+  for(const g of this.scene.texts||[])if(g.kind!=='anomaly')this.drawText(g);
   if(handles)this.drawSelection();
   if(handles&&this.page===1)for(const [bi,b] of this.scene.boundaries.entries())if(this.selection().some(s=>s.type==='boundary'&&s.index===bi)){c.strokeStyle='#6d28d9';c.lineWidth=1;c.setLineDash([6,6]);c.beginPath();c.moveTo(...b.points[0]);for(const xy of b.points.slice(1))c.lineTo(...xy);c.stroke();c.setLineDash([]);for(const xy of b.points){c.beginPath();c.arc(...xy,8,0,2*Math.PI);c.fillStyle='white';c.fill();c.strokeStyle='#7c3aed';c.lineWidth=3;c.stroke();}}
  }
@@ -198,7 +199,7 @@ class ReportEditor {
   try{
    const r=await reportFetch(`energy/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
    if(!Array.isArray(data.groups)||!Array.isArray(data.boundaries)||!data.palette)throw Error('schema');
-   data.palette={...data.palette,...editorSymbols};data.texts=[];
+   data.palette={...data.palette,...editorSymbols};data.texts=Array.isArray(data.texts)?data.texts:[];
    const bg=await image(`energy/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
    this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;
    try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=saved;this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
