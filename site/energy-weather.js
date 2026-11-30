@@ -209,6 +209,7 @@ class ReportEditor {
   c.save();if(this.page===2){const b=this.bounds();c.beginPath();c.rect(b.x,b.y,b.w,b.h);c.clip();}
   for(let i=0;i<this.scene.groups.length;i++){const g=this.scene.groups[i],im=this.sprites.get(g.src);if(im)c.drawImage(im,g.x,g.y,g.w,g.h);}c.restore();
   for(const g of this.scene.texts||[])if(g.kind!=='anomaly')this.drawText(g);
+  for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawAnomalyLabel(g);
   if(handles)this.drawSelection();
   if(handles&&this.page===1)for(const [bi,b] of this.scene.boundaries.entries())if(this.selection().some(s=>s.type==='boundary'&&s.index===bi)){c.strokeStyle='#6d28d9';c.lineWidth=1;c.setLineDash([6,6]);c.beginPath();c.moveTo(...b.points[0]);for(const xy of b.points.slice(1))c.lineTo(...xy);c.stroke();c.setLineDash([]);for(const xy of b.points){c.beginPath();c.arc(...xy,8,0,2*Math.PI);c.fillStyle='white';c.fill();c.strokeStyle='#7c3aed';c.lineWidth=3;c.stroke();}}
  }
@@ -271,7 +272,15 @@ Object.assign(ReportEditor.prototype,{
   for(const s of this.selection()){const b=this.objectRect(s);c.strokeRect(b.x,b.y,b.w,b.h);}
   c.setLineDash([]);c.strokeRect(g.x,g.y,g.w,g.h);for(const [,x,y] of this.selectionHandles()){c.fillRect(x-4*unit,y-4*unit,8*unit,8*unit);c.strokeRect(x-4*unit,y-4*unit,8*unit,8*unit);}c.restore();
  },
- hit(x,y){
+ anomalyLabelRect(g){
+   const c=this.ctx;c.save();c.font=`700 24px ${reportFont}`;const w=Math.min(1904,Math.max(128,c.measureText(g.text).width+16));c.restore();
+   const b=this.bounds('text'),dx=Number.isFinite(g.labelDx)?g.labelDx:0,dy=Number.isFinite(g.labelDy)?g.labelDy:0;
+   return {x:Math.max(b.x,Math.min(b.x+b.w-w,g.x+g.w/2-w/2+dx)),y:Math.max(b.y,Math.min(b.y+b.h-36,g.y+dy)),w,h:36};
+  },
+  anomalyLabelHit(x,y){
+   for(let i=this.objects('text').length-1;i>=0;i--){const g=this.objects('text')[i];if(g.kind!=='anomaly')continue;const r=this.anomalyLabelRect(g);if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return {index:i,rect:r};}return null;
+  },
+  hit(x,y){
   for(const type of ['text','group'])for(let i=this.objects(type).length-1;i>=0;i--){const g=this.objects(type)[i];if(x>=g.x&&x<=g.x+g.w&&y>=g.y&&y<=g.y+g.h)return {type,index:i};}
   // Sample the visible Bezier curve, not its empty bounding box.
   for(let i=this.objects('boundary').length-1;i>=0;i--){const p=this.objects('boundary')[i].points;for(let t=0;t<=1;t+=.02){const q=[0,1].map(k=>(1-t)**3*p[0][k]+3*(1-t)**2*t*p[1][k]+3*(1-t)*t*t*p[2][k]+t**3*p[3][k]);if(Math.hypot(x-q[0],y-q[1])<14)return {type:'boundary',index:i};}}
@@ -291,10 +300,11 @@ Object.assign(ReportEditor.prototype,{
   else{
    let point=null;if(!multi&&this.selection().length===1&&this.selected.type==='boundary'){const b=this.objects('boundary')[this.selected.index];const k=b.points.findIndex(p=>Math.hypot(x-p[0],y-p[1])<15);if(k>=0)point={index:this.selected.index,k};}
    if(point)this.drag={type:'curvePoint',...point,remembered:false};
-   else {const hit=this.hit(x,y),list=this.selection();
+   else {const label=this.anomalyLabelHit(x,y);const hit=label?{type:'text',index:label.index}:this.hit(x,y),list=this.selection();
     if(multi){if(hit){const key=selectionKey(hit);this.setSelection(list.some(s=>selectionKey(s)===key)?list.filter(s=>selectionKey(s)!==key):[...list,hit]);}this.controls();this.draw();return;}
-    if(!hit)this.setSelection([]);else if(!list.some(s=>selectionKey(s)===selectionKey(hit)))this.setSelection([hit]);
-    if(hit)this.drag={type:'multiMove',x,y,items:this.snapshotSelection(),remembered:false};
+    if(label){this.setSelection([hit]);this.drag={type:'anomalyLabelMove',index:label.index,x,y,rect:label.rect,remembered:false};}
+    else {if(!hit)this.setSelection([]);else if(!list.some(s=>selectionKey(s)===selectionKey(hit)))this.setSelection([hit]);
+    if(hit)this.drag={type:'multiMove',x,y,items:this.snapshotSelection(),remembered:false};}
    }
   }
   if(this.drag){e.preventDefault();this.canvas.setPointerCapture(e.pointerId);}this.controls();this.draw();
@@ -305,8 +315,13 @@ Object.assign(ReportEditor.prototype,{
  resizeBounds(){const all=this.selection().map(s=>this.bounds(s.type));return {x:Math.max(...all.map(b=>b.x)),y:Math.max(...all.map(b=>b.y)),w:Math.min(...all.map(b=>b.x+b.w))-Math.max(...all.map(b=>b.x)),h:Math.min(...all.map(b=>b.y+b.h))-Math.max(...all.map(b=>b.y))};},
  pointerMove(e){
   if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
-  const d=this.drag;if(!d.remembered){if(d.type==='multiMove'&&Math.hypot(x-d.x,y-d.y)<2)return;this.remember();d.remembered=true;}
+  const d=this.drag;if(!d.remembered){if(['multiMove','anomalyLabelMove'].includes(d.type)&&Math.hypot(x-d.x,y-d.y)<2)return;this.remember();d.remembered=true;}
   if(d.type==='multiMove')this.moveSnapshot(d.items,x-d.x,y-d.y);
+  if(d.type==='anomalyLabelMove'){
+   const g=this.objects('text')[d.index],r=d.rect,b=this.bounds('text');
+   const left=Math.max(b.x,Math.min(b.x+b.w-r.w,r.x+x-d.x)),top=Math.max(b.y,Math.min(b.y+b.h-r.h,r.y+y-d.y));
+   g.labelDx=left+r.w/2-g.x-g.w/2;g.labelDy=top-g.y;
+  }
   if(d.type==='anomalyResize'){const r=resizedAnomalyRect(d.box,d.corner,x,y,this.resizeBounds());Object.assign(this.objects('text')[d.items[0].index],r);}
    if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
   if(d.type==='curvePoint'){const b=this.bounds();this.objects('boundary')[d.index].points[d.k]=[Math.max(b.x,Math.min(b.x+b.w,x)),Math.max(b.y,Math.min(b.y+b.h,y))];}
