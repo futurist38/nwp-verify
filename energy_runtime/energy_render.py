@@ -160,6 +160,9 @@ for i,r in enumerate(records):
   top=min(yy(r[k]) for k in kinds)-62;bottom=max(yy(r[k]) for k in kinds)+60
   lab='이상저온' if cold else '이상고온'
   editor['texts'].append(dict(id=f'anomaly-{i}-{int(cold)}',kind='anomaly',tone='cold' if cold else 'hot',text=lab,x=float(x0+i*cw+4),y=float(top-18),w=float(cw-8),h=float(bottom-top+18)))
+  # Retain legacy label indexes for existing saved edits; the box renders its own label.
+  text(im,(xs[i],top),lab,24,BLUE if cold else RED,bold=True)
+  TEXT_OPS[-1]['anomalyObject']=editor['texts'][-1]['id']
   flags.append({'date':r['date'],'type':lab,'variables':kinds})
 # Four-item legend, reserved above the plotted curves at the upper right.
 # Single-row legend matching the original chart.
@@ -171,7 +174,7 @@ for x,y,color,label,band in [(975,482,'#fbe3d3','최고기온평년범위',True)
 text(im,(1000,975),'평년범위: 일평년 평균 ± 0.43σ  |  이상저온 < P10 · 이상고온 > P90 (1991~2020)',20,'#555555')
 footer(im,'')
 im.save(OUT/'background2.webp',lossless=True)
-editor.update(labels=list(TEXT_OPS),background='background2.webp',width=1920,height=1080,revision=1,
+editor.update(anomalySchema=1,labels=list(TEXT_OPS),background='background2.webp',width=1920,height=1080,revision=1,
               edit_bounds={'x':188,'y':234,'w':1648,'h':210},
               palette={p.stem:uri(p) for p in (ASSETS/'icons').glob('*.png')})
 (OUT/'editor2.json').write_text(json.dumps(editor,ensure_ascii=False),encoding='utf-8')
@@ -187,5 +190,6 @@ for g in editor['texts']:
  d.rectangle((x,y+18,x+w,y+h),outline=color,width=4)
  d.rectangle((x+w/2-64,y,x+w/2+64,y+36),fill='white')
  paint_text(im,dict(x=x+w/2,y=y+18,text=g['text'],size=24,color=color,anchor='mm',bold=True))
-for label in editor['labels']:paint_text(im,label)
+for label in editor['labels']:
+ if not label.get('anomalyObject'):paint_text(im,label)
 im.save(OUT/'02.webp',lossless=True)
