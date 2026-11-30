@@ -145,15 +145,6 @@ vmin=min(values)-2;vmax=max(values)+2
 def yy(v):return 900-(v-vmin)/(vmax-vmin)*310
 for k,color in [('max','#fbe3d3'),('min','#dceaf7')]:
  d.polygon(list(zip(xs,[yy(n[k]['upper']) for n in norm]))+list(zip(xs[::-1],[yy(n[k]['lower']) for n in norm[::-1]])),fill=color)
-# Light anomaly tint over normal bands, below forecast lines and labels.
-shade=Image.new('RGBA',im.size,(0,0,0,0));sd=ImageDraw.Draw(shade)
-for i,r in enumerate(records):
- for cold in [True,False]:
-  kinds=[k for k in ['min','max'] if (r[k]<norm[i][k]['p10'] if cold else r[k]>norm[i][k]['p90'])]
-  if not kinds:continue
-  top=min(yy(r[k]) for k in kinds)-62;bottom=max(yy(r[k]) for k in kinds)+60
-  sd.rectangle((x0+i*cw+4,top,x0+(i+1)*cw-4,bottom),fill=(40,130,235,28) if cold else (235,55,60,28))
-im.paste(shade,(0,0),shade)
 for vals,color in [(high,RED),(low,BLUE)]:
  grid=np.linspace(0,8,401);ys=PchipInterpolator(np.arange(9),vals)(grid)
  smoothline(im,[(xs[0]+g*cw,yy(v)) for g,v in zip(grid,ys)],color,6)
@@ -161,13 +152,14 @@ for vals,color in [(high,RED),(low,BLUE)]:
   x=xs[i];y=yy(v);d.ellipse((x-7,y-7,x+7,y+7),fill=color)
   text(im,(x,y+(-30 if color==RED else 30)),f'{v:.1f}',27,color,bold=True)
 flags=[]
+editor['texts']=[]
 for i,r in enumerate(records):
  for cold in [True,False]:
   kinds=[k for k in ['min','max'] if (r[k]<norm[i][k]['p10'] if cold else r[k]>norm[i][k]['p90'])]
   if not kinds:continue
   top=min(yy(r[k]) for k in kinds)-62;bottom=max(yy(r[k]) for k in kinds)+60
-  color=BLUE if cold else RED;d.rectangle((x0+i*cw+4,top,x0+(i+1)*cw-4,bottom),outline=color,width=4)
-  lab='이상저온' if cold else '이상고온';d.rectangle((xs[i]-64,top-18,xs[i]+64,top+18),fill='white');text(im,(xs[i],top),lab,24,color,bold=True)
+  lab='이상저온' if cold else '이상고온'
+  editor['texts'].append(dict(id=f'anomaly-{i}-{int(cold)}',kind='anomaly',tone='cold' if cold else 'hot',text=lab,x=float(x0+i*cw+4),y=float(top-18),w=float(cw-8),h=float(bottom-top+18)))
   flags.append({'date':r['date'],'type':lab,'variables':kinds})
 # Four-item legend, reserved above the plotted curves at the upper right.
 # Single-row legend matching the original chart.
@@ -186,5 +178,14 @@ editor.update(labels=list(TEXT_OPS),background='background2.webp',width=1920,hei
 for g in editor['groups']:
  layer=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',',1)[1]))).convert('RGBA')
  im.paste(layer,(g['x'],g['y']),layer)
+for g in editor['texts']:
+ x,y,w,h=[g[k] for k in ('x','y','w','h')]
+ cold=g['tone']=='cold';color=BLUE if cold else RED
+ shade=Image.new('RGBA',im.size,(0,0,0,0));sd=ImageDraw.Draw(shade)
+ sd.rectangle((x,y+18,x+w,y+h),fill=(40,130,235,28) if cold else (235,55,60,28))
+ im.paste(shade,(0,0),shade)
+ d.rectangle((x,y+18,x+w,y+h),outline=color,width=4)
+ d.rectangle((x+w/2-64,y,x+w/2+64,y+36),fill='white')
+ paint_text(im,dict(x=x+w/2,y=y+18,text=g['text'],size=24,color=color,anchor='mm',bold=True))
 for label in editor['labels']:paint_text(im,label)
 im.save(OUT/'02.webp',lossless=True)
