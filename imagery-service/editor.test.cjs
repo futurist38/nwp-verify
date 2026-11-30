@@ -288,3 +288,14 @@ test('page 2 can insert hot and cold anomaly boxes even when none were forecast'
  t.nodes.undo2.click();assert.equal(t.run("editors[2].scene.texts.length"),1);
  t.nodes.saveLayout2.click();assert.ok([...t.saved.values()].some(v=>JSON.parse(v).texts?.[0]?.kind==='anomaly'));
 });
+
+test('anomaly label moves independently and remains editable away from box',()=>{
+ const t=setup();t.nodes.edit2.click();
+ t.run("editors[2].scene.texts=[{kind:'anomaly',tone:'hot',text:'이상고온',x:200,y:550,w:360,h:130}];editors[2].draw()");
+ t.run("editors[2].pointerDown({clientX:380,clientY:568,pointerId:1,preventDefault(){}});editors[2].pointerMove({clientX:480,clientY:788})");
+ const g=JSON.parse(t.run("JSON.stringify(editors[2].scene.texts[0])"));
+ assert.deepEqual([g.x,g.y,g.w,g.h],[200,550,360,130]);assert.equal(g.labelDx,100);assert.equal(g.labelDy,220);
+ assert.equal(t.run("editors[2].inlineTarget(480,788).value"),'이상고온');
+ t.nodes.saveLayout2.click();assert.ok([...t.saved.values()].some(v=>JSON.parse(v).texts?.[0]?.labelDy===220));
+ t.nodes.undo2.click();assert.equal(t.run("editors[2].scene.texts[0].labelDy"),undefined);
+});
