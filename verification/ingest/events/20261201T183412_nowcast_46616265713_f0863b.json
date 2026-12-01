@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": "202612010910",
+  "started_kst": "2026-12-01T18:27:47+09:00",
+  "ended_kst": "2026-12-01T18:34:12+09:00",
+  "duration_s": 385.5,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "46616265713",
+  "run_attempt": "1"
+}
