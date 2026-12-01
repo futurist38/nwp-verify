@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gfs",
+  "label": "GFS",
+  "kind": "model",
+  "issue": "2026120112",
+  "started_kst": "2026-12-02T03:07:02+09:00",
+  "ended_kst": "2026-12-02T03:08:32+09:00",
+  "duration_s": 90.1,
+  "status": "partial",
+  "summary": "수신 실패 또는 미완료 자료 있음",
+  "detail": "[GFS] 수신 대상 런: 20261201 12Z\n[GFS]  f228 수신 실패 (건너뜀)\n[GFS]  f240 수신 실패 (건너뜀)\n[GFS] 수신 완료: /home/runner/work/nwp-verify/nwp-verify/data/gfs_0p25_2026120112.grib2 (2.6 MB, 성공 49 / 실패 2 스텝)\n/home/runner/work/nwp-verify/nwp-verify/data/gfs_0p25_2026120112.grib2",
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "46710457736",
+  "run_attempt": "1"
+}
