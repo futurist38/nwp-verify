@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-01T10:44:09+09:00",
+  "ended_kst": "2026-12-01T10:51:46+09:00",
+  "duration_s": 456.9,
+  "status": "failed",
+  "summary": "수신 작업 실패",
+  "detail": "[KIM-NC] 기관키 길이 22자 (정상 22자)\n[KIM-NC] 런 2026113012 지상 55스텝, 요청 505건, 병렬 4\n[KIM-NC]  실패: mcld/0 hf=9: HTTP 504\n[KIM-NC]  실패: tcld/0 hf=12: HTTP 504\n[KIM-NC] 수신 503건 성공 / 2건 실패, 454초\n[KIM-NC] 수신 실패: 완결 관문 실패 — 72h 이내 결손 스텝 [12], 120h 이내 확보 40/41 → 파일 미생성",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "46555205304",
+  "run_attempt": "1"
+}
