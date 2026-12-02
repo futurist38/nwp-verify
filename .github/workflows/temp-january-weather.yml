@@ -19,7 +19,7 @@ jobs:
           import os,json,datetime as d,urllib.request,urllib.parse,concurrent.futures as cf,re,math
           key=os.environ.get("KMA_AUTH_KEY")
           assert key,"KMA credential not configured"
-          cities=[("Seoul",60,127),("Incheon",54,125),("Suwon",60,120),("Wonju",77,122),("Daejeon",67,100),("Daegu",89,90),("Gwangju",58,74),("Busan",99,75)]
+          cities=[("Seoul",60,127),("Incheon",54,125),("Suwon",60,120),("Wonju",77,122),("Daejeon",67,100),("Daegu",89,90),("Gwangju",58,74),("Busan",98,76)]
           dates=[d.date(2026,1,11),d.date(2026,1,18)]
           hosts=["https://apihub-pub.kma.go.kr","https://apihub.kma.go.kr"]
           def fetch(host,day,issue,h):
