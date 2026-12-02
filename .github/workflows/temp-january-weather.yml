@@ -1,0 +1,71 @@
+name: Temporary January weather data retrieval
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/temp-january-weather.yml']
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Read public KMA data (no deployment)
+        env:
+          KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os,json,datetime as d,urllib.request,urllib.parse,concurrent.futures as cf,re
+          key=os.environ.get("KMA_AUTH_KEY")
+          assert key, "KMA credential not configured"
+          host="https://apihub-pub.kma.go.kr"
+          cities=[("Seoul",108,60,127),("Incheon",112,54,125),("Suwon",119,60,120),("Wonju",114,77,122),("Daejeon",133,67,100),("Daegu",143,89,90),("Gwangju",156,58,74),("Busan",159,98,76)]
+          dates=[d.date(2026,1,11),d.date(2026,1,18)]
+          def get(path,params):
+              params=dict(params,authKey=key)
+              req=urllib.request.Request(host+path+"?"+urllib.parse.urlencode(params))
+              with urllib.request.urlopen(req,timeout=35) as r: return r.read().decode("utf-8")
+          def times(day):
+              return [(d.datetime.combine(day,d.time())+d.timedelta(hours=i)).strftime("%Y%m%d%H") for i in range(1,25)]
+          def obs(day,city):
+              name,stn,x,y=city
+              try:
+                  tt=times(day)
+                  s=get("/api/typ01/url/kma_sfctm3.php",dict(tm1=tt[0]+"00",tm2=tt[-1]+"00",stn=stn,help=0))
+                  a={}
+                  for line in s.splitlines():
+                      p=line.split()
+                      if len(p)>11 and re.fullmatch(r"\d{12}",p[0]) and p[1]==str(stn):
+                          v=float(p[11])
+                          if -80<v<65:a[p[0][:10]]=v
+                  return ("obs",str(day),name,[a.get(t) for t in tt])
+              except Exception as e:return ("obs_error",str(day),name,type(e).__name__)
+          def fc(day,issue,city):
+              name,stn,x,y=city
+              prev=day-d.timedelta(days=1)
+              try:
+                  tt=times(day); vals={}; page=1; got=0
+                  while page<=8:
+                      j=json.loads(get("/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst",dict(pageNo=page,numOfRows=1300,dataType="JSON",base_date=prev.strftime("%Y%m%d"),base_time=f"{issue:02d}00",nx=x,ny=y)))
+                      r=j["response"]; code=r["header"]["resultCode"]
+                      if code!="00":return ("forecast_error",str(day),issue,name,str(code))
+                      b=r["body"]; its=b["items"]["item"]
+                      for it in its:
+                          if it["category"]=="TMP":
+                              v=float(it["fcstValue"])
+                              if -80<v<65:vals[it["fcstDate"]+it["fcstTime"][:2]]=v
+                      got+=len(its)
+                      if got>=int(b.get("totalCount",got)) or not its:break
+                      page+=1
+                  return ("forecast",str(day),issue,name,[vals.get(t) for t in tt])
+              except Exception as e:return ("forecast_error",str(day),issue,name,type(e).__name__)
+          tasks=[]
+          with cf.ThreadPoolExecutor(max_workers=4) as pool:
+              for day in dates:
+                  for city in cities:
+                      tasks.append(pool.submit(obs,day,city))
+                      for issue in (17,23):tasks.append(pool.submit(fc,day,issue,city))
+              result=[f.result() for f in cf.as_completed(tasks)]
+          print("BACKFILL_RESULT "+json.dumps(result,separators=(",",":")))
+          PY
