@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-04T21:27:30+09:00",
+  "ended_kst": "2026-12-04T21:37:30+09:00",
+  "duration_s": 600.1,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "W0000 00:00:1796387804.635965    2984 cpu_allocator_impl.cc:174] Allocation of 805306368 exceeds 10% of free system memory.\nW0000 00:00:1796387806.232489    2984 cpu_allocator_impl.cc:174] Allocation of 805306368 exceeds 10% of free system memory.\nW0000 00:00:1796387825.375337    2984 cpu_allocator_impl.cc:174] Allocation of 805306368 exceeds 10% of free system memory.\n/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/cartopy/io/__init__.py:263: DownloadWarning: Downloading: https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_coastline.zip\nwarnings.warn(f'Downloading: {url}', DownloadWarning)\n/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/cartopy/io/__init__.py:263: DownloadWarning: Downloading: https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces_lakes.zip\nwarnings.warn(f'Downloading: {url}', DownloadWarning)\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "47334078131",
+  "run_attempt": "1"
+}
