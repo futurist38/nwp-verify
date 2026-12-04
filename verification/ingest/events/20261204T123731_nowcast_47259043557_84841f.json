@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-04T12:27:31+09:00",
+  "ended_kst": "2026-12-04T12:37:31+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] dataList 실패(2/3): Expecting value: line 1 column 1 (char 0)\n[GK2A] 202612040250 실패(1/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[GK2A] 202612040250 실패(2/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[GK2A] 202612040250 실패(3/3): NetCDF 아님: b''\n[GK2A] 202612040230 실패(1/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[GK2A] 202612040230 실패(2/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[nowcast] 발령 2026-12-04 03:00:00 UTC\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "47259043557",
+  "run_attempt": "1"
+}
