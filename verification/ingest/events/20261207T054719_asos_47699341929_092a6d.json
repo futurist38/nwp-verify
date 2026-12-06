@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "asos",
+  "label": "ASOS",
+  "kind": "observation",
+  "issue": "2026120705",
+  "started_kst": "2026-12-07T05:44:01+09:00",
+  "ended_kst": "2026-12-07T05:47:19+09:00",
+  "duration_s": 198.0,
+  "status": "partial",
+  "summary": "수신 실패 또는 미완료 자료 있음",
+  "detail": "[ASOS] 응답 형식 이상 (1/3) h_n97_81abd0c1_202612060000_202612070544\n[ASOS] 응답 형식 이상 (2/3) h_n97_81abd0c1_202612060000_202612070544\n[ASOS] 응답 형식 이상 (3/3) h_n97_81abd0c1_202612060000_202612070544\n[관측지도] 실황 수신 실패(요청 최종 실패 [h_n97_81abd0c1_202612060000_202612070544]: 정상 마커(#START7777) 없음: ) — 기존 CSV로 진행\n[관측지도] 실황 수신만 — 표출은 사이트가 JSON으로 그림",
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "47699341929",
+  "run_attempt": "1"
+}
