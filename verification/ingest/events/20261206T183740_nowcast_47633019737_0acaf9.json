@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-06T18:27:40+09:00",
+  "ended_kst": "2026-12-06T18:37:40+09:00",
+  "duration_s": 600.1,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "warnings.warn(f'Downloading: {url}', DownloadWarning)\n[GK2A] 202612060750 실패(1/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[GK2A] 202612060750 실패(2/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[GK2A] 202612060750 실패(3/3): NetCDF 아님: b''\n[GK2A] 202612060550 실패(1/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[GK2A] 202612060550 실패(2/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[GK2A] 202612060600 실패(1/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "47633019737",
+  "run_attempt": "1"
+}
