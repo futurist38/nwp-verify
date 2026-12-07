@@ -161,12 +161,20 @@ def normalize_short(issue, raw):
     return {"schema": VERSION, "issue": issue, "kind": "short", "cities": cities}
 
 
-def mid_bounds(issue, record, metric):
+def bogus_getmidta_low(issue, lead, record):
+    """getMidTa OpenAPI returns placeholder 0 for both taMin{8..10}Low and taMax{8..10}Low."""
+    return (issue >= FIRST_ISSUE and lead is not None and lead >= 8
+            and not record.get("mod")
+            and number(record.get("min_l")) == 0 and number(record.get("max_l")) == 0)
+
+
+def mid_bounds(issue, record, metric, lead=None):
     center = number(record.get(metric))
     if center is None:
         return None, None
     if issue >= FIRST_ISSUE:
-        low, high = (number(record.get(metric + side)) for side in ("_l", "_h"))
+        low = None if bogus_getmidta_low(issue, lead, record) else number(record.get(metric + "_l"))
+        high = number(record.get(metric + "_h"))
         return (low if low is not None and low <= center else None,
                 high if high is not None and center <= high else None)
     low, high = (number(record.get(metric + side), 0, 50) for side in ("_l", "_h"))
@@ -193,10 +201,12 @@ def normalize_mid(issue, temps, land):
                 v = number(t.get(metric))
                 rec["t" + metric] = {"value": v, "basis": "MID"} if v is not None else None
                 if v is not None:
-                    low, high = mid_bounds(issue, t, metric)
+                    low, high = mid_bounds(issue, t, metric, lead=n)
                     rec["t" + metric].update(lower=low, upper=high)
                     if issue >= FIRST_ISSUE:
                         rec["t" + metric]["range_basis"] = "absolute"
+                        if t.get("mod"):
+                            rec["t" + metric]["range_source"] = "wc"
             for suffix, field in (("Am", "wx_am"), ("Pm", "wx_pm"), ("", "wx_day")):
                 rec[field] = mid_weather(raw.get(f"wf{n}{suffix}"), raw.get(f"rnSt{n}{suffix}"))
             if any(v is not None for v in rec.values()):
@@ -204,6 +214,32 @@ def normalize_mid(issue, temps, land):
         if days:
             cities[city] = days
     return {"schema": VERSION, "issue": issue, "kind": "mid", "cities": cities}
+
+
+def repair_mid_bounds(doc):
+    """Strip legacy getMidTa D+8..10 placeholder lower=0 from archived/published mid snapshots."""
+    if doc.get("kind") != "mid" or doc.get("issue", "") < FIRST_ISSUE:
+        return doc
+    try:
+        issued = dt.datetime.strptime(doc["issue"], "%Y%m%d%H").date()
+    except ValueError:
+        return doc
+    for days in doc.get("cities", {}).values():
+        for day, rec in days.items():
+            try:
+                lead = (dt.datetime.strptime(day, "%Y%m%d").date() - issued).days
+            except ValueError:
+                continue
+            if lead < 8:
+                continue
+            tmin, tmax = rec.get("tmin"), rec.get("tmax")
+            if (isinstance(tmax, dict) and tmax.get("range_source") != "wc" and tmax.get("lower") == 0
+                    and (not isinstance(tmin, dict) or (tmin.get("range_source") != "wc"
+                         and (tmin.get("lower") == 0 or (tmin.get("lower") is None and number(tmin.get("value")) is not None and tmin["value"] < 0))))):
+                tmax["lower"] = None
+                if isinstance(tmin, dict) and tmin.get("lower") == 0:
+                    tmin["lower"] = None
+    return doc
 
 
 def merge(old, new):
@@ -221,6 +257,8 @@ def merge(old, new):
                 return new
             if new.get("range_basis") == "absolute" and old.get("range_basis") != "absolute" and old["value"] == new["value"]:
                 return new
+            if new.get("range_source") == "wc" and old.get("range_source") != "wc" and old["value"] == new["value"]:
+                return new
             # 기존 중심값은 유지하고, 같은 값에 새로 수신된 범위 정보만 보강한다.
             if old["value"] != new.get("value") or old["basis"] != new.get("basis"):
                 return old
@@ -233,8 +271,9 @@ def snapshots(verif):
     def add(doc):
         if doc["kind"] == "mid" and not scheduled_issue(doc["issue"]):
             return
+        doc = repair_mid_bounds(complete_short_weather(doc))
         key = doc["issue"] + "-" + doc["kind"]
-        out[key] = complete_short_weather(merge(out.get(key), doc))
+        out[key] = repair_mid_bounds(complete_short_weather(merge(out.get(key), doc)))
     for path in sorted((verif / "forecast_compare").glob("*.json")):
         doc = read(path)
         if doc.get("schema") == VERSION:
@@ -261,7 +300,8 @@ def export(site_dir, verif_dir=VERIF_DIR, archive=False):
         if archive:
             write(verif / "forecast_compare" / (key + ".json"), doc)
         path = dest / "issues" / (key + ".json")
-        write(path, merge(read(path) or None, doc))
+        existing = repair_mid_bounds(read(path)) if path.exists() else None
+        write(path, merge(existing or None, doc))
     entries = []
     for path in sorted((dest / "issues").glob("*.json")):
         doc = read(path)
@@ -269,7 +309,7 @@ def export(site_dir, verif_dir=VERIF_DIR, archive=False):
             continue
         # Published history may outlive its raw cache or repository archive.
         # Repair it too, preserving all nonmissing values and issue timestamps.
-        write(path, complete_short_weather(doc))
+        write(path, repair_mid_bounds(complete_short_weather(doc)))
         entries.append({"issue": doc["issue"], "kind": doc["kind"], "file": "issues/" + path.name,
                         "rev": hashlib.sha256(path.read_bytes()).hexdigest()[:12],
                         "cities": [c for c in DISPLAY_CITIES if c in doc["cities"]],

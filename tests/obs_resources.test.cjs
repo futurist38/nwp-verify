@@ -90,3 +90,31 @@ test('legacy tabs retain canonical twelve-city metadata when optional overview s
   assert.deepEqual(Array.from(vm.runInContext('DISPLAY_CITIES.map(c=>c.stn)',ctx)),overview.CITIES.map(c=>c.stn));
   assert.equal(ctx.window.WeatherCities.length,12);
 });
+
+test('renderMid omits whiskers and marks missing range instead of coercing null widths to zero',async()=>{
+  const els={midBlock:{},midIssueSel:{value:'2026120718'},midHistory:{checked:false},midCharts:{}};
+  const panels=[];let hover;
+  const ctx=legacyContext({
+    MF:{midfcst:true},$:id=>els[id],fmtDay:()=>'12/16',
+    keyToMs:k=>Date.UTC(+k.slice(0,4),+k.slice(4,6)-1,+k.slice(6,8),+k.slice(8))-9*3600e3,
+    fetchJSON:async()=>({
+      issues:['2026120718'],
+      fcst:{'2026120718':{서울:{'20261212':[2,9,2,1,0,1],'20261216':[-1,6,null,2,null,2]}}},
+      obs:{서울:{}},
+    }),
+    drawPanel:o=>{panels.push(o);return '<svg></svg>';},
+    bindHover:(_id,fn)=>hover=fn,
+  });
+  vm.runInContext(source.slice(source.indexOf('// ── 중기예보'),source.indexOf('// ── 유틸')),ctx);
+  await ctx.renderMid();
+  const seoul=panels.find(p=>p.title==='서울');
+  // 20261207 + 5d = index 7 + 5 = 12 (20261212), + 9d = index 16 (20261216)
+  assert.equal(seoul.whiskers[0].lo[12],9);
+  assert.equal(seoul.whiskers[0].hi[12],10);
+  assert.equal(seoul.whiskers[0].lo[16],null);
+  assert.equal(seoul.whiskers[0].hi[16],null);
+  assert.equal(seoul.whiskers[1].lo[16],null);
+  assert.deepEqual(JSON.parse(JSON.stringify(hover('서울',12).rows)),[['최고 예보','9℃ (−0/+1)'],['최저 예보','2℃ (−2/+1)']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(hover('서울',16).rows)),[['최고 예보','6℃ (범위 자료 없음)'],['최저 예보','-1℃ (범위 자료 없음)']]);
+});
+
