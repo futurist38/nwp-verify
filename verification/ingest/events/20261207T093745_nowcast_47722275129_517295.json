@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": "202612070010",
+  "started_kst": "2026-12-07T09:27:45+09:00",
+  "ended_kst": "2026-12-07T09:37:45+09:00",
+  "duration_s": 600.2,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] 202612061740 실패(1/3): NetCDF 아님: b''\nfindfont: Failed to find font weight bold for NanumGothic, now using 600.\nfindfont: Failed to find font weight bold for NanumGothic, now using 600.\n[nowcast] 표출 → /home/runner/work/nwp-verify/nwp-verify/output/nowcast/latest\n[GK2A] 202612062230 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612062330 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612062330 실패(2/3): NetCDF 아님: b''\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "47722275129",
+  "run_attempt": "1"
+}
