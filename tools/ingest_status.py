@@ -31,10 +31,22 @@ def now_kst() -> dt.datetime:
     return dt.datetime.now(KST)
 
 
-def sanitize(text: str) -> str:
-    text = re.sub(r"(?i)(authKey|authorization|token|secret|password)=?[^\s&]+", r"\1=***", text)
+def redact(text: str) -> str:
+    import urllib.parse
+    text = re.sub(r"(?i)\b(authKey|serviceKey)=[^\s&'\"<>)]*", r"\1=***", text)
+    text = re.sub(r"(?i)\b(authorization|token|secret|password)\s*[:=]\s*[^\s&'\"<>)]+", r"\1=***", text)
     text = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1***", text)
-    return text[-4000:]
+    for name in ("KMA_AUTH_KEY", "KMA_INSTITUTION_AUTH_KEY"):
+        raw = os.environ.get(name, "")
+        for key in {raw, raw.strip().strip("\"'").strip()} - {""}:
+            for encoded in {urllib.parse.quote(key, safe=""), urllib.parse.quote_plus(key)} - {key, ""}:
+                text = re.sub(re.escape(encoded), "***", text, flags=re.IGNORECASE)
+            text = text.replace(key, "***")
+    return text
+
+
+def sanitize(text: str) -> str:
+    return redact(text)[-4000:]
 
 
 def infer_issue(source: str, output: str, started: dt.datetime) -> str | None:
@@ -149,6 +161,7 @@ def run(args: argparse.Namespace) -> int:
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8", "replace")
         output = str(raw) + f"\n[ingest-status] 시간초과: {args.timeout}초"
+    output = redact(output)
     sys.stdout.write(output)
     ended = now_kst()
     status, summary = classify(returncode, output)

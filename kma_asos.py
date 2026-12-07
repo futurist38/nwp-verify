@@ -100,7 +100,7 @@ def _request_text(query: dict, cache_name: str, no_cache: bool = False) -> str:
             r = requests.get(url, params=params, timeout=180)
             text = r.content.decode("cp949")
         except requests.RequestException as e:
-            last_err = str(e)
+            last_err = sslfix.redact_secrets(e, params["authKey"])
             print(f"[ASOS] 요청 실패 ({attempt}/{RETRY}) {cache_name}: {last_err}")
             time.sleep(attempt * 2)
             continue

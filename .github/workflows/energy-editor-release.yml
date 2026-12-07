@@ -49,6 +49,7 @@ jobs:
       - name: Verify live shared storage permissions
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          ENERGY_EDIT_KEY: ${{ secrets.ENERGY_EDIT_KEY }}
         run: python tools/verify_energy_supabase.py
       - name: Validate real browser and publish approved editor
         env:

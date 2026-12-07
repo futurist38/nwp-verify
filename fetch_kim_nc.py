@@ -132,7 +132,7 @@ def parse(text: str, name: str, level: int):
 
 
 def _redact(msg: str, key: str) -> str:
-    return str(msg).replace(key, "***")
+    return sslfix.redact_secrets(msg, key)
 
 
 def _get(session, key, sub, tmfc, hf, name, data="U", level=0, tries=3):

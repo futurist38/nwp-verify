@@ -68,7 +68,7 @@ def _stream_step(tmfc: str, step: int, key: str) -> bytes | None:
                 raise ValueError("필요한 메시지를 하나도 못 찾음")
             return bytes(out)
         except Exception as e:
-            print(f"[KIM-P]  ef{step:03d} 실패({attempt + 1}/3): {e}")
+            print(f"[KIM-P]  ef{step:03d} 실패({attempt + 1}/3): {sslfix.redact_secrets(e, key)}")
             time.sleep(3 * (attempt + 1))
     return None
 

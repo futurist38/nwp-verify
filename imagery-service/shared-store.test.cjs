@@ -7,8 +7,8 @@ test('public read does not create a login and distinguishes empty from unavailab
  const f=harness(()=>[503,{message:'offline'}]);await assert.rejects(f.store.read('20261104',1),e=>e.status===503);
 });
 test('unlock shares one anonymous login for concurrent calls and persists session',async()=>{
- const h=harness(url=>url.includes('/auth/')?[200,session]:[200,true]);await Promise.all([h.store.unlock('energy'),h.store.unlock('energy')]);
- assert.equal(h.calls.filter(c=>c.url.includes('/auth/')).length,1);assert.equal(h.values.size,1);assert.equal(JSON.parse(h.calls.at(-1).opts.body).p_key,'energy');
+ const h=harness(url=>url.includes('/auth/')?[200,session]:[200,true]);await Promise.all([h.store.unlock('test-only-edit-key'),h.store.unlock('test-only-edit-key')]);
+ assert.equal(h.calls.filter(c=>c.url.includes('/auth/')).length,1);assert.equal(h.values.size,1);assert.equal(JSON.parse(h.calls.at(-1).opts.body).p_key,'test-only-edit-key');
 });
 test('save uses expected version and propagates conflicts without overwriting or retry',async()=>{
  const h=harness(()=>[409,{message:'edit_conflict'}]);h.store.session=session;

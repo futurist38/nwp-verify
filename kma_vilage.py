@@ -115,7 +115,7 @@ def fetch(nx: int, ny: int, bdt: str, key: str,
                 page += 1
             return out
         except Exception as e:
-            last = e
+            last = sslfix.redact_secrets(e, key)
             time.sleep(2 * (attempt + 1))
-    raise RuntimeError(f"단기예보 수신 실패({bdt} {nx},{ny}): {last}")
+    raise RuntimeError(f"단기예보 수신 실패({bdt} {nx},{ny}): {last}") from None
 

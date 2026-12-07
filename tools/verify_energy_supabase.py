@@ -1,16 +1,21 @@
 """Integration smoke test using a baseline-only reset and conditional cleanup."""
-import base64, datetime as dt, os, urllib.error, hashlib
+import base64, datetime as dt, hashlib, os, urllib.error, urllib.request
 from sync_energy_supabase import Cloud, URL
 from zoneinfo import ZoneInfo
 KEY='sb_publishable_alSMzB50Ofl3CZCfbCNyCg_4tiju1lD'
 def main():
- import urllib.request,json
+ edit_key=os.environ.get('ENERGY_EDIT_KEY','').strip()
+ if len(edit_key)<8 or edit_key.lower()=='energy':
+  raise SystemExit('ENERGY_EDIT_KEY (>= 8 chars, not "energy") must be configured in GitHub Actions secrets')
  admin=Cloud(os.environ['SUPABASE_SECRET_KEY']);public=Cloud(KEY)
  session=public.request('/auth/v1/signup','POST',{})
  user=Cloud(KEY);user.headers['Authorization']='Bearer '+session['access_token']
  uid=session['user']['id'];day=(dt.datetime.now(ZoneInfo('Asia/Seoul')).date()-dt.timedelta(days=28)).isoformat();created=False; image_path=None
  try:
-  assert user.request('/rest/v1/rpc/energy_unlock','POST',{'p_key':'energy'}) is True
+  try:user.request('/rest/v1/rpc/energy_unlock','POST',{'p_key':'energy'})
+  except RuntimeError as e:assert '403' in str(e)
+  else:raise AssertionError('Legacy public edit key must be rejected')
+  assert user.request('/rest/v1/rpc/energy_unlock','POST',{'p_key':edit_key}) is True
   png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF1kAAAAASUVORK5CYII=')
   image_path=uid+'/'+day.replace('-','')+'/'+hashlib.sha256(png).hexdigest()+'.png'
   req=urllib.request.Request(URL+'/storage/v1/object/energy-images/'+image_path,data=png,method='POST',headers={**user.headers,'Content-Type':'image/png','x-upsert':'false'})

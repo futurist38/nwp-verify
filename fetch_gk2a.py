@@ -52,9 +52,9 @@ def data_list(prod: str, area: str, s: dt.datetime, e: dt.datetime) -> list[str]
                                      "format": "json", "authKey": _key()}, timeout=120)
             return sorted(i["item"] for i in r.json().get("list", []))
         except Exception as ex:
-            print(f"[GK2A] dataList 실패({attempt + 1}/3): {ex}")
+            print(f"[GK2A] dataList 실패({attempt + 1}/3): {sslfix.redact_secrets(ex)}")
             time.sleep(5 * (attempt + 1))
-    raise RuntimeError("dataList 3회 실패")
+    raise RuntimeError("dataList 3회 실패") from None
 
 
 def fetch_one(prod: str, area: str, stamp: str, out_dir: str) -> bool:
@@ -75,7 +75,7 @@ def fetch_one(prod: str, area: str, stamp: str, out_dir: str) -> bool:
             os.replace(tmp, path)
             return True
         except Exception as ex:
-            print(f"[GK2A] {stamp} 실패({attempt + 1}/3): {ex}")
+            print(f"[GK2A] {stamp} 실패({attempt + 1}/3): {sslfix.redact_secrets(ex)}")
             time.sleep(3 * (attempt + 1))
     return False
 
