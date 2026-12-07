@@ -607,17 +607,21 @@ async function renderMid() {
     series.push({ color: "#111", data: arrOf(d.obs, c, 0), dotsOnly: true, r: 3.2 });
     series.push({ color: "#111", data: arrOf(d.obs, c, 1), dotsOnly: true, hollow: true, r: 3.2 });
     const idx = keys.map((_, i) => i);
+    const maxLo = arrOf(fc, c, 4), maxHi = arrOf(fc, c, 5), minLo = arrOf(fc, c, 2), minHi = arrOf(fc, c, 3);
     const whisk = [
-      { idx: idx, lo: mx.map((v, i) => v == null ? null : v - (arrOf(fc, c, 4)[i] || 0)), hi: mx.map((v, i) => v == null ? null : v + (arrOf(fc, c, 5)[i] || 0)), color: "#c01c28", width: 1.4 },
-      { idx: idx, lo: mn.map((v, i) => v == null ? null : v - (arrOf(fc, c, 2)[i] || 0)), hi: mn.map((v, i) => v == null ? null : v + (arrOf(fc, c, 3)[i] || 0)), color: "#1a5fb4", width: 1.4 },
+      { idx: idx, lo: mx.map((v, i) => (v == null || maxLo[i] == null || maxHi[i] == null) ? null : v - maxLo[i]),
+        hi: mx.map((v, i) => (v == null || maxLo[i] == null || maxHi[i] == null) ? null : v + maxHi[i]), color: "#c01c28", width: 1.4 },
+      { idx: idx, lo: mn.map((v, i) => (v == null || minLo[i] == null || minHi[i] == null) ? null : v - minLo[i]),
+        hi: mn.map((v, i) => (v == null || minLo[i] == null || minHi[i] == null) ? null : v + minHi[i]), color: "#1a5fb4", width: 1.4 },
     ];
     return drawPanel({ title: c, titleLabel: cityLabel(c) + (mx.concat(mn).some(finiteValue) ? "" : " · 예보 자료 없음"), i0: 0, i1: n - 1, ylo: lo - pad, yhi: hi + pad, t0ms: t0ms, stepMs: stepMs,
                        vline: 7, now: Date.now(), series: series, whiskers: whisk, h: 220 });
   }).join("");
+  const fmtMidRange = (v, loW, hiW) => `${v}℃` + (loW != null && hiW != null ? ` (−${loW}/+${hiW})` : " (범위 자료 없음)");
   bindHover("midCharts", (city, i) => {
     const ymd = keys[i], f = fc[city] && fc[city][ymd], o = d.obs[city] && d.obs[city][ymd];
     const rows = [];
-    if (f) rows.push(["최고 예보", `${f[1]}℃ (−${f[4] || 0}/+${f[5] || 0})`], ["최저 예보", `${f[0]}℃ (−${f[2] || 0}/+${f[3] || 0})`]);
+    if (f) rows.push(["최고 예보", fmtMidRange(f[1], f[4], f[5])], ["최저 예보", fmtMidRange(f[0], f[2], f[3])]);
     prevIss.forEach((pi, k) => {
       const g = d.fcst[pi] && d.fcst[pi][city] && d.fcst[pi][city][ymd];
       if (g) rows.push([`${k + 1}일 전 발표`, `${g[1]} / ${g[0]}℃`]);

@@ -56,6 +56,29 @@ def _num(s: str):
         return None
 
 
+def parse_city_rows(rows: list[list[str]]) -> dict[str, dict[str, dict]]:
+    """fct_afs_wc 응답 행 목록 → {tmfc: {tmef: {min,max,min_l,min_h,max_l,max_h,mod}}}."""
+    by_issue: dict[str, dict[str, dict]] = {}
+    for f in rows:
+        if len(f) < 12:
+            continue
+        tmfc, tmef, mod = f[1][:10], f[2][:8], f[3]
+        if not scheduled_issue(tmfc):
+            continue
+        rec = {"min": _num(f[6]), "max": _num(f[7]), "min_l": _num(f[8]),
+               "min_h": _num(f[9]), "max_l": _num(f[10]), "max_h": _num(f[11]), "mod": mod}
+        slot = by_issue.setdefault(tmfc, {})
+        prev = slot.get(tmef)
+        if prev is None or (prev["mod"] == "A02" and mod == "A01"):
+            slot[tmef] = rec            # 24시간 구간(A01) 우선
+        elif prev["mod"] == "A02" and mod == "A02":
+            # 오전/오후 12시간 구간 둘이면 최저는 낮은 쪽, 최고는 높은 쪽
+            for k, fn in (("min", min), ("max", max)):
+                vals = [v for v in (prev[k], rec[k]) if v is not None]
+                prev[k] = fn(vals) if vals else None
+    return by_issue
+
+
 def collect(days: int) -> dict:
     """{tmfc: {city: {ymd: {...}}}} — 범위 안 전 발표분."""
     key = auth_key()
@@ -64,23 +87,8 @@ def collect(days: int) -> dict:
     tmfc2 = f"{now:%Y%m%d%H}00"
     out: dict = {}
     for city, reg in REGS.items():
-        for f in fetch_city(reg, tmfc1, tmfc2, key):
-            if len(f) < 12:
-                continue
-            tmfc, tmef, mod = f[1][:10], f[2][:8], f[3]
-            if not scheduled_issue(tmfc):
-                continue
-            rec = {"min": _num(f[6]), "max": _num(f[7]), "min_l": _num(f[8]),
-                   "min_h": _num(f[9]), "max_l": _num(f[10]), "max_h": _num(f[11]), "mod": mod}
-            slot = out.setdefault(tmfc, {}).setdefault(city, {})
-            prev = slot.get(tmef)
-            if prev is None or (prev["mod"] == "A02" and mod == "A01"):
-                slot[tmef] = rec            # 24시간 구간(A01) 우선
-            elif prev["mod"] == "A02" and mod == "A02":
-                # 오전/오후 12시간 구간 둘이면 최저는 낮은 쪽, 최고는 높은 쪽
-                for k, fn in (("min", min), ("max", max)):
-                    vals = [v for v in (prev[k], rec[k]) if v is not None]
-                    prev[k] = fn(vals) if vals else None
+        for tmfc, day_map in parse_city_rows(fetch_city(reg, tmfc1, tmfc2, key)).items():
+            out.setdefault(tmfc, {})[city] = day_map
     return out
 
 

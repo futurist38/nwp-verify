@@ -466,9 +466,11 @@ def export_midfcst(site_dir: str) -> bool:
                 # Keep the public chart's width format for old and new issues.
                 widths = [v.get(key) for key in ("min_l", "min_h", "max_l", "max_h")]
                 if tmfc >= FIRST_ISSUE:
+                    lead = (dt.datetime.strptime(ymd, "%Y%m%d").date()
+                            - dt.datetime.strptime(tmfc[:8], "%Y%m%d").date()).days
                     widths = []
                     for metric in ("min", "max"):
-                        low, high = mid_bounds(tmfc, v, metric)
+                        low, high = mid_bounds(tmfc, v, metric, lead=lead)
                         center = v.get(metric)
                         widths.extend([center - low if low is not None else None,
                                        high - center if high is not None else None])

@@ -185,6 +185,84 @@ class ForecastComparisonTests(unittest.TestCase):
         self.assertIsNone(days["20261007"]["min_l"])
         self.assertEqual(set(days),{"20261006","20261007"})
 
+    def test_post_nov26_d8_d10_getmidta_placeholder_zeros_are_dropped_and_wc_upgrades_archive(self):
+        import build_site
+        import io
+        import contextlib
+        import kma_midland as midland
+        issue = "2026120718"
+        # getMidTa emits 0 for taMin{8..10}Low / taMax{8..10}Low even when center is 13 C or -3 C.
+        parsed = midland.temperature_days(
+            {"taMin5": 2, "taMin5Low": 0, "taMin5High": 3, "taMax5": 9, "taMax5Low": 8, "taMax5High": 10,
+             "taMin8": -3, "taMin8Low": 0, "taMin8High": 0, "taMax8": 6, "taMax8Low": 0, "taMax8High": 8,
+             "taMin9": 9, "taMin9Low": 0, "taMin9High": 10, "taMax9": 13, "taMax9Low": 0, "taMax9High": 15},
+            dt.datetime(2026, 12, 7, 18),
+        )
+        self.assertEqual((parsed["20261212"]["min_l"], parsed["20261212"]["max_l"]), (0.0, 8.0))
+        self.assertIsNone(parsed["20261215"]["min_l"])
+        self.assertIsNone(parsed["20261215"]["max_l"])
+        self.assertIsNone(parsed["20261216"]["min_l"])
+        self.assertIsNone(parsed["20261216"]["max_l"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            verif, site = Path(tmp) / "verification", Path(tmp) / "site"
+            legacy_mid = {
+                c: {f"202612{12+i:02d}": {"min": 2.0 if i == 4 else 9.0, "max": 13.0,
+                                          "min_l": 0.0 if i >= 3 else 7.0, "min_h": 4.0 if i == 4 else 10.0,
+                                          "max_l": 0.0 if i >= 3 else 11.0, "max_h": 15.0}
+                    for i in range(6)}
+                for c in midland.REGS
+            }
+            fc.write(verif / "midfcst" / f"{issue}.json", legacy_mid)
+            # Simulate an already-published snapshot carrying bogus lower=0.0 on D+8..10.
+            stale_pub = {
+                "schema": 1, "issue": issue, "kind": "mid",
+                "cities": {"제주": {"20261216": {
+                    "tmin": {"basis": "MID", "value": 2.0, "lower": 0.0, "upper": 4.0, "range_basis": "absolute"},
+                    "tmax": {"basis": "MID", "value": 13.0, "lower": 0.0, "upper": 15.0, "range_basis": "absolute"},
+                    "wx_am": None, "wx_pm": None, "wx_day": None,
+                }}},
+            }
+            fc.write(verif / "forecast_compare" / f"{issue}-mid.json", stale_pub)
+            fc.write(site / "forecast_compare" / "issues" / f"{issue}-mid.json", stale_pub)
+
+            # Before wc backfill: bogus D+8..10 lower=0 must be stripped from both midfcst/index.json and forecast_compare.
+            with patch.object(build_site, "VERIF_DIR", str(verif)):
+                build_site.export_midfcst(str(site))
+            idx_before = fc.read(site / "midfcst" / "index.json")
+            self.assertEqual(idx_before["fcst"][issue]["제주"]["20261216"], [2.0, 13.0, None, 2.0, None, 2.0])
+            fc.export(site, verif, archive=True)
+            pub_before = fc.read(site / "forecast_compare" / "issues" / f"{issue}-mid.json")
+            self.assertIsNone(pub_before["cities"]["제주"]["20261216"]["tmax"]["lower"])
+            self.assertIsNone(pub_before["cities"]["제주"]["20261216"]["tmin"]["lower"])
+
+            # --check-only detects missing 'mod' from fct_afs_wc and upgrades all 12 cities cleanly.
+            buf = io.StringIO()
+            with patch.object(midland, "VERIF_DIR", str(verif)), contextlib.redirect_stdout(buf):
+                midland.evening_product("temperature", issue, check_only=True)
+            self.assertEqual(buf.getvalue().strip(), "yes")
+
+            def fake_wc(reg, tmfc1, tmfc2, key):
+                return [[reg, f"{issue}00", f"202612{12+i:02d}00", "A01", "108", "0",
+                         "2" if i == 4 else "9", "13", "0" if i == 4 else "8", "4" if i == 4 else "10", "11", "15"]
+                        for i in range(6)]
+            with patch.object(midland, "VERIF_DIR", str(verif)), patch.object(midland, "auth_key", return_value="k"), patch.object(midland, "fetch_city", side_effect=fake_wc):
+                midland.evening_product("temperature", issue, check_only=False)
+                buf2 = io.StringIO()
+                with contextlib.redirect_stdout(buf2):
+                    midland.evening_product("temperature", issue, check_only=True)
+                self.assertEqual(buf2.getvalue().strip(), "no")
+
+            fc.export(site, verif, archive=True)
+            pub_after = fc.read(site / "forecast_compare" / "issues" / f"{issue}-mid.json")
+            # Genuine 11.0 C lower bound on D+9 and genuine 0.0 C lower bound from fct_afs_wc (mod=A01) are both preserved!
+            self.assertEqual(pub_after["cities"]["제주"]["20261216"]["tmax"]["lower"], 11.0)
+            self.assertEqual(pub_after["cities"]["제주"]["20261216"]["tmin"]["lower"], 0.0)
+            with patch.object(build_site, "VERIF_DIR", str(verif)):
+                build_site.export_midfcst(str(site))
+            idx_after = fc.read(site / "midfcst" / "index.json")
+            self.assertEqual(idx_after["fcst"][issue]["제주"]["20261216"], [2.0, 13.0, 2.0, 2.0, 2.0, 2.0])
+
     def test_merge_cannot_regress_official_or_filled_weather(self):
         hourly={"tmax":{"value":20,"basis":"TMP24"},"wx_am":None}
         official={"tmax":{"value":22,"basis":"TMX"},"wx_am":{"key":"clear|"}}
