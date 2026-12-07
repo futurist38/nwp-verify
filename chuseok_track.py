@@ -124,7 +124,7 @@ def _mid_get(path: str, reg: str, tmfc: str, key: str) -> dict | None:
             items = j["response"]["body"]["items"]["item"]
             return items[0] if items else None
         except Exception as e:                      # noqa: BLE001
-            last = e
+            last = sslfix.redact_secrets(e, key)
     print(f"[추석] 중기 {path} {reg} {tmfc} 실패: {str(last)[:80]}")
     return None
 

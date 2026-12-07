@@ -4,13 +4,13 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),ass
  try{
   for(let i=0;i<50;i++){try{await fetch('http://127.0.0.1:8766/energy/index.json');break;}catch{await new Promise(r=>setTimeout(r,100));}}
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL});const rows=new Map(),images=new Map(),errors=[];
-  async function client(){const context=await browser.newContext(),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept(d.type()==='prompt'?'energy':undefined));
+  async function client(){const context=await browser.newContext(),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept(d.type()==='prompt'?'test-only-edit-key':undefined));
    await page.route('https://lfxajxconibunipejdjz.supabase.co/**',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname,headers={'access-control-allow-origin':'*'};
     const reply=(v,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(v)});
     if(req.method()==='OPTIONS')return route.fulfill({headers:{...headers,'access-control-allow-headers':'*','access-control-allow-methods':'*'}});
     if(path.startsWith('/auth/'))return reply({access_token:'test',refresh_token:'test',expires_at:9999999999,user:{id:'11111111-1111-4111-8111-111111111111'}});
-    if(path.endsWith('/energy_unlock'))return reply(true);
+    if(path.endsWith('/energy_unlock'))return req.postDataJSON()?.p_key==='test-only-edit-key'?reply(true):reply({message:'invalid_edit_key'},403);
     if(path.endsWith('/energy_edits')){const k=u.searchParams.get('day')+':'+u.searchParams.get('page');return reply(rows.has(k)?[rows.get(k)]:[]);}
     if(path.endsWith('/energy_save_edit')){const p=req.postDataJSON(),k='eq.'+p.p_day+':eq.'+p.p_page,old=rows.get(k);if((old?.version||0)!==p.p_expected_version)return reply({message:'edit_conflict'},409);const row={version:(old?.version||0)+1,payload:p.p_payload};rows.set(k,row);return reply(row);}
     if(path.startsWith('/storage/v1/object/public/'))return route.fulfill({headers,contentType:'image/png',body:images.get(path.replace('/public',''))});

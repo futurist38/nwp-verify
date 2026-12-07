@@ -44,7 +44,7 @@ def fetch_city(reg: str, tmfc1: str, tmfc2: str, key: str) -> list[list[str]]:
             r.raise_for_status()
             return [l.split() for l in r.text.splitlines() if l and not l.startswith("#")]
         except Exception as e:
-            print(f"[중기예보] {reg} 수신 실패({attempt + 1}/3): {e}")
+            print(f"[중기예보] {reg} 수신 실패({attempt + 1}/3): {sslfix.redact_secrets(e, key)}")
     return []
 
 

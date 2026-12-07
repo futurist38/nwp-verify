@@ -121,7 +121,7 @@ def _download_step(tmfc: str, step: int, key: str) -> str | None:
                     os.remove(tmp_in)
                 except OSError:
                     pass
-            print(f"[KIM]  ef{step:03d} 실패({attempt + 1}/3): {e}")
+            print(f"[KIM]  ef{step:03d} 실패({attempt + 1}/3): {sslfix.redact_secrets(e, key)}")
             time.sleep(3 * (attempt + 1))
     return None
 

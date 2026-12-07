@@ -20,28 +20,30 @@ jobs:
           ls -la data/ 2>/dev/null || true
       - name: typ06 KIM 파일 헤더·typ01 대조
         env:
-          KEY: ${{ secrets.KMA_AUTH_KEY }}
+          KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+          KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
         run: |
           set +e
+          redact() { python -c 'import sys, sslfix; sys.stdout.write(sslfix.redact_secrets(sys.stdin.read()))'; }
           for tmfc in 2026090812 2026090900; do
             for ef in 288 120; do
-              s=$(date +%s.%N)
               out=$(curl -s -m 45 -w " [http=%{http_code} t=%{time_total}s size=%{size_download}]" -r 0-63 \
-                "https://apihub-pub.kma.go.kr/api/typ06/url/nwp_file_down.php?nwp=k512&sub=unis&tmfc=$tmfc&ef=$ef&authKey=$KEY" | tr -d '\0' | cut -c1-120)
+                "https://apihub-pub.kma.go.kr/api/typ06/url/nwp_file_down.php?nwp=k512&sub=unis&tmfc=$tmfc&ef=$ef&authKey=$KMA_AUTH_KEY" | tr -d '\0' | cut -c1-120 | redact)
               echo "typ06 unis $tmfc ef=$ef: $out"
             done
           done
           echo "--- 상층(pres) 헤더"
           curl -s -m 45 -w " [http=%{http_code} t=%{time_total}s size=%{size_download}]" -r 0-63 \
-            "https://apihub-pub.kma.go.kr/api/typ06/url/nwp_file_down.php?nwp=k512&sub=pres&tmfc=2026090812&ef=24&authKey=$KEY" | tr -d '\0' | cut -c1-120; echo
+            "https://apihub-pub.kma.go.kr/api/typ06/url/nwp_file_down.php?nwp=k512&sub=pres&tmfc=2026090812&ef=24&authKey=$KMA_AUTH_KEY" | tr -d '\0' | cut -c1-120 | redact; echo
           echo "--- typ01 ASOS 대조"
           curl -s -m 30 -o /dev/null -w "typ01 kma_sfctm2 [http=%{http_code} t=%{time_total}s size=%{size_download}]\n" \
-            "https://apihub-pub.kma.go.kr/api/typ01/url/kma_sfctm2.php?stn=108&authKey=$KEY"
+            "https://apihub-pub.kma.go.kr/api/typ01/url/kma_sfctm2.php?stn=108&authKey=$KMA_AUTH_KEY"
           echo "--- typ01 KIM NC 격자 조회 (기관키, 2026-09-16: fetch_kim_nc 런 탐색이 러너에서만 실패하는 원인 진단)"
-          IKEY="${{ secrets.KMA_INSTITUTION_AUTH_KEY }}"
-          echo "institution key length: ${#IKEY}"
+          echo "institution key length: ${#KMA_INSTITUTION_AUTH_KEY}"
           for tmfc in $(date -u -d '-1 day' +%Y%m%d)00 $(date -u -d '-1 day' +%Y%m%d)12; do
-            out=$(curl -s -m 60 -w " [http=%{http_code} t=%{time_total}s size=%{size_download}]"               "https://apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=U&name=t2m&level=0&map=S&sub=1441,1453,1621,1609&tmfc=$tmfc&hf=288&disp=A&help=1&authKey=$IKEY"               | iconv -f euc-kr -t utf-8 2>/dev/null | tr -d '\0' | head -c 400 | sed "s/$IKEY/***/g")
+            out=$(curl -s -m 60 -w " [http=%{http_code} t=%{time_total}s size=%{size_download}]" \
+              "https://apihub-pub.kma.go.kr/api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=U&name=t2m&level=0&map=S&sub=1441,1453,1621,1609&tmfc=$tmfc&hf=288&disp=A&help=1&authKey=$KMA_INSTITUTION_AUTH_KEY" \
+              | iconv -f euc-kr -t utf-8 2>/dev/null | tr -d '\0' | head -c 400 | redact)
             echo "typ01 kim_nc $tmfc hf=288: $out"
           done
           echo "--- DNS/TCP"

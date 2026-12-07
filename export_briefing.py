@@ -84,7 +84,8 @@ def _kma_get(ep: str, params: dict, timeout=25) -> str | None:
                          timeout=timeout)
         return r.text if r.status_code == 200 else None
     except Exception as e:
-        print(f"[briefing] {ep} 실패(계속): {e}")
+        import sslfix
+        print(f"[briefing] {ep} 실패(계속): {sslfix.redact_secrets(e)}")
         return None
 
 

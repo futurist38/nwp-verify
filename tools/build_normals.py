@@ -56,9 +56,9 @@ def fetch_year(year: int, key: str, refresh: bool) -> str:
             open(path, "w", encoding="utf-8").write(r.text)
             return r.text
         except Exception as e:
-            print(f"[normals] {year} 수신 실패({attempt + 1}/3): {e}")
+            print(f"[normals] {year} 수신 실패({attempt + 1}/3): {sslfix.redact_secrets(e, key)}")
             time.sleep(5)
-    raise RuntimeError(f"{year} 수신 실패")
+    raise RuntimeError(f"{year} 수신 실패") from None
 
 
 def parse(text: str) -> pd.DataFrame:
