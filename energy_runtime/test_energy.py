@@ -83,7 +83,7 @@ class EnergyTests(unittest.TestCase):
         def rows(a,b):
             return '\n'.join([header]+[f'{start+dt.timedelta(minutes=i):%Y%m%d%H%M} 133 {3 if i!=210 else -2}' for i in range(a,b)])
         from energy_data import minute_minimum
-        with patch('energy_data.time.sleep'),patch('energy_data.request',side_effect=[rows(0,301),rows(0,421)]) as req:
+        with patch('energy_data.time.sleep'),patch('energy_data.request',side_effect=[rows(0,300),rows(300,421)]) as req:
             city,value,meta=minute_minimum('대전',start.date())
         self.assertEqual((city,value,meta['count'],meta['missing']),('대전',-2,421,0))
         self.assertEqual(req.call_count,2)
@@ -93,14 +93,14 @@ class EnergyTests(unittest.TestCase):
         def rows(a,b):
             return '\n'.join([header]+[f'{start+dt.timedelta(minutes=i):%Y%m%d%H%M} 133 {6-i/100}' for i in range(a,b)])
         def source(path,params):
-            return rows(0,360) if params['tm1'].endswith('0000') and params['tm2'].endswith('0700') else (rows(360,421) if params['tm1'].endswith('0500') else header)
+            return rows(0,360) if params['tm1'].endswith('0000') and params['tm2'].endswith('0700') else (rows(360,421) if params['tm1'].endswith('0600') else header)
         from energy_data import minute_minimum
         with patch('energy_data.time.sleep'),patch('energy_data.request',side_effect=source) as req:
             city,value,meta=minute_minimum('대전',start.date())
         self.assertEqual(meta['count'],421)
         self.assertAlmostEqual(value,1.8)
-        self.assertEqual(meta['retrievals'],6)
-        self.assertEqual(req.call_count,6)
+        self.assertEqual(meta['retrievals'],2)
+        self.assertEqual(req.call_count,2)
 
     def test_persistent_observation_gaps_fail_with_diagnostics(self):
         raw='# YYMMDDHHMI STN TA\n202611190700 133 3'

@@ -19,12 +19,15 @@ HOST='https://apihub-pub.kma.go.kr'
 
 def request(path,params):
     query=dict(params,authKey=os.environ['KMA_AUTH_KEY'])
-    for attempt in range(3):
+    # Minute windows already retry in the caller. Bound time for both station batches.
+    minute=path.endswith('/nph-aws2_min')
+    attempts=1 if minute else 3
+    for attempt in range(attempts):
         try:
-            with urlopen(HOST+path+'?'+urlencode(query),timeout=45) as r: body=r.read()
+            with urlopen(HOST+path+'?'+urlencode(query),timeout=20 if minute else 45) as r: body=r.read()
             return body.decode('utf-8' if body.lstrip().startswith((b'{',b'[')) else 'cp949')
         except Exception:
-            if attempt==2: raise RuntimeError('KMA request failed: '+path) from None
+            if attempt+1==attempts: raise RuntimeError('KMA request failed: '+path) from None
 
 def number(s):
     v=float(s)
@@ -73,28 +76,50 @@ def minute_minimum(city,day):
     date=day.strftime('%Y%m%d'); start=date+'0000'; cutoff=date+'0700'
     params={'tm1':start,'tm2':cutoff,'stn':STATIONS[city],'disp':0,'help':0}
     endpoint='/api/typ01/cgi-bin/url/nph-aws2_min'
-    points={};probes=0
-    # A successful HTTP response can still contain incomplete station data.
-    for attempt,delay in enumerate((0,2,5),1):
-        if delay:time.sleep(delay)
+    times=[date+f'{i//60:02d}{i%60:02d}' for i in range(421)]
+    allowed=set(times)
+    root=os.getenv('ENERGY_MINUTE_CACHE')
+    cache=Path(root)/date/f'{STATIONS[city]}.json' if root else None
+    points={}
+    if cache and cache.exists():
+        try:
+            points={t:number(v) for t,v in json.loads(cache.read_text()).items() if t in allowed}
+        except (OSError,ValueError,TypeError,AttributeError):
+            print(f'[energy] {city}: invalid observation cache')
+    probes=0
+
+    def fetch(first,last):
+        nonlocal probes
         probes+=1
         try:
-            raw=request(endpoint,params)
-            points.update(_parse_minute_rows(raw,city,date,start,cutoff))
+            raw=request(endpoint,dict(params,tm1=first,tm2=last))
+            rows=_parse_minute_rows(raw,city,date,first,last)
         except Exception as exc:
-            print(f'[energy] {city}: minute request {attempt}/3 failed ({type(exc).__name__})')
-        if len(points)==421:break
-    valid,meta=_minute_quality(points,day)
-    # Recover missing minutes from smaller KMA observation windows, not interpolation.
-    if not valid:
-        for tm1,tm2 in (('0000','0259'),('0300','0459'),('0500','0700')):
-            probes+=1
+            print(f'[energy] {city}: {first}-{last} failed ({type(exc).__name__})')
+            return
+        points.update((t,v) for t,v in rows.items() if t in allowed)
+        if cache and rows:
             try:
-                raw=request(endpoint,dict(params,tm1=date+tm1,tm2=date+tm2))
-                points.update(_parse_minute_rows(raw,city,date,date+tm1,date+tm2))
-            except Exception as exc:
-                print(f'[energy] {city}: minute window {tm1}-{tm2} failed ({type(exc).__name__})')
-        valid,meta=_minute_quality(points,day)
+                cache.parent.mkdir(parents=True,exist_ok=True)
+                tmp=cache.with_suffix('.tmp')
+                tmp.write_text(json.dumps(points))
+                tmp.replace(cache)
+            except OSError:
+                print(f'[energy] {city}: observation cache write failed')
+
+    if not points:
+        fetch(start,cutoff)
+    # Bound calls even for scattered gaps. Trim each window to its missing span.
+    for delay in (0,2,5):
+        if len(points)==421:
+            break
+        if delay:
+            time.sleep(delay)
+        for window in (times[:180],times[180:300],times[300:]):
+            missing=[t for t in window if t not in points]
+            if missing:
+                fetch(missing[0],missing[-1])
+    valid,meta=_minute_quality(points,day)
     if not valid:
         raise ValueError(
             f'Incomplete 00–07 minute observations: {city} '
@@ -130,7 +155,37 @@ def parse_short(raw,issue):
         rec[period]={'temperature':None if float(f[12])<=-99 else number(f[12]),'weather':f[16]}
     return result
 
+def archived_mid(product, region, issue):
+    root=os.getenv('ENERGY_FORECAST_ARCHIVE')
+    if not root or issue < FIRST_ISSUE or not issue.endswith('18'):
+        return None
+    temperature=product=='getMidTa'
+    folder='midfcst' if temperature else 'midland'
+    try:
+        data=json.loads((Path(root)/folder/(issue+'.json')).read_text())
+        if temperature:
+            city=next(c for c,r in REGS.items() if r==region)
+            base=dt.datetime.strptime(issue,'%Y%m%d%H')
+            item={'regId':region}
+            for lead in range(5,11):
+                day=(base+dt.timedelta(days=lead)).strftime('%Y%m%d')
+                for key in ('min','max'):
+                    item[f'ta{key.title()}{lead}']=number(data[city][day][key])
+            return item
+        item=data[region]
+        keys=['wf'+str(n)+period for n in range(5,11)
+              for period in (('Am','Pm') if n<=7 else ('',))]
+        if item['regId']==region and all(isinstance(item[k],str) and item[k].strip() for k in keys):
+            return item
+    except (OSError,ValueError,KeyError,TypeError,StopIteration):
+        pass
+    return None
+
+
 def mid_item(product, region, issue):
+    saved=archived_mid(product,region,issue)
+    if saved is not None:
+        return saved
     raw = request('/api/typ02/openApi/MidFcstInfoService/' + product,
                   {'regId': region, 'tmFc': issue + '00', 'pageNo': 1,
                    'numOfRows': 10, 'dataType': 'JSON'})
@@ -251,7 +306,7 @@ def fetch_radar_image(cutoff,destination):
                 zoom_level=0,zoom_x='0000000',zoom_y='0000000',gov='')
     try:
         url=endpoint+'?'+urlencode(dict(params,authKey=os.environ['KMA_AUTH_KEY']))
-        with urlopen(url,timeout=45) as response:body=response.read(12_000_001)
+        with urlopen(url,timeout=20 if minute else 45) as response:body=response.read(12_000_001)
         if len(body)>12_000_000:raise ValueError('Oversized radar image')
         from PIL import Image
         im=Image.open(io.BytesIO(body));im.load()
