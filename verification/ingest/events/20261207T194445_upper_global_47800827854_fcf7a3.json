@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "upper_global",
+  "label": "ECMWF/GFS 상층",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-07T19:41:53+09:00",
+  "ended_kst": "2026-12-07T19:44:45+09:00",
+  "duration_s": 171.8,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "47800827854",
+  "run_attempt": "1"
+}
