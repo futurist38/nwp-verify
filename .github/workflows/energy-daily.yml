@@ -33,8 +33,28 @@ jobs:
           pip install Pillow numpy scipy
       - name: Test source handling and report logic
         run: python -m unittest discover -s energy_runtime -p 'test_*.py' -v
+      - name: Identify Korean observation date
+        id: day
+        run: echo "date=$(TZ=Asia/Seoul date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/energy-minutes
+          key: minutes-v1-${{ steps.day.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            minutes-v1-${{ steps.day.outputs.date }}-
       - name: Generate 07 KST report
+        id: report
+        env:
+          ENERGY_MINUTE_CACHE: ${{ runner.temp }}/energy-minutes
+          ENERGY_FORECAST_ARCHIVE: ${{ github.workspace }}/verification
         run: python energy_runtime/build_energy.py
+      - uses: actions/cache/save@v4
+        if: always() && steps.report.outcome != 'skipped'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/energy-minutes
+          key: minutes-v1-${{ steps.day.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Collect optional editor images
         run: python tools/collect_energy_sources.py
       - name: Publish energy report only
