@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-07T22:06:19+09:00",
+  "ended_kst": "2026-12-07T22:16:13+09:00",
+  "duration_s": 593.9,
+  "status": "failed",
+  "summary": "수신 작업 실패",
+  "detail": "[KIM-NC] 기관키 길이 22자 (정상 22자)\n[KIM-NC] 런 2026120700 지상 55스텝, 요청 505건, 병렬 4\n[KIM-NC] 시간 상한 8.0분 — 남은 요청 취소\n[KIM-NC] 수신 66건 성공 / 0건 실패, 517초\n[KIM-NC] 수신 실패: 완결 관문 실패 — 72h 이내 결손 스텝 [24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72], 120h 이내 확보 8/41 → 파일 미생성",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "47826262265",
+  "run_attempt": "1"
+}
