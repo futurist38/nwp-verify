@@ -1,11 +1,13 @@
 /* Shared editor integration. Generated report data remains the baseline. */
 (()=>{
  if(window.ENERGY_PREVIEW)return;
- const store=new EnergySharedStore(),states=new Map();let unlocked=0;
+ const access=window.energyAccess||{until:0},store=access.store||new EnergySharedStore(),states=new Map();let unlocked=0;
+ // Entry-gate unlock (same key, same anonymous session) also covers editing until it expires or the server rejects it.
+ const relock=()=>{unlocked=0;access.until=0;};
  const note=(ed,text)=>ed.node('editStatus').textContent=text;
  const safeURL=s=>typeof s==='string'&&/^https:\/\/lfxajxconibunipejdjz\.supabase\.co\/storage\/v1\/object\/public\/energy-images\/[0-9a-f-]{36}\/\d{8}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(s);
  const st=ed=>states.get(ed.page);
- async function unlock(){if(Date.now()<unlocked)return true;const key=window.prompt('편집 키를 입력하세요.');if(key===null)return false;await store.unlock(key.trim());unlocked=Date.now()+23*3600000;return true;}
+ async function unlock(){if(Date.now()<Math.max(unlocked,access.until||0))return true;const key=window.prompt('편집 키를 입력하세요.');if(key===null)return false;await store.unlock(key.trim());unlocked=Date.now()+23*3600000;return true;}
  function message(e){return e.status===409?'다른 사람이 먼저 저장했습니다. 내 작업은 브라우저에 보관했습니다. 공유본 다시 불러오기로 최신 내용을 확인해 주세요.':e.status===403?'편집 권한을 확인하지 못했습니다. 편집을 종료한 뒤 키를 다시 입력해 주세요.':'공유 저장소에 연결하지 못했습니다. 내 작업은 유지됩니다. 잠시 후 다시 시도해 주세요.';}
  async function source(src,ed,day){
   for(const [key,value] of Object.entries(ed.original.palette||{}))if(value===src)return {palette:key};
@@ -61,12 +63,12 @@
   state.busy=true;ed.node('saveLayout').disabled=true;note(ed,'공유 저장 중…');
   try{if(!await unlock())return;const payload=await pack(ed,scene,day);const row=await store.save(day,ed.page,state.version,payload);
    if(st(ed)===state&&token===loadToken){state.version=Number(row.version);note(ed,'공유 저장 완료 · 다른 접속자도 새로고침하면 볼 수 있습니다.');}
-  }catch(e){if(e.status===403)unlocked=0;if(st(ed)===state)note(ed,message(e));}
+  }catch(e){if(e.status===403)relock();if(st(ed)===state)note(ed,message(e));}
   finally{state.busy=false;if(st(ed)===state)ed.node('saveLayout').disabled=false;}
  }
  window.energyShared={imagery:(kind,time)=>store.imagery(kind,time),load:async()=>{await Promise.all(Object.values(editors).map(load));},pack,unpack};
  for(const ed of Object.values(editors)){
-  const edit=ed.node('edit').onclick;ed.node('edit').onclick=async()=>{if(st(ed)?.busy)return;if(ed.editing){edit();return;}try{if(await unlock())edit();}catch(e){unlocked=0;note(ed,message(e));}};
+  const edit=ed.node('edit').onclick;ed.node('edit').onclick=async()=>{if(st(ed)?.busy)return;if(ed.editing){edit();return;}try{if(await unlock())edit();}catch(e){relock();note(ed,message(e));}};
   ed.node('saveLayout').textContent='공유 저장';ed.node('saveLayout').onclick=()=>save(ed);
   const reset=ed.node('reset').onclick;ed.node('reset').onclick=()=>{reset();note(ed,'자동 배치로 초기화했습니다. 모두에게 반영하려면 공유 저장을 눌러 주세요.');};
   const reload=document.createElement('button');reload.type='button';reload.className='shared-reload';reload.textContent='공유본 다시 불러오기';reload.onclick=async()=>{if(st(ed)?.busy)return;if(ed.editing&&!window.confirm('현재 화면 대신 최신 공유본을 불러올까요?'))return;await load(ed);};

@@ -4,20 +4,26 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),ass
  try{
   for(let i=0;i<50;i++){try{await fetch('http://127.0.0.1:8766/energy/index.json');break;}catch{await new Promise(r=>setTimeout(r,100));}}
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL});const rows=new Map(),images=new Map(),errors=[];
-  async function client(){const context=await browser.newContext(),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept(d.type()==='prompt'?'test-only-edit-key':undefined));
+  async function client(){const context=await browser.newContext(),page=await context.newPage();let unlockedAt=null,earlyIndex=false;page.on('request',r=>{if(r.url().includes('/energy/index.json')&&!unlockedAt)earlyIndex=true;});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept(d.type()==='prompt'?'test-only-edit-key':undefined));
    await page.route('https://lfxajxconibunipejdjz.supabase.co/**',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname,headers={'access-control-allow-origin':'*'};
     const reply=(v,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(v)});
     if(req.method()==='OPTIONS')return route.fulfill({headers:{...headers,'access-control-allow-headers':'*','access-control-allow-methods':'*'}});
     if(path.startsWith('/auth/'))return reply({access_token:'test',refresh_token:'test',expires_at:9999999999,user:{id:'11111111-1111-4111-8111-111111111111'}});
-    if(path.endsWith('/energy_unlock'))return req.postDataJSON()?.p_key==='test-only-edit-key'?reply(true):reply({message:'invalid_edit_key'},403);
+    if(path.endsWith('/energy_unlock')){if(req.postDataJSON()?.p_key!=='test-only-edit-key')return reply({message:'invalid_edit_key'},403);unlockedAt=new Date().toISOString();return reply(true);}
+    if(path.endsWith('/energy_editors'))return reply(unlockedAt?[{unlocked_at:unlockedAt}]:[]);
     if(path.endsWith('/energy_edits')){const k=u.searchParams.get('day')+':'+u.searchParams.get('page');return reply(rows.has(k)?[rows.get(k)]:[]);}
     if(path.endsWith('/energy_save_edit')){const p=req.postDataJSON(),k='eq.'+p.p_day+':eq.'+p.p_page,old=rows.get(k);if((old?.version||0)!==p.p_expected_version)return reply({message:'edit_conflict'},409);const row={version:(old?.version||0)+1,payload:p.p_payload};rows.set(k,row);return reply(row);}
     if(path.startsWith('/storage/v1/object/public/'))return route.fulfill({headers,contentType:'image/png',body:images.get(path.replace('/public',''))});
     if(path.startsWith('/storage/v1/object/')){images.set(path,req.postDataBuffer());return reply({Key:'ok'});}
     return reply({message:'unexpected'},500);
    });
-   await page.goto('http://127.0.0.1:8766/energy-weather.html');await page.waitForFunction(()=>document.getElementById('editStatus').textContent.includes('공유된 편집이 없습니다')||document.getElementById('editStatus').textContent.includes('공유된 편집 내용을'));return page;
+   await page.goto('http://127.0.0.1:8766/energy-weather.html');await page.waitForFunction(()=>!document.getElementById('energyGateKey').disabled);
+   // Entry gate: nothing is loaded and the report stays hidden until the key is verified.
+   assert.equal(await page.locator('#energyMain').isHidden(),true);
+   await page.fill('#energyGateKey','wrong-key');await page.click('#energyGateSubmit');await page.waitForFunction(()=>document.getElementById('energyGateStatus').textContent.includes('올바르지 않습니다'));
+   assert.equal(await page.locator('#energyMain').isHidden(),true);assert.equal(earlyIndex,false);
+   await page.fill('#energyGateKey','test-only-edit-key');await page.click('#energyGateSubmit');await page.waitForFunction(()=>document.getElementById('editStatus').textContent.includes('공유된 편집이 없습니다')||document.getElementById('editStatus').textContent.includes('공유된 편집 내용을'));return page;
   }
   const a=await client(),b=await client();await a.click('#edit');await a.waitForFunction(()=>editors[1].editing);
   await a.evaluate(()=>{editors[1].remember();editors[1].setLabel(0,'공유 저장 검증');const c=document.createElement('canvas');c.width=c.height=8;c.getContext('2d').fillRect(0,0,8,8);const p=editors[1].scene.panels[0];p.src=c.toDataURL();p.updated=true;p.custom=true;});

@@ -18,7 +18,7 @@
    if(!response.ok)throw new SharedError(value?.message||value?.msg||value?.error||'shared_storage_error',response.status);
    return value;
   }
-  async authenticate(){
+  async authenticate(create=true){
    if(this.session?.access_token&&this.session.expires_at*1000>this.now()+60000)return this.session;
    if(this.authPending)return this.authPending;
    this.authPending=(async()=>{
@@ -28,6 +28,7 @@
      try{session=await this.request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:this.session.refresh_token}});}
      catch(e){if(![400,401,403].includes(e.status))throw e;}
     }
+    if(!session&&!create)return null;
     if(!session)session=await this.request('/auth/v1/signup',{method:'POST',body:{}});
     if(!session?.access_token||!session?.user?.id)throw new SharedError('anonymous_sign_in_unavailable',403);
     session.expires_at??=Math.floor(this.now()/1000)+(session.expires_in||3600);
@@ -38,6 +39,14 @@
   }
   day(day){if(!/^\d{8}$/.test(day))throw new SharedError('invalid_date',400);return day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6);}
   async unlock(key){const s=await this.authenticate();return this.request('/rest/v1/rpc/energy_unlock',{method:'POST',token:s.access_token,body:{p_key:key}});}
+  // Returns the local expiry (ms) of a still-valid server unlock for the stored session, or 0. Never signs up.
+  async access(){
+   if(!this.session?.refresh_token)return 0;
+   const s=await this.authenticate(false);if(!s)return 0;
+   const rows=await this.request('/rest/v1/energy_editors?select=unlocked_at',{token:s.access_token});
+   const until=Date.parse(Array.isArray(rows)&&rows[0]?.unlocked_at)+23*3600000;
+   return Number.isFinite(until)&&until>this.now()?until:0;
+  }
   async read(day,page){
    if(![1,2].includes(page))throw new SharedError('invalid_page',400);
    const rows=await this.request('/rest/v1/energy_edits?day=eq.'+this.day(day)+'&page=eq.'+page+'&select=version,payload,updated_at');

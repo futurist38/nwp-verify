@@ -27,3 +27,11 @@ test('images reject SVG and oversized files; identical content uses stable non-o
  await assert.rejects(h.store.upload('20261104',new Blob([new Uint8Array(2097153)],{type:'image/png'})));
  const blob=new Blob(['PNG'],{type:'image/png'}),a=await h.store.upload('20261104',blob),b=await h.store.upload('20261104',blob);assert.equal(a,b);assert.equal(h.calls.length,2);assert.equal(h.calls[0].opts.headers['x-upsert'],'false');
 });
+test('entry access reuses a stored unlocked session and never signs up',async()=>{
+ const none=harness(()=>[200,[]]);assert.equal(await none.store.access(),0);assert.equal(none.calls.length,0);
+ const now=Date.parse('2026-12-08T09:00:00+09:00'),fresh=harness(()=>[200,[{unlocked_at:'2026-12-08T08:00:00+09:00'}]]);fresh.store.session=session;fresh.store.now=()=>now;
+ assert.equal(await fresh.store.access(),Date.parse('2026-12-08T08:00:00+09:00')+23*3600000);assert.match(fresh.calls[0].url,/energy_editors/);assert.equal(fresh.calls[0].opts.headers.Authorization,'Bearer test-access');
+ const old=harness(()=>[200,[{unlocked_at:'2026-12-07T09:00:00+09:00'}]]);old.store.session=session;old.store.now=()=>now;assert.equal(await old.store.access(),0);
+ const revoked=harness(url=>url.includes('/auth/')?[400,{message:'invalid refresh token'}]:[200,true]);revoked.store.session={...session,expires_at:0};
+ assert.equal(await revoked.store.access(),0);assert.equal(revoked.calls.length,1);assert.ok(!revoked.calls.some(c=>c.url.includes('/signup')));
+});
