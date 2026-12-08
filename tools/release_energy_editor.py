@@ -2,7 +2,7 @@
 import base64,json,os,shutil,subprocess,sys,tempfile,zipfile
 from pathlib import Path
 ROOT=Path.cwd();STAGE=ROOT/'energy_editor_stage';STATE=ROOT/'energy_editor_release_state.json'
-FRONT=['energy-radar-map.json','energy-weather.html','energy-weather.js','energy-editor.css','inline-edit.js','energy-shared.js','energy-shared-ui.js']
+FRONT=['energy-radar-map.json','energy-weather.html','energy-weather.js','energy-editor.css','inline-edit.js','energy-shared.js','energy-shared-ui.js','energy-shared-gate.js']
 def git(*args,**kwargs):return subprocess.check_output(['git',*args],**kwargs)
 def ref():
  git('fetch','--depth=1','origin','site-data');return git('rev-parse','FETCH_HEAD').decode().strip()

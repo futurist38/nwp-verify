@@ -7,7 +7,7 @@ import shutil
 ENERGY_EDITOR_FILES = frozenset({
     'energy-radar-map.json', 'energy-weather.html', 'energy-weather.js',
     'energy-editor.css', 'inline-edit.js', 'energy-shared.js',
-    'energy-shared-ui.js',
+    'energy-shared-ui.js', 'energy-shared-gate.js',
 })
 
 
