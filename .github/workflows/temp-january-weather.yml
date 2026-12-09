@@ -1,0 +1,67 @@
+name: Temporary January weather data retrieval
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/temp-january-weather.yml']
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve archived KMA forecast grids
+        env:
+          KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os,json,datetime as d,urllib.request,urllib.parse,concurrent.futures as cf,re,math
+          key=os.environ.get("KMA_AUTH_KEY")
+          assert key,"KMA credential not configured"
+          cities=[("Seoul",60,127),("Incheon",54,125),("Suwon",60,120),("Wonju",77,122),("Daejeon",67,100),("Daegu",89,90),("Gwangju",58,74),("Busan",98,76)]
+          dates=[d.date(2026,1,11),d.date(2026,1,18)]
+          hosts=["https://apihub-pub.kma.go.kr","https://apihub.kma.go.kr"]
+          def fetch(host,day,issue,h):
+              base=(day-d.timedelta(days=1)).strftime("%Y%m%d")+f"{issue:02d}"
+              valid=(d.datetime.combine(day,d.time())+d.timedelta(hours=h)).strftime("%Y%m%d%H")
+              params=dict(tmfc=base,tmef=valid,vars="TMP",disp=0,authKey=key)
+              url=host+"/api/typ01/cgi-bin/url/nph-dfs_shrt_grd?"+urllib.parse.urlencode(params)
+              with urllib.request.urlopen(url,timeout=30) as r: s=r.read().decode("utf-8",errors="replace")
+              return s
+          def parse(s):
+              rows=[]
+              for line in s.splitlines():
+                  line=line.strip()
+                  if not line or line.startswith("#"):continue
+                  p=[x for x in re.split(r"[,\s]+",line.strip(",")) if x]
+                  if p and all(re.fullmatch(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?",v) for v in p):rows.append([float(v) for v in p])
+              if len(rows)==253 and all(len(r)==149 for r in rows):grid=rows
+              else:
+                  a=[v for row in rows for v in row]
+                  if len(a)!=149*253:raise ValueError("grid numeric shape "+str((len(rows),[len(x) for x in rows[:3]],len(a)))+" text "+s[:180].replace(key,"[redacted]"))
+                  grid=[a[i*149:(i+1)*149] for i in range(253)]
+              vals=[grid[y-1][x-1] for _,x,y in cities]
+              if not all(math.isfinite(v) and -60<v<50 for v in vals):raise ValueError("grid point out of range")
+              return vals
+          # Determine an authorized responding host before starting bulk retrieval.
+          host=None
+          for candidate in hosts:
+              try:
+                  s=fetch(candidate,dates[0],17,1)
+                  vals=parse(s)
+                  print("PROBE_OK",candidate,vals,flush=True)
+                  host=candidate;break
+              except Exception as e:
+                  print("PROBE_ERROR",candidate,type(e).__name__,str(e).replace(key,"[redacted]")[:350] if isinstance(e,ValueError) else getattr(e,"code",""),flush=True)
+          if host is None:raise SystemExit("No archived grid endpoint available")
+          def work(day,issue,h):
+              for attempt in range(2):
+                  try:return [str(day),issue,h,parse(fetch(host,day,issue,h))]
+                  except Exception as e:err=type(e).__name__
+              return [str(day),issue,h,None,err]
+          with cf.ThreadPoolExecutor(max_workers=6) as pool:
+              fs=[pool.submit(work,day,issue,h) for day in dates for issue in (17,23) for h in range(1,25)]
+              for f in cf.as_completed(fs):
+                  print("GRID_RESULT "+json.dumps(f.result(),separators=(",",":")),flush=True)
+          PY
