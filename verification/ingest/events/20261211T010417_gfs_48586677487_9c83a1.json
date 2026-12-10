@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gfs",
+  "label": "GFS",
+  "kind": "model",
+  "issue": "2026121012",
+  "started_kst": "2026-12-11T00:59:55+09:00",
+  "ended_kst": "2026-12-11T01:04:17+09:00",
+  "duration_s": 262.8,
+  "status": "partial",
+  "summary": "수신 실패 또는 미완료 자료 있음",
+  "detail": "[GFS]  f180 수신 실패 (건너뜀)\n[GFS]  f192 수신 실패 (건너뜀)\n[GFS]  f204 수신 실패 (건너뜀)\n[GFS]  f216 수신 실패 (건너뜀)\n[GFS]  f228 수신 실패 (건너뜀)\n[GFS]  f240 수신 실패 (건너뜀)\n[GFS] 수신 완료: /home/runner/work/nwp-verify/nwp-verify/data/gfs_0p25_2026121012.grib2 (1.9 MB, 성공 36 / 실패 15 스텝)\n/home/runner/work/nwp-verify/nwp-verify/data/gfs_0p25_2026121012.grib2",
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "48586677487",
+  "run_attempt": "1"
+}
