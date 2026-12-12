@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gfs",
+  "label": "GFS",
+  "kind": "model",
+  "issue": "2026121118",
+  "started_kst": "2026-12-12T10:42:47+09:00",
+  "ended_kst": "2026-12-12T10:43:35+09:00",
+  "duration_s": 48.7,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "48914341308",
+  "run_attempt": "1"
+}
