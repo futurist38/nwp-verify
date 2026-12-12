@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-12T21:27:26+09:00",
+  "ended_kst": "2026-12-12T21:37:26+09:00",
+  "duration_s": 600.4,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] 202612120950 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612120800 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612120800 실패(2/3): NetCDF 아님: b''\n[GK2A] 202612120550 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612120600 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612120600 실패(2/3): NetCDF 아님: b''\n[GK2A] 202612120600 실패(3/3): NetCDF 아님: b''\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "48973946628",
+  "run_attempt": "1"
+}
