@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-14T00:03:54+09:00",
+  "ended_kst": "2026-12-14T00:13:54+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[KIM-NC]  실패: prec_acc/0 hf=21: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=U&name=prec_acc&level=0&map=S&sub=1441%2C1453%2C1621%2C1609&tmfc=2026121200&hf=21&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x74b904d42f00>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=10)'))\n[KIM-NC]  실패: mcld/0 hf=18: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=U&name=mcld&level=0&map=S&sub=1441%2C1453%2C1621%2C1609&tmfc=2026121200&hf=18&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x74b906ed0d10>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=10)'))\n[KIM-NC]  실패: psl/0 hf=21: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=U&name=psl&level=0&map=S&sub=1441%2C1453%2C1621%2C1609&tmfc=2026121200&hf=21&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x74b904d42c90>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=10)'))\n[KIM-NC]  실패: t2m/0 hf=24: HTTP 504\n[KIM-NC] 시간 상한 8.0분 — 남은 요청 취소\n[KIM-NC] 수신 103건 성공 / 5건 실패, 487초\n[KIM-NC] 수신 실패: 완결 관문 실패 — 72h 이내 결손 스텝 [21, 24, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72], 120h 이내 확보 13/41 → 파일 미생성\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "49124877656",
+  "run_attempt": "1"
+}

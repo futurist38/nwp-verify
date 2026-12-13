@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim_upper",
+  "label": "KIM 상층",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-14T00:19:33+09:00",
+  "ended_kst": "2026-12-14T00:28:45+09:00",
+  "duration_s": 551.8,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[KIM-NC] 런 2026121306 상층 13스텝 + 지상장 35스텝, 요청 304건, 병렬 4\n[KIM-NC]  실패: v/925 hf=6: HTTP 504\n[KIM-NC]  실패: u/300 hf=6: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=u&level=300&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121306&hf=6&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7d6d50cc8e30>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=10)'))\n[KIM-NC]  실패: rh/700 hf=6: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=rh&level=700&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121306&hf=6&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7d6d54e4d3a0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=10)'))\n[KIM-NC]  실패: T/925 hf=12: HTTP 504\n[KIM-NC] 시간 상한 8.0분 — 남은 요청 취소\n[KIM-NC] 수신 42건 성공 / 4건 실패, 483초\n[KIM-NC] 수신 실패: 완결 관문 실패 — 상층 결손(≤48h) [6, 12, 18, 24, 30, 36, 42, 48], 상층 확보 1/13, 지상장 결손(≤72h) [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72], 지상장 확보 0/35 → 파일 미생성",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "49124877656",
+  "run_attempt": "1"
+}
