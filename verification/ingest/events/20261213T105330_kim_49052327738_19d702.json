@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": "2026121212",
+  "started_kst": "2026-12-13T10:43:30+09:00",
+  "ended_kst": "2026-12-13T10:53:30+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[KIM-NC] 기관키 길이 22자 (정상 22자)\n[KIM-NC] 런 2026121212 지상 55스텝, 요청 505건, 병렬 4\n[KIM-NC]  실패: mcld/0 hf=6: HTTP 504\n[KIM-NC] 시간 상한 8.0분 — 남은 요청 취소\n[KIM-NC] 수신 397건 성공 / 1건 실패, 502초\n[KIM-NC] 경고: 120h 이내 결손 스텝 [120] — 해당 스텝만 비운다\n[KIM-NC] 저장: /home/runner/work/nwp-verify/nwp-verify/data/kim_NE57_2026121212.npz (11.3MB, 스텝 54/55, 일사 4, 강수 53)\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "49052327738",
+  "run_attempt": "1"
+}
