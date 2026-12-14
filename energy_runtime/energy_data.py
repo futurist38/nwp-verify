@@ -1,5 +1,5 @@
 """07 KST energy report inputs. Missing required temperatures stop publication."""
-import csv, io, json, os, time, datetime as dt
+import csv, http.client, io, json, os, threading, time, datetime as dt
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
@@ -16,18 +16,87 @@ REGS=dict(zip(WEIGHTS,['11B10101','11B20201','11B20601','11D10401','11C20401','1
 STATIONS=dict(zip(WEIGHTS,[108,112,119,114,133,143,156,159]))
 REGIONS=dict(zip(WEIGHTS,['11B00000','11B00000','11B00000','11D10000','11C20000','11H10000','11F20000','11H20000']))
 HOST='https://apihub-pub.kma.go.kr'
+_TLS=threading.local()
+
+
+class _ConnectFailure(OSError):
+    pass
+
+
+def _close_conn():
+    conn=getattr(_TLS,'conn',None)
+    _TLS.conn=None
+    _TLS.target=None
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _fetch_bytes(host_url, path_with_query, connect_timeout=10, read_timeout=45, max_bytes=None):
+    """Thread-local keep-alive HTTPS GET; never include query/authKey in raised messages."""
+    parsed=urlparse(host_url)
+    host=parsed.hostname
+    port=parsed.port or 443
+    for reuse_try in range(2):
+        conn=getattr(_TLS,'conn',None)
+        reused=(conn is not None and conn.sock is not None
+                and getattr(_TLS,'target',None)==(host,port))
+        if not reused:
+            _close_conn()
+            conn=http.client.HTTPSConnection(host,port,timeout=connect_timeout)
+            try:
+                conn.connect()
+            except Exception as exc:
+                _close_conn()
+                raise _ConnectFailure(type(exc).__name__) from None
+            _TLS.conn=conn
+            _TLS.target=(host,port)
+        try:
+            conn.sock.settimeout(read_timeout)
+            conn.request('GET',path_with_query,headers={
+                'Connection':'keep-alive',
+                'User-Agent':'nwp-verify-energy/1.0',
+            })
+            resp=conn.getresponse()
+            body=resp.read() if max_bytes is None else resp.read(max_bytes)
+            if (max_bytes is not None and len(body)>=max_bytes) or resp.will_close:
+                _close_conn()
+            if resp.status>=400:
+                raise RuntimeError(f'HTTP {resp.status}')
+            return body
+        except (http.client.RemoteDisconnected,ConnectionResetError,BrokenPipeError):
+            _close_conn()
+            if reused and reuse_try==0:
+                continue
+            raise
+        except Exception:
+            _close_conn()
+            raise
+
 
 def request(path,params):
-    query=dict(params,authKey=os.environ['KMA_AUTH_KEY'])
-    # Minute windows already retry in the caller. Bound time for both station batches.
+    query=dict(params,authKey=os.environ['KMA_AUTH_KEY'].strip())
     minute=path.endswith('/nph-aws2_min')
-    attempts=1 if minute else 3
+    # Minute read timeouts subdivide in the caller, while fast connect/5xx failures retry once here.
+    attempts=2 if minute else 3
     for attempt in range(attempts):
         try:
-            with urlopen(HOST+path+'?'+urlencode(query),timeout=20 if minute else 45) as r: body=r.read()
-            return body.decode('utf-8' if body.lstrip().startswith((b'{',b'[')) else 'cp949')
-        except Exception:
-            if attempt+1==attempts: raise RuntimeError('KMA request failed: '+path) from None
+            body=_fetch_bytes(HOST,path+'?'+urlencode(query),connect_timeout=10,read_timeout=45)
+            is_json=body.lstrip().startswith((b'{',b'['))
+            text=body.decode('utf-8',errors='replace') if is_json else body.decode('cp949',errors='replace')
+            if is_json and path.startswith('/api/typ01/'):
+                raise RuntimeError('API error JSON')
+            return text
+        except Exception as exc:
+            reason=str(exc) if isinstance(exc,RuntimeError) and str(exc).startswith(('HTTP ','API ')) else (
+                f'connect:{exc}' if isinstance(exc,_ConnectFailure) else type(exc).__name__
+            )
+            fast_failure=isinstance(exc,(_ConnectFailure,RuntimeError))
+            if attempt+1==attempts or (minute and not fast_failure):
+                raise RuntimeError(f'KMA request failed: {path} ({reason})') from None
+            time.sleep(1+attempt)
 
 def number(s):
     v=float(s)
@@ -55,22 +124,35 @@ def _parse_minute_rows(raw, city, date, start, end):
             continue
     return points
 
-def _minute_quality(points, day):
+def _minute_quality(points, day, confirmed=()):
     """Check continuity; never manufacture temperatures for absent minutes."""
     base=dt.datetime.combine(day,dt.time(0))
     expected=[(base+dt.timedelta(minutes=i)).strftime('%Y%m%d%H%M') for i in range(421)]
-    run=longest=0
+    confirmed_set=set(confirmed)
+    run=longest=unconfirmed_run=unconfirmed_longest=0
     for tm in expected:
-        run=0 if tm in points else run+1
-        longest=max(longest,run)
+        if tm in points:
+            run=unconfirmed_run=0
+        else:
+            run+=1
+            longest=max(longest,run)
+            if tm in confirmed_set:
+                unconfirmed_run=0
+            else:
+                unconfirmed_run+=1
+                unconfirmed_longest=max(unconfirmed_longest,unconfirmed_run)
     first=min(points) if points else None
     last=max(points) if points else None
     date=day.strftime('%Y%m%d')
+    # Unfetched/unconfirmed gaps stay capped at 10 min; KMA #7777END-confirmed sensor gaps may span up to the 400/421 budget (21 min).
     valid=(len(points)>=400 and first is not None and first<=date+'0005'
-           and last>=date+'0650' and longest<=10)
-    return valid, {'first':first,'last':last,'count':len(points),
-                   'expected':421,'missing':421-len(points),'longest_missing_minutes':longest,
-                   'quality':'complete' if len(points)==421 else 'partial-validated'}
+           and last>=date+'0650' and longest<=21 and unconfirmed_longest<=10)
+    meta={'first':first,'last':last,'count':len(points),
+          'expected':421,'missing':421-len(points),'longest_missing_minutes':longest,
+          'quality':'complete' if len(points)==421 else 'partial-validated'}
+    if longest>10 and unconfirmed_longest<=10:
+        meta['upstream_gap_confirmed']=True
+    return valid, meta
 
 def minute_minimum(city,day):
     date=day.strftime('%Y%m%d'); start=date+'0000'; cutoff=date+'0700'
@@ -86,6 +168,7 @@ def minute_minimum(city,day):
             points={t:number(v) for t,v in json.loads(cache.read_text()).items() if t in allowed}
         except (OSError,ValueError,TypeError,AttributeError):
             print(f'[energy] {city}: invalid observation cache')
+    confirmed=set(points)
     probes=0
 
     def fetch(first,last):
@@ -95,9 +178,13 @@ def minute_minimum(city,day):
             raw=request(endpoint,dict(params,tm1=first,tm2=last))
             rows=_parse_minute_rows(raw,city,date,first,last)
         except Exception as exc:
-            print(f'[energy] {city}: {first}-{last} failed ({type(exc).__name__})')
-            return
+            msg=str(exc)
+            reason=msg.rsplit('(',1)[-1].rstrip(')') if msg.startswith('KMA request failed:') and '(' in msg else type(exc).__name__
+            print(f'[energy] {city}: {first}-{last} failed ({reason})')
+            return False
         points.update((t,v) for t,v in rows.items() if t in allowed)
+        if '#7777END' in raw:
+            confirmed.update(t for t in times if first<=t<=last)
         if cache and rows:
             try:
                 cache.parent.mkdir(parents=True,exist_ok=True)
@@ -106,20 +193,42 @@ def minute_minimum(city,day):
                 tmp.replace(cache)
             except OSError:
                 print(f'[energy] {city}: observation cache write failed')
+        return True
 
     if not points:
         fetch(start,cutoff)
-    # Bound calls even for scattered gaps. Trim each window to its missing span.
+    # Bound calls even for scattered gaps. Trim each window to its missing span,
+    # and progressively subdivide windows that fail with network/CGI timeouts.
+    windows=[times[:180],times[180:300],times[300:]]
     for delay in (0,2,5):
         if len(points)==421:
             break
+        if (delay and all(t in confirmed for t in times)
+                and max((t for t in times if t not in points),default='')<date+'0650'
+                and _minute_quality(points,day,confirmed)[0]):
+            break
         if delay:
             time.sleep(delay)
-        for window in (times[:180],times[180:300],times[300:]):
+        next_windows=[]
+        for window in windows:
             missing=[t for t in window if t not in points]
-            if missing:
-                fetch(missing[0],missing[-1])
-    valid,meta=_minute_quality(points,day)
+            if not missing:
+                continue
+            ok=fetch(missing[0],missing[-1])
+            if not ok and len(missing)>30:
+                step=30 if len(missing)>60 else 15
+                span=[t for t in window if missing[0]<=t<=missing[-1]]
+                for i in range(0,len(span),step):
+                    sub=span[i:i+step]
+                    sub_missing=[t for t in sub if t not in points]
+                    if sub_missing and not fetch(sub_missing[0],sub_missing[-1]) and len(sub_missing)>15:
+                        next_windows.extend(sub[j:j+15] for j in range(0,len(sub),15))
+                    else:
+                        next_windows.append(sub)
+            else:
+                next_windows.append(window)
+        windows=next_windows
+    valid,meta=_minute_quality(points,day,confirmed)
     if not valid:
         raise ValueError(
             f'Incomplete 00–07 minute observations: {city} '
@@ -235,8 +344,9 @@ def collect(day):
     short=parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
     issued = latest_issue(dt.datetime.combine(day, dt.time(7), KST))
     mid=mid_temperatures(issued)
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         obs=list(pool.map(lambda c:minute_minimum(c,day),WEIGHTS))
+    with ThreadPoolExecutor(max_workers=4) as pool:
         weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
     todaymin={c:v for c,v,_ in obs}
     previous_cities={k:daily_extrema(day-dt.timedelta(days=1),k) for k in ('min','max')}
@@ -300,13 +410,21 @@ def fetch_image(kind,cutoff,destination):
 
 def fetch_radar_image(cutoff,destination):
     """KMA HSR graphic including map and rainfall-rate legend; never log authKey."""
-    endpoint='https://apihub-pub.kma.go.kr/api/typ03/cgi/rdr/nph-rdr_cmp1_img'
+    path='/api/typ03/cgi/rdr/nph-rdr_cmp1_img'
+    endpoint=HOST+path
     params=dict(tm=cutoff.strftime('%Y%m%d%H%M'),cmp='HSR',qcd='HSLP',obs='ECHD',
                 color='C4',aws=0,acc='',map='HR',grid=2,legend=1,size=600,itv=5,
                 zoom_level=0,zoom_x='0000000',zoom_y='0000000',gov='')
     try:
-        url=endpoint+'?'+urlencode(dict(params,authKey=os.environ['KMA_AUTH_KEY']))
-        with urlopen(url,timeout=20 if minute else 45) as response:body=response.read(12_000_001)
+        query=urlencode(dict(params,authKey=os.environ['KMA_AUTH_KEY'].strip()))
+        body=None
+        for attempt in range(2):
+            try:
+                body=_fetch_bytes(HOST,path+'?'+query,connect_timeout=10,read_timeout=45,max_bytes=12_000_001)
+                break
+            except Exception:
+                if attempt==1:raise
+                time.sleep(1)
         if len(body)>12_000_000:raise ValueError('Oversized radar image')
         from PIL import Image
         im=Image.open(io.BytesIO(body));im.load()
@@ -314,5 +432,6 @@ def fetch_radar_image(cutoff,destination):
         im.convert('RGB').save(destination)
         return dict(available=True,time=cutoff.isoformat(),url=endpoint,
                     parameters=params,product='HSR graphic with map and mm/h legend')
-    except Exception:
+    except Exception as exc:
+        print(f'[energy] radar graphic unavailable ({type(exc).__name__})')
         return dict(available=False,reason='KMA HSR graphic unavailable at report cutoff')
