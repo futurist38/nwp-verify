@@ -846,6 +846,8 @@ def main():
     # 발표별 비교는 daily/hourly 모두 갱신. 기존 발행본과 누락 없이 병합한다.
     from forecast_compare import export as export_forecast_compare
     export_forecast_compare(args.site_dir)
+    from vilage_d1 import export as export_vilage_d1
+    export_vilage_d1(args.site_dir)
     OBS_DATES = export_obs(args.site_dir)
     # 종료된 추석 추적은 가공 데이터만 보존한다. 이전 배포의 이미지/원자료도 제거.
     src_ch = os.path.join(OUT_DIR, "chuseok")
