@@ -27,6 +27,7 @@ import math
 import os
 from pathlib import Path
 import re
+import time
 import zipfile
 
 from config import VERIF_DIR
@@ -157,10 +158,14 @@ def next_date_ymd(ymd: str) -> str:
     return (d + dt.timedelta(days=1)).strftime("%Y%m%d")
 
 
-def candidate_issues(now: dt.datetime | None = None, lookback_days: int = 1) -> list[str]:
-    """현재 시점(-15분 유예) 기준 수집 대상 발표시각 목록(오래된 순)."""
+def candidate_issues(
+    now: dt.datetime | None = None,
+    lookback_days: int = 1,
+    grace_minutes: int = 15,
+) -> list[str]:
+    """현재 시점(-grace_minutes 유예) 기준 수집 대상 발표시각 목록(오래된 순)."""
     ref = now if now is not None else now_kst()
-    avail = ref - dt.timedelta(minutes=15)
+    avail = ref - dt.timedelta(minutes=grace_minutes)
     today = avail.date()
     out: list[str] = []
     for back in range(lookback_days, -1, -1):
@@ -224,20 +229,29 @@ def collect(
     *,
     now: dt.datetime | None = None,
     lookback_days: int = 1,
+    grace_minutes: int = 15,
+    wait_latest_sec: int = 0,
     issues: list[str] | None = None,
     key: str | None = None,
 ) -> dict[str, str]:
     """가용한 8회 동네예보 발표분 중 미수신 발표·도시만 조회해 verification/vilage_d1/{발표일}.json 에 보관."""
+    import time
+
     archive_dir = Path(verif_dir) / ARCHIVE_SUBDIR
     archive_dir.mkdir(parents=True, exist_ok=True)
-    raw_targets = issues if issues is not None else candidate_issues(now=now, lookback_days=lookback_days)
+    raw_targets = (
+        issues
+        if issues is not None
+        else candidate_issues(now=now, lookback_days=lookback_days, grace_minutes=grace_minutes)
+    )
     # 최신 발표시각부터 우선 확보하여 시간 상한이 걸려도 최신본이 먼저 저장되게 한다.
     targets = list(reversed(raw_targets)) if issues is None else list(raw_targets)
     status_by_issue: dict[str, str] = {}
     day_caches: dict[str, dict] = {}
     auth_aborted = False
+    deadline = time.monotonic() + max(0, wait_latest_sec)
 
-    for issue in targets:
+    for t_idx, issue in enumerate(targets):
         if not re.fullmatch(r"\d{10}", issue):
             continue
         if auth_aborted:
@@ -260,37 +274,47 @@ def collect(
         if key is None:
             key = auth_key()
 
-        ok_cities = 0
-        for city in CITY_ORDER:
-            existing_city = issue_doc.get(city) if isinstance(issue_doc.get(city), dict) else {}
-            if _city_complete(existing_city):
-                ok_cities += 1
-                continue
-            nx, ny = CITY_GRID_8[city]
-            try:
-                res = fetch(nx, ny, issue, key, cats=CATS, retries=2)
-            except Exception as exc:
-                msg = str(exc).replace(key, "***") if key else str(exc)
-                print(f"[동네예보 D+1] {issue} {city} 수신 불가/만료: {msg}")
-                if "401 Client Error" in msg or "403 Client Error" in msg:
-                    auth_aborted = True
-                    break
-                # 첫 도시부터 NODATA(만료된 과거 발표)이면 나머지 7개 도시 반복 호출을 생략한다.
-                if ok_cities == 0 and ("NODATA" in msg or "'resultCode': '03'" in msg or '"resultCode": "03"' in msg):
-                    break
-                continue
+        while True:
+            ok_cities = 0
+            nodata_latest = False
+            for city in CITY_ORDER:
+                existing_city = issue_doc.get(city) if isinstance(issue_doc.get(city), dict) else {}
+                if _city_complete(existing_city):
+                    ok_cities += 1
+                    continue
+                nx, ny = CITY_GRID_8[city]
+                try:
+                    res = fetch(nx, ny, issue, key, cats=CATS, retries=2)
+                except Exception as exc:
+                    msg = str(exc).replace(key, "***") if key else str(exc)
+                    print(f"[동네예보 D+1] {issue} {city} 수신 불가/만료: {msg}")
+                    if "401 Client Error" in msg or "403 Client Error" in msg:
+                        auth_aborted = True
+                        break
+                    # 첫 도시부터 NODATA(미공개 또는 만료 발표)이면 나머지 7개 도시 반복 호출을 생략한다.
+                    if ok_cities == 0 and ("NODATA" in msg or "'resultCode': '03'" in msg or '"resultCode": "03"' in msg):
+                        nodata_latest = (t_idx == 0)
+                        break
+                    continue
 
-            city_payload = {
-                "TMP": {**existing_city.get("TMP", {}), **_extract_d1_series(res.get("TMP", {}), target_ymd, -60.0, 60.0)},
-                "WSD": {**existing_city.get("WSD", {}), **_extract_d1_series(res.get("WSD", {}), target_ymd, 0.0, 100.0)},
-                "REH": {**existing_city.get("REH", {}), **_extract_d1_series(res.get("REH", {}), target_ymd, 0.0, 100.0)},
-            }
-            if city_payload["TMP"]:
-                issue_doc[city] = city_payload
-                day_doc[issue] = issue_doc
-                _write_json(path, day_doc)
-            if _city_complete(city_payload):
-                ok_cities += 1
+                city_payload = {
+                    "TMP": {**existing_city.get("TMP", {}), **_extract_d1_series(res.get("TMP", {}), target_ymd, -60.0, 60.0)},
+                    "WSD": {**existing_city.get("WSD", {}), **_extract_d1_series(res.get("WSD", {}), target_ymd, 0.0, 100.0)},
+                    "REH": {**existing_city.get("REH", {}), **_extract_d1_series(res.get("REH", {}), target_ymd, 0.0, 100.0)},
+                }
+                if city_payload["TMP"]:
+                    issue_doc[city] = city_payload
+                    day_doc[issue] = issue_doc
+                    _write_json(path, day_doc)
+                if _city_complete(city_payload):
+                    ok_cities += 1
+
+            # 정시 직후(:12분) 최신 발표분이 아직 NODATA 인 경우 짧게 대기 후 재확인한다.
+            if nodata_latest and wait_latest_sec > 0 and not auth_aborted and time.monotonic() + 15 < deadline:
+                print(f"[동네예보 D+1] 최신 발표 {issue} API 개방 대기 중 (15초 후 재시도)…")
+                time.sleep(15)
+                continue
+            break
 
         if ok_cities == len(CITY_ORDER):
             status_by_issue[issue] = "fetched"
@@ -882,11 +906,91 @@ def build_day_bundle_xlsx(day_doc: dict, hour_mode: str = "00_23") -> bytes:
     return build_xlsx_bytes(sheets)
 
 
+def publish_site_data(verif_dir: str | Path = VERIF_DIR, attempts: int = 6) -> bool:
+    """site-data 전체 체크아웃·R2 동기화 없이 vilage_d1/* 경로만 낙관적 잠금으로 고속 갱신한다."""
+    import random
+    import subprocess
+    import tempfile
+    import time
+
+    def git(*args: str, env: dict | None = None) -> str:
+        return subprocess.check_output(["git", *args], env=env, text=True).strip()
+
+    for attempt in range(1, attempts + 1):
+        fetched = subprocess.run(
+            ["git", "fetch", "-q", "--depth=1", "origin", "site-data"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        base = git("rev-parse", "FETCH_HEAD") if fetched.returncode == 0 else ""
+
+        with tempfile.TemporaryDirectory(prefix="vilage-d1-site-") as td:
+            td_path = Path(td)
+            stage_site = td_path / "site"
+            stage_site.mkdir()
+
+            old_blobs: dict[str, str] = {}
+            if base:
+                listing = git("ls-tree", "-r", base, "--", ARCHIVE_SUBDIR)
+                for line in listing.splitlines():
+                    if not line.strip():
+                        continue
+                    meta, rel_path = line.split("\t", 1)
+                    sha = meta.split()[2]
+                    old_blobs[rel_path] = sha
+                    target_file = stage_site / rel_path
+                    target_file.parent.mkdir(parents=True, exist_ok=True)
+                    blob_bytes = subprocess.check_output(["git", "cat-file", "blob", sha])
+                    target_file.write_bytes(blob_bytes)
+
+            export(stage_site, verif_dir)
+
+            new_blobs: dict[str, str] = {}
+            for fp in sorted((stage_site / ARCHIVE_SUBDIR).rglob("*")):
+                if fp.is_file():
+                    rel = fp.relative_to(stage_site).as_posix()
+                    new_blobs[rel] = git("hash-object", "-w", str(fp))
+
+            if new_blobs == old_blobs:
+                print("[동네예보 D+1] site-data 변경 없음 — 부분 발행 생략")
+                return False
+
+            idx_env = dict(os.environ, GIT_INDEX_FILE=str(td_path / "git-index"))
+            if base:
+                git("read-tree", base, env=idx_env)
+            for rel, sha in sorted(new_blobs.items()):
+                git("update-index", "--add", "--cacheinfo", "100644", sha, rel, env=idx_env)
+
+            tree = git("write-tree", env=idx_env)
+            stamp = dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
+            commit = git("commit-tree", tree, "-m", f"vilage-d1 {stamp}")
+            push_res = subprocess.run(
+                [
+                    "git",
+                    "push",
+                    "-q",
+                    f"--force-with-lease=refs/heads/site-data:{base}",
+                    "origin",
+                    f"{commit}:refs/heads/site-data",
+                ]
+            )
+            if push_res.returncode == 0:
+                print(f"[동네예보 D+1] site-data 고속 부분 발행 완료 ({commit[:7]}, 시도 {attempt})")
+                return True
+            print(f"::warning::[동네예보 D+1] site-data 경합 — 재시도 {attempt}/{attempts}")
+            if attempt < attempts:
+                time.sleep(random.uniform(3.0, 8.0))
+    raise RuntimeError("site-data 부분 발행 실패 (경합 재시도 초과)")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="기상청 동네예보(단기) 8회 발표별 D+1 가중기온 수집·내보내기")
     p.add_argument("--collect", action="store_true", help="가용한 최신 발표분 수집 후 verification/vilage_d1 에 저장")
     p.add_argument("--lookback-days", type=int, default=1, help="수집 확인 과거 일수 (기본 1 = 어제+오늘)")
+    p.add_argument("--grace-minutes", type=int, default=15, help="발표 후 가용 판정 최소 유예 분 (기본 15, 고속 수집은 10)")
+    p.add_argument("--wait-latest-sec", type=int, default=0, help="최신 발표 NODATA 시 개방 대기 최대 초 (기본 0)")
     p.add_argument("--export-site", metavar="SITE_DIR", help="사이트 배포 폴더로 JSON 내보내기")
+    p.add_argument("--publish-site-data", action="store_true", help="site-data 브랜치의 vilage_d1/* 경로만 고속 부분 발행")
     p.add_argument("--xlsx", metavar="OUT_XLSX", help="특정 발표(--issue) 또는 발표일(--base-date) 엑셀 파일 저장")
     p.add_argument("--issue", help="엑셀 출력할 발표시각 YYYYMMDDHH")
     p.add_argument("--base-date", help="전 발표 묶음 엑셀을 출력할 발표일 YYYYMMDD")
@@ -894,9 +998,16 @@ def main() -> None:
     args = p.parse_args()
 
     if args.collect:
-        collect(VERIF_DIR, lookback_days=args.lookback_days)
+        collect(
+            VERIF_DIR,
+            lookback_days=args.lookback_days,
+            grace_minutes=args.grace_minutes,
+            wait_latest_sec=args.wait_latest_sec,
+        )
     if args.export_site:
         export(args.export_site, VERIF_DIR)
+    if args.publish_site_data:
+        publish_site_data(VERIF_DIR)
     if args.xlsx:
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

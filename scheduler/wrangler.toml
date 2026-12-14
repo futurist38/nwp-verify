@@ -2,9 +2,15 @@ name = "nwp-verify-scheduler"
 main = "worker.js"
 compatibility_date = "2026-09-01"
 
-# 시각은 UTC. KST = UTC+9.
+# 시각은 UTC. KST = UTC+9. (Cloudflare 무료 한도 5개 이내 유지)
 [triggers]
-crons = ["25 * * * *", "10 21 * * *", "40 1 * * *", "10 22,23 * * *", "40 22 * * *"]
+crons = [
+  "25 * * * *",
+  "10 21,22,23 * * *",
+  "40 1 * * *",
+  "40 22 * * *",
+  "12,17 2,5,8,11,14,17,20,23 * * *",
+]
 
 
 # Preserve existing dashboard logging and shared secrets during Wrangler deployments.
