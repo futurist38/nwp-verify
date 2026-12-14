@@ -57,6 +57,11 @@ on:
       - 'satellite_catalog.py'
       - 'tests/test_satellite_catalog.py'
       - 'tests/satellite.test.cjs'
+      - 'vilage_d1.py'
+      - 'site/vilage-excel.js'
+      - 'site/style.css'
+      - 'tests/test_vilage_d1.py'
+      - 'tests/vilage_excel.test.cjs'
   schedule:
     - cron: "25 12 * * *"   # 21:25 KST — 하루치 관측이 다 쌓인 뒤라 한 번에 가장 많이 채운다
   workflow_dispatch:
@@ -162,6 +167,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_persist_verification.py'
           python -m unittest discover -s tests -p 'test_webp_publication.py'
           python -m unittest discover -s tests -p 'test_publish_site.py'
+          python -m unittest discover -s tests -p 'test_vilage_d1.py'
+          node --test tests/vilage_excel.test.cjs
 
 
   obs:
@@ -196,6 +203,9 @@ jobs:
         # KMA API가 붐비면 발표시각 수신이 10분+ (2026-08-25 실측: 이 단계가 잡 상한을
         # 먹고 관측 발행까지 스킵). 개별 상한으로 격리 — 실패해도 관측은 나간다
         run: python tools/ingest_status.py run --source kma_short --label '기상청 단기예보' --kind forecast --timeout 480 -- python plot_kmafcst.py --no-fetch --no-plot || echo "::warning::단기예보 비교 실패/시간초과 — 계속"
+
+      - name: 동네예보 8회 발표별 D+1(8대도시 가중·체감·서울) 수집
+        run: timeout 300 python vilage_d1.py --collect || echo "::warning::동네예보 8회 D+1 수집 지연 — 계속"
 
       - name: 18시 중기 기온·개황 수신 및 발표별 비교
         run: |
@@ -261,4 +271,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest

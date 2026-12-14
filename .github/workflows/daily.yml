@@ -157,6 +157,7 @@ jobs:
           /usr/bin/time -f "[timing] verification_report: %e s" timeout 300 python verify.py report  || echo "::warning::report 실패/시간초과 — 계속"
           /usr/bin/time -f "[timing] observation_fetch: %e s" python tools/ingest_status.py run --source asos --label ASOS --kind observation --timeout 600 -- python plot_obsmap.py --no-plot || echo "::warning::관측 수신 실패/시간초과 — 계속"
           /usr/bin/time -f "[timing] forecast_observation: %e s" python tools/ingest_status.py run --source kma_short --label '기상청 단기예보' --kind forecast --timeout 480 -- python plot_kmafcst.py --no-fetch --no-plot || echo "::warning::단기예보 캐시 실패/시간초과 — 계속"
+          /usr/bin/time -f "[timing] vilage_d1_8x: %e s" timeout 300 python vilage_d1.py --collect || echo "::warning::동네예보 8회 D+1 수집 지연 — 계속"
 
       - name: 예보변화 수집 — 완전한 캐시 재사용·누락만 조회
         run: |
