@@ -90,21 +90,45 @@ const imagery = {async fetch(req,env,ctx){
 
 const REPO = "futurist38/nwp-verify";
 
-// cron 식 → 깨울 워크플로. wrangler.toml 의 crons 와 문자열이 정확히 같아야 한다.
+// cron 식 → 깨울 워크플로. wrangler.toml 의 crons(5개 한도)와 문자열이 정확히 같아야 한다.
 const JOBS = {
   "25 * * * *": "obs-hourly.yml",  // hourly observation refresh
-  "10 21 * * *": "daily.yml",      // 06:10 KST
+  "10 21,22,23 * * *": "daily.yml", // 21 UTC(06:10 KST)=daily.yml / 22,23 UTC(07:10,08:10 KST)=energy-daily.yml
   "40 1 * * *": "daily.yml",       // 10:40 KST
-  "10 22,23 * * *": "energy-daily.yml", // 07:10 + 08:10 KST, one trigger
   "40 22 * * *": "energy-daily.yml", // 07:40 KST verify/retry
+  "12,17 2,5,8,11,14,17,20,23 * * *": "vilage-d1.yml", // 동네예보 8회 발표 직후(:12) 및 미개방 재확인(:17)
 };
+const LEGACY_JOBS = {
+  "10 21 * * *": "daily.yml",
+  "10 22,23 * * *": "energy-daily.yml",
+};
+const ALLOWED_WORKFLOWS = new Set([...Object.values(JOBS), ...Object.values(LEGACY_JOBS)]);
 const ENERGY_CRONS = new Set(["10 22,23 * * *", "40 22 * * *"]);
+const VILAGE_CRONS = new Set(["12,17 2,5,8,11,14,17,20,23 * * *"]);
+const VILAGE_HOURS = [23, 20, 17, 14, 11, 8, 5, 2];
 
 function kstDay(date) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
     timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"
   }).formatToParts(date).map(p=>[p.type,p.value]));
   return parts.year+parts.month+parts.day;
+}
+
+function latestVilageIssue(ms, graceMin = 10) {
+  const adj = new Date(ms + 9 * 3600_000 - graceMin * 60_000);
+  const h = adj.getUTCHours();
+  const slot = VILAGE_HOURS.find((bh) => bh <= h);
+  if (slot !== undefined) {
+    const y = adj.getUTCFullYear();
+    const m = String(adj.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(adj.getUTCDate()).padStart(2, "0");
+    return `${y}${m}${d}${String(slot).padStart(2, "0")}`;
+  }
+  const prev = new Date(Date.UTC(adj.getUTCFullYear(), adj.getUTCMonth(), adj.getUTCDate() - 1));
+  const y = prev.getUTCFullYear();
+  const m = String(prev.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(prev.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${d}23`;
 }
 
 async function energyPublished(day) {
@@ -119,26 +143,27 @@ async function energyPublished(day) {
     && Array.isArray(d.forecast_table) && d.forecast_table.length===10;
 }
 
-async function energyRunActive(env) {
+async function workflowRunActive(wf, env, windowMs) {
   // Actions-only token also grants workflow run read; avoid duplicate dispatch.
   const r=await fetch(
-    `https://api.github.com/repos/${REPO}/actions/workflows/energy-daily.yml/runs?per_page=8`,
+    `https://api.github.com/repos/${REPO}/actions/workflows/${wf}/runs?per_page=8`,
     {headers:{
        Authorization:`Bearer ${env.GH_TOKEN}`,
        Accept:"application/vnd.github+json",
        "X-GitHub-Api-Version":"2022-11-28",
        "User-Agent":"nwp-verify-scheduler",
      },signal:AbortSignal.timeout(12000)});
-  if(!r.ok)throw Error("energy runs status "+r.status);
+  if(!r.ok)throw Error(`${wf} runs status `+r.status);
   const body=await r.json();
   return (body.workflow_runs||[]).some(run =>
     run.status!=="completed" && Number.isFinite(Date.parse(run.created_at))
-    && Date.now()-Date.parse(run.created_at)<25*60*1000
+    && Date.now()-Date.parse(run.created_at)<windowMs
   );
 }
 
 async function ensureEnergy(event, env) {
-  const day=kstDay(new Date(event.scheduledTime||Date.now()));
+  const ts=event.scheduledTime||Date.now();
+  const day=kstDay(new Date(ts));
   if(day!==kstDay(new Date())) {
     console.warn("[energy] stale cron skipped",event.cron,day);
     return;
@@ -150,14 +175,51 @@ async function ensureEnergy(event, env) {
     }
   }catch(err){console.warn("[energy] publication check unavailable",String(err));}
   try{
-    if(await energyRunActive(env)){
+    if(await workflowRunActive("energy-daily.yml", env, 25*60*1000)){
       console.log("[energy] existing job active; skip duplicate",day,event.cron);
       return;
     }
   }catch(err){console.warn("[energy] run-state check unavailable",String(err));}
-  if(event.cron==="10 22,23 * * *" && new Date(event.scheduledTime||Date.now()).getUTCHours()===23)
+  if((event.cron==="10 22,23 * * *" || event.cron==="10 21,22,23 * * *") && new Date(ts).getUTCHours()===23)
     console.warn("[energy] still unpublished at 08:10 KST",day);
   return dispatch("energy-daily.yml",env);
+}
+
+async function vilagePublished(issue) {
+  const url = `https://futurist38.github.io/nwp-verify/vilage_d1/index.json?check=${Date.now()}`;
+  const r = await fetch(url, {cache:"no-store",signal:AbortSignal.timeout(12000)});
+  if (r.status===404) return false;
+  if (!r.ok) throw Error("vilage status "+r.status);
+  const d = await r.json();
+  return Array.isArray(d.days) && d.days.some(
+    day => Array.isArray(day.issues) && day.issues.includes(issue)
+  );
+}
+
+async function ensureVilage(event, env) {
+  const ts = event.scheduledTime || Date.now();
+  if (ts < Date.now() - 18 * 3600_000) {
+    console.warn("[vilage] stale cron skipped", event.cron, ts);
+    return;
+  }
+  const issue = latestVilageIssue(ts, 10);
+  try {
+    if (await vilagePublished(issue)) {
+      console.log("[vilage] already published", issue, event.cron);
+      return;
+    }
+  } catch (err) {
+    console.warn("[vilage] publication check unavailable", String(err));
+  }
+  try {
+    if (await workflowRunActive("vilage-d1.yml", env, 10 * 60 * 1000)) {
+      console.log("[vilage] existing job active; skip duplicate", issue, event.cron);
+      return;
+    }
+  } catch (err) {
+    console.warn("[vilage] run-state check unavailable", String(err));
+  }
+  return dispatch("vilage-d1.yml", env);
 }
 
 async function dispatch(wf, env) {
@@ -183,9 +245,22 @@ async function dispatch(wf, env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    const wf = JOBS[event.cron];
+    if (event.cron === "10 21,22,23 * * *") {
+      const utcHour = new Date(event.scheduledTime || Date.now()).getUTCHours();
+      ctx.waitUntil(utcHour === 21 ? dispatch("daily.yml", env) : ensureEnergy(event, env));
+      return;
+    }
+    if (VILAGE_CRONS.has(event.cron)) {
+      ctx.waitUntil(ensureVilage(event, env));
+      return;
+    }
+    if (ENERGY_CRONS.has(event.cron)) {
+      ctx.waitUntil(ensureEnergy(event, env));
+      return;
+    }
+    const wf = JOBS[event.cron] || LEGACY_JOBS[event.cron];
     if (!wf) return console.log(`[skip] 등록되지 않은 cron: ${event.cron}`);
-    ctx.waitUntil(ENERGY_CRONS.has(event.cron) ? ensureEnergy(event, env) : dispatch(wf, env));
+    ctx.waitUntil(dispatch(wf, env));
   },
 
   async fetch(req, env, ctx) {
@@ -197,10 +272,11 @@ export default {
     if (!wf || !env.TEST_KEY || key !== env.TEST_KEY) {
       return new Response("nwp-verify scheduler alive\n");
     }
-    if (!Object.values(JOBS).includes(wf)) {
+    if (!ALLOWED_WORKFLOWS.has(wf)) {
       return new Response("unknown workflow\n", { status: 400 });
     }
     return new Response(`${wf} -> ${await dispatch(wf, env)}\n`);
   },
 };
+
 

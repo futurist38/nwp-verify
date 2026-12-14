@@ -1,0 +1,61 @@
+name: vilage-d1
+
+# 기상청 동네예보(단기예보) 하루 8회(02·05·08·11·14·17·20·23시 KST) 전용 고속 수집·발행.
+# 발표 직후(:12분 Worker 발동, 미개방 시 :17분 재확인) 약 35~50초 내에 site-data 의 vilage_d1/* 만
+# 부분 갱신(--force-with-lease)하여 obs-hourly(:33~:40분)보다 약 20~25분 먼저 엑셀 다운로드를 제공한다.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'vilage_d1.py'
+      - '.github/workflows/vilage-d1.yml'
+  schedule:
+    # Worker 장애 대비 하루 1회 보조 심장박동 (정상 시에는 Worker 가 8회 :12/:17 에 즉시 깨움)
+    - cron: "20 12 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vilage-d1
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Seoul
+  PYTHONIOENCODING: utf-8
+  PYTHONUNBUFFERED: "1"
+  KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+
+jobs:
+  fast-vilage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 최소 수신 의존성 설치
+        run: pip install -q requests truststore
+
+      - name: 동네예보 8회 최신 발표분 수집 (미개방 시 최대 75초 대기 재시도)
+        run: python vilage_d1.py --collect --grace-minutes 10 --wait-latest-sec 75
+
+      - name: site-data 내 vilage_d1 경로만 고속 부분 발행
+        run: |
+          git config user.name "nwp-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python vilage_d1.py --publish-site-data
+
+      - name: 수집 기록 main 영구 보관
+        if: always() && !cancelled()
+        run: |
+          git config user.name "nwp-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python tools/persist_verification.py --message "vilage-d1 $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/vilage_d1

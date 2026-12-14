@@ -1,7 +1,8 @@
 import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import worker,{satelliteUrl,pngData,parseTime} from './worker.mjs';
-import scheduler from '../scheduler/worker.js';
+import scheduler,{JOBS,latestVilageIssue} from '../scheduler/worker.js';
 const request=(path='/latest/radar',headers={Origin:'https://futurist38.github.io'})=>new Request('https://example.workers.dev'+path,{headers});
 const env={IMAGERY_LIMITER:{limit:async()=>({success:true})}};
 const bytes=new Uint8Array(24);bytes.set([137,80,78,71,13,10,26,10]);const view=new DataView(bytes.buffer);view.setUint32(16,678);view.setUint32(20,663);
@@ -108,3 +109,91 @@ test('merged energy cron handles both 07:10 and 08:10 schedules with one trigger
    assert.equal(fired.filter(u=>u.endsWith('/energy-daily.yml/dispatches')).length,1);
  }
 });
+
+test('wrangler.toml keeps within 5-cron limit and matches JOBS keys exactly',()=>{
+ const toml=fs.readFileSync(new URL('../scheduler/wrangler.toml',import.meta.url),'utf8');
+ const block=toml.match(/crons\s*=\s*\[([\s\S]*?)\]/);
+ assert.ok(block,'crons array present');
+ const crons=[...block[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(crons.length,5);
+ assert.deepEqual(crons,Object.keys(JOBS));
+});
+
+test('merged 10 21,22,23 * * * routes 06:10 KST to daily.yml and 07:10/08:10 KST to energy-daily.yml',async()=>{
+ const fired=[];
+ globalThis.fetch=async(url)=>{
+   const u=String(url);fired.push(u);
+   if(u.includes('/energy/'))return new Response(null,{status:404});
+   if(u.includes('/runs?'))return Response.json({workflow_runs:[]});
+   if(u.endsWith('/dispatches'))return new Response(null,{status:204});
+   throw Error('unexpected URL');
+ };
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+ const date=`${parts.year}-${parts.month}-${parts.day}`;
+ let task;
+ await scheduler.scheduled({cron:'10 21,22,23 * * *',scheduledTime:Date.parse(`${date}T06:10:00+09:00`)},
+   {GH_TOKEN:'fake-token'},{waitUntil:p=>task=p});
+ await task;
+ assert.equal(fired.filter(u=>u.endsWith('/daily.yml/dispatches')).length,1);
+ assert.equal(fired.filter(u=>u.endsWith('/energy-daily.yml/dispatches')).length,0);
+
+ for(const hour of [7,8]){
+   fired.length=0;
+   await scheduler.scheduled({cron:'10 21,22,23 * * *',scheduledTime:Date.parse(`${date}T0${hour}:10:00+09:00`)},
+     {GH_TOKEN:'fake-token'},{waitUntil:p=>task=p});
+   await task;
+   assert.equal(fired.filter(u=>u.endsWith('/energy-daily.yml/dispatches')).length,1);
+ }
+});
+
+test('fast vilage-d1 cron computes KST announcement slot and deduplicates :12 and :17 triggers',async()=>{
+ assert.equal(latestVilageIssue(Date.parse('2026-12-14T17:12:00+09:00')),'2026121417');
+ assert.equal(latestVilageIssue(Date.parse('2026-12-14T17:17:00+09:00')),'2026121417');
+ assert.equal(latestVilageIssue(Date.parse('2026-12-14T17:05:00+09:00')),'2026121414');
+ assert.equal(latestVilageIssue(Date.parse('2026-01-01T01:00:00+09:00')),'2025123123');
+
+ const cron='12,17 2,5,8,11,14,17,20,23 * * *';
+ const now=Date.now();
+ const expectedIssue=latestVilageIssue(now);
+ const requests=[];
+ let published=false;
+ let activeRun=false;
+
+ globalThis.fetch=async(url)=>{
+   const u=String(url);requests.push(u);
+   if(u.includes('/vilage_d1/index.json')){
+     return Response.json({days:published?[{base_date:expectedIssue.slice(0,8),issues:[expectedIssue]}]:[]});
+   }
+   if(u.includes('/vilage-d1.yml/runs?')){
+     return Response.json({workflow_runs:activeRun?[{status:'in_progress',created_at:new Date().toISOString()}]:[]});
+   }
+   if(u.endsWith('/vilage-d1.yml/dispatches'))return new Response(null,{status:204});
+   throw Error('unexpected URL '+u);
+ };
+
+ // 1) :12 trigger when announcement is not yet published -> dispatches vilage-d1.yml
+ let task;
+ await scheduler.scheduled({cron,scheduledTime:now},{GH_TOKEN:'fake-token'},{waitUntil:p=>task=p});
+ await task;
+ assert.equal(requests.filter(u=>u.endsWith('/vilage-d1.yml/dispatches')).length,1);
+
+ // 2) :17 retry when :12 already published -> skips duplicate without hitting GitHub API
+ requests.length=0;published=true;
+ await scheduler.scheduled({cron,scheduledTime:now},{GH_TOKEN:'fake-token'},{waitUntil:p=>task=p});
+ await task;
+ assert.equal(requests.length,1);
+ assert.equal(requests.filter(u=>u.endsWith('/vilage-d1.yml/dispatches')).length,0);
+
+ // 3) :17 retry while :12 run is still in progress -> skips duplicate
+ requests.length=0;published=false;activeRun=true;
+ await scheduler.scheduled({cron,scheduledTime:now},{GH_TOKEN:'fake-token'},{waitUntil:p=>task=p});
+ await task;
+ assert.equal(requests.filter(u=>u.endsWith('/vilage-d1.yml/dispatches')).length,0);
+
+ // 4) TEST_KEY manual route accepts vilage-d1.yml
+ requests.length=0;
+ const manual=await scheduler.fetch(request('/?wf=vilage-d1.yml&key=secret'),{...env,GH_TOKEN:'fake-token',TEST_KEY:'secret'},{});
+ assert.equal(await manual.text(),'vilage-d1.yml -> 204\n');
+ assert.equal(requests.filter(u=>u.endsWith('/vilage-d1.yml/dispatches')).length,1);
+});
+

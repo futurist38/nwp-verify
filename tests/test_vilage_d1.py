@@ -152,6 +152,137 @@ class VilageD1Tests(unittest.TestCase):
         self.assertEqual(merged["2026121402"]["부산"]["TMP"]["00"], 4.0)
         self.assertEqual(merged["2026121405"]["서울"]["TMP"]["00"], -2.0)
 
+    def test_fast_grace_minutes_and_wait_latest_sec_retry_on_nodata(self):
+        at_12 = dt.datetime(2026, 12, 14, 17, 12)
+        self.assertNotIn("2026121417", vilage_d1.candidate_issues(now=at_12, lookback_days=0, grace_minutes=15))
+        self.assertIn("2026121417", vilage_d1.candidate_issues(now=at_12, lookback_days=0, grace_minutes=10))
+
+        issue = "2026121417"
+        target = "20261215"
+        payload = {
+            "TMP": {f"{target}{h:02d}": 3.0 for h in range(24)} | {"2026121600": 2.0},
+            "WSD": {f"{target}{h:02d}": 1.5 for h in range(24)} | {"2026121600": 1.5},
+            "REH": {f"{target}{h:02d}": 55.0 for h in range(24)} | {"2026121600": 55.0},
+        }
+        attempts = {"count": 0}
+        slept = []
+
+        def fake_fetch(nx, ny, bdt, key, cats=vilage_d1.CATS, retries=2):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise RuntimeError("KMA API error: {'resultCode': '03', 'resultMsg': 'NODATA_ERROR'}")
+            return payload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_fetch = vilage_d1.fetch
+            orig_sleep = vilage_d1.time.sleep
+            vilage_d1.fetch = fake_fetch
+            vilage_d1.time.sleep = lambda s: slept.append(s)
+            try:
+                status = vilage_d1.collect(Path(tmp), issues=[issue], key="dummy-key", wait_latest_sec=45)
+            finally:
+                vilage_d1.fetch = orig_fetch
+                vilage_d1.time.sleep = orig_sleep
+
+            self.assertEqual(status[issue], "fetched")
+            self.assertEqual(slept, [15])
+            self.assertEqual(attempts["count"], 1 + 8)
+
+    def test_publish_site_data_updates_only_vilage_d1_and_preserves_existing_site_tree(self):
+        import os
+        import subprocess
+
+        def make_raw(temp_base: float) -> dict:
+            out = {}
+            for city in vilage_d1.CITY_ORDER:
+                out[city] = {
+                    "TMP": {f"{h:02d}": temp_base for h in range(25)},
+                    "WSD": {f"{h:02d}": 2.0 for h in range(25)},
+                    "REH": {f"{h:02d}": 50.0 for h in range(25)},
+                }
+            return out
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote.git"
+            seed = root / "seed"
+            work = root / "work"
+            subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+
+            # Seed origin/site-data with unrelated site files + older vilage_d1 day file
+            subprocess.run(["git", "init", "-q", str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.name", "test"], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", str(seed), "checkout", "-q", "-b", "site-data"], check=True)
+            (seed / "manifest.json").write_text('{"keep":true}\n', encoding="utf-8")
+            (seed / "archive/20261213").mkdir(parents=True)
+            (seed / "archive/20261213/sample.txt").write_text("untouched-asset", encoding="utf-8")
+            verif_old = root / "verif_old" / "vilage_d1"
+            verif_old.mkdir(parents=True)
+            (verif_old / "20261213.json").write_text(
+                json.dumps({"2026121323": make_raw(1.0)}), encoding="utf-8"
+            )
+            vilage_d1.export(seed, root / "verif_old", kmafcst_fallback_days=0)
+            subprocess.run(["git", "-C", str(seed), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "seed site-data"], check=True)
+            subprocess.run(["git", "-C", str(seed), "remote", "add", "origin", str(remote)], check=True)
+            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "site-data"], check=True)
+
+            # Clone main-like working repo and run partial publish for a new day 20261214
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+            subprocess.run(["git", "-C", str(work), "config", "user.name", "test"], check=True)
+            subprocess.run(["git", "-C", str(work), "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", str(work), "remote", "add", "origin", str(remote)], check=True)
+            verif_new = work / "verification" / "vilage_d1"
+            verif_new.mkdir(parents=True)
+            (verif_new / "20261214.json").write_text(
+                json.dumps({"2026121417": make_raw(4.0)}), encoding="utf-8"
+            )
+
+            old_cwd = os.getcwd()
+            os.chdir(work)
+            try:
+                changed = vilage_d1.publish_site_data(work / "verification")
+                self.assertTrue(changed)
+                head1 = subprocess.check_output(
+                    ["git", "--git-dir", str(remote), "rev-parse", "refs/heads/site-data"], text=True
+                ).strip()
+                # Orphan single-commit snapshot rule (0 parents)
+                commit_raw = subprocess.check_output(
+                    ["git", "--git-dir", str(remote), "cat-file", "-p", head1], text=True
+                )
+                self.assertNotIn("\nparent ", commit_raw)
+
+                # Unrelated files and older published vilage_d1 day remain intact
+                manifest = subprocess.check_output(
+                    ["git", "--git-dir", str(remote), "show", "refs/heads/site-data:manifest.json"], text=True
+                )
+                self.assertEqual(json.loads(manifest), {"keep": True})
+                asset = subprocess.check_output(
+                    ["git", "--git-dir", str(remote), "show", "refs/heads/site-data:archive/20261213/sample.txt"],
+                    text=True,
+                )
+                self.assertEqual(asset, "untouched-asset")
+                idx = json.loads(
+                    subprocess.check_output(
+                        ["git", "--git-dir", str(remote), "show", "refs/heads/site-data:vilage_d1/index.json"],
+                        text=True,
+                    )
+                )
+                self.assertEqual([d["base_date"] for d in idx["days"]], ["20261213", "20261214"])
+                self.assertEqual(idx["days"][1]["issues"], ["2026121417"])
+
+                # Second call with no changes is a no-op
+                changed2 = vilage_d1.publish_site_data(work / "verification")
+                self.assertFalse(changed2)
+                head2 = subprocess.check_output(
+                    ["git", "--git-dir", str(remote), "rev-parse", "refs/heads/site-data"], text=True
+                ).strip()
+                self.assertEqual(head1, head2)
+            finally:
+                os.chdir(old_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()
+
