@@ -112,19 +112,25 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
+  assert.match(html, /href="energy-main\.css\?v=2"/);
+  assert.match(html, /src="energy-main\.js\?v=2"/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
   assert.ok(html.indexOf("energy-main.js") < html.indexOf("app.js"));
   assert.ok(fs.existsSync("docs/mockups/energy_briefing_mockup_v1.html"));
   assert.ok(fs.existsSync("docs/mockups/energy_briefing_mockup_v2.html"));
 });
 
-test("energy-main.js contains all 17 provinces, 8 weighted cities, 9 wind clusters, and zero forbidden terms", () => {
+test("energy-main.js and energy-main.css contain all 17 provinces, 9 wind clusters, keep-all wrapping, and zero forbidden terms", () => {
   assert.equal(em.KR_PROVINCES.length, 17);
   assert.deepEqual(em.CITY_ORDER, ["서울", "인천", "수원", "원주", "대전", "대구", "부산", "광주"]);
   assert.equal(em.WIND_STATIONS.length, 9);
   const src = fs.readFileSync("site/energy-main.js", "utf8");
   const forbidden = /(거점|순부하|추워짐|온난화|온화화|풀림|난방압력|리스크|완화|다운량|상방|하방|예비특보 발효)/;
   assert.equal(forbidden.test(src), false);
+  const css = fs.readFileSync("site/energy-main.css", "utf8");
+  assert.match(css, /\.em-sum-card\s*\{[^}]*word-break:\s*keep-all/);
+  assert.match(css, /\.em-sum-dd\s*\{[^}]*min-width:\s*0;[^}]*word-break:\s*keep-all/);
+  assert.match(css, /\.em-nw\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 test("mounted EnergyMain switches cleanly between 01~24h dual chart, 10-day chart, map modes, and conditional warning banner", async () => {
@@ -197,9 +203,11 @@ test("mounted EnergyMain switches cleanly between 01~24h dual chart, 10-day char
   context.window.window = context.window;
   vm.runInNewContext(fs.readFileSync("site/energy-main.js", "utf8"), context);
 
-  // 1) 특보 있는 날: 배너 노출 및 오늘(01~24시) 예보-관측 기본 표출 확인
+  // 1) 특보 있는 날: 배너 노출, 오늘(01~24시) 예보-관측 기본 표출 및 요약 섹션 제목 확인
   await context.window.EnergyMain.mount({generated_utc: "2026-12-15 00:35"});
   assert.equal(host.attributes["aria-busy"], "false");
+  assert.match(host.innerHTML, /전력수요·발전 영향 요약/);
+  assert.ok(!host.innerHTML.includes("예보 변화 요약"));
   assert.equal(els.emWarningBanner.hidden, false);
   assert.match(els.emWarningBanner.innerHTML, /대설주의보 발효/);
   assert.match(els.emWarningBanner.innerHTML, /강풍예비특보 발표/);

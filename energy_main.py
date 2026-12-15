@@ -156,6 +156,242 @@ def _compact_area_name(area: str) -> str:
     return s
 
 
+_REGION_ORDER = ("수도권", "강원", "충청", "호남", "경북", "경남", "제주")
+_MTN_ISLAND_KEYWORDS = (
+    "산지", "산간", "중산간", "울릉도", "독도",
+    "서해5도", "백령도", "흑산도", "홍도", "추자도", "거문도", "초도", "가거도",
+)
+_AREA_REGION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("강원", (
+        "강원", "춘천", "원주", "강릉", "동해", "태백", "속초", "삼척", "홍천", "횡성",
+        "영월", "평창", "정선", "철원", "화천", "양구", "인제", "고성군산지", "고성군평지", "양양", "대관령",
+    )),
+    ("수도권", (
+        "서울", "인천", "경기", "서해5도", "백령도", "수원", "용인", "성남", "고양", "화성",
+        "평택", "파주", "포천", "연천", "가평", "양평", "이천", "여주", "안산", "안양",
+        "부천", "광명", "시흥", "김포", "의정부", "남양주", "구리", "하남", "오산", "군포",
+        "의왕", "과천", "동두천", "양주", "안성", "강화", "옹진",
+    )),
+    ("충청", (
+        "대전", "세종", "충북", "충남", "충청", "청주", "충주", "제천", "보은", "옥천",
+        "영동", "증평", "진천", "괴산", "음성", "단양", "천안", "공주", "보령", "아산",
+        "서산", "논산", "계룡", "당진", "금산", "부여", "서천", "청양", "홍성", "예산", "태안",
+    )),
+    ("호남", (
+        "광주", "전북", "전남", "전라", "전주", "군산", "익산", "정읍", "남원", "김제",
+        "완주", "진안", "무주", "장수", "임실", "순창", "고창", "부안", "목포", "여수",
+        "순천", "나주", "광양", "담양", "곡성", "구례", "고흥", "보성", "화순", "장흥",
+        "강진", "해남", "영암", "무안", "함평", "영광", "장성", "완도", "진도", "신안",
+        "흑산도", "홍도", "거문도",
+    )),
+    ("경북", (
+        "대구", "경북", "경상북", "포항", "경주", "김천", "안동", "구미", "영주", "영천",
+        "상주", "문경", "경산", "의성", "청송", "영양", "영덕", "청도", "고령", "성주",
+        "칠곡", "예천", "봉화", "울진", "울릉도", "독도", "군위",
+    )),
+    ("경남", (
+        "부산", "울산", "경남", "경상남", "창원", "진주", "통영", "사천", "김해", "밀양",
+        "거제", "양산", "의령", "함안", "창녕", "고성", "남해", "하동", "산청", "함양",
+        "거창", "합천",
+    )),
+    ("제주", ("제주", "서귀포", "추자도")),
+)
+_PARENT_REGION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("강원", ("강원",)),
+    ("수도권", ("서울", "인천", "경기")),
+    ("충청", ("대전", "세종", "충청", "충북", "충남")),
+    ("호남", ("광주", "전라", "전북", "전남")),
+    ("경북", ("대구", "경북", "경상북")),
+    ("경남", ("부산", "울산", "경남", "경상남")),
+    ("제주", ("제주",)),
+)
+
+
+def _classify_warning_area(area: str, parent: str = "") -> tuple[str, bool]:
+    """특보 구역의 광역 권역과 산지·도서 여부를 판정한다."""
+    a = area.strip()
+    p = parent.strip()
+    is_mtn_island = any(k in a for k in _MTN_ISLAND_KEYWORDS)
+
+    if p:
+        for reg, tokens in _PARENT_REGION_RULES:
+            if any(tok in p for tok in tokens):
+                return reg, is_mtn_island
+
+    for reg, tokens in _AREA_REGION_RULES:
+        if any(tok in a for tok in tokens):
+            return reg, is_mtn_island
+
+    return "", is_mtn_island
+
+
+def _summarize_region_label(regions: set[str]) -> str:
+    """권역 집합을 1~2개 대표 라벨(경북+경남은 영남)로 요약. 3개 이상이면 빈 문자열."""
+    ordered = [r for r in _REGION_ORDER if r in regions]
+    if not ordered:
+        return ""
+    if "경북" in ordered and "경남" in ordered:
+        collapsed: list[str] = []
+        for r in ordered:
+            if r == "경북":
+                collapsed.append("영남")
+            elif r == "경남":
+                continue
+            else:
+                collapsed.append(r)
+        ordered = collapsed
+    if len(ordered) <= 2:
+        return "·".join(ordered)
+    return ""
+
+
+def _build_warning_impacts(areas_by_kind: dict[str, list[tuple[str, str]]]) -> str:
+    """특보 종류 × 발효 권역에 맞춘 전력수요·발전설비 영향 문구를 생성한다."""
+    if not areas_by_kind:
+        return ""
+
+    solar_regions = {"충청", "호남", "경북", "경남", "제주"}
+    wind_regions = {"경북", "호남", "강원", "제주", "경남"}
+    demand_core = {"수도권", "경북", "경남"}
+
+    def analyze(items: list[tuple[str, str]]) -> dict:
+        classified = [_classify_warning_area(a, p) for a, p in items]
+        regions = {r for r, _mtn in classified if r}
+        has_mtn = any(mtn for _r, mtn in classified)
+        all_mtn = bool(classified) and all(mtn for _r, mtn in classified)
+        non_mtn_solar = {
+            r for r, mtn in classified
+            if r in solar_regions and not mtn
+        }
+        return {
+            "regions": regions,
+            "has_mtn": has_mtn,
+            "all_mtn": all_mtn,
+            "non_mtn_solar": non_mtn_solar,
+            "label": _summarize_region_label(regions),
+        }
+
+    impacts: list[str] = []
+
+    if "한파" in areas_by_kind:
+        st = analyze(areas_by_kind["한파"])
+        regs = st["regions"]
+        lbl = st["label"]
+        if regs == {"강원"} or st["all_mtn"]:
+            msg = (
+                "강원 한파에 따른 설비 동파 및 조간 난방수요 유의"
+                if "강원" in regs
+                else "산지 한파에 따른 설비 동파 및 조간 난방수요 유의"
+            )
+        elif len(regs) >= 3 or ("수도권" in regs and bool(regs & {"경북", "경남"})):
+            msg = "조간·석간 난방 총수요 증가 유의"
+        elif lbl:
+            msg = (
+                f"{lbl} 중심 조간·석간 난방 총수요 증가 유의"
+                if (regs & demand_core)
+                else f"{lbl} 중심 조간·석간 난방수요 증가 유의"
+            )
+        else:
+            msg = "조간·석간 난방 총수요 증가 유의"
+        impacts.append(msg)
+
+    if "폭염" in areas_by_kind:
+        st = analyze(areas_by_kind["폭염"])
+        regs = st["regions"]
+        lbl = st["label"]
+        if regs and regs <= {"강원", "제주"} and lbl:
+            msg = f"{lbl} 폭염에 따른 냉방수요 증가 및 설비 과열 유의"
+        elif len(regs) >= 3 or ("수도권" in regs and bool(regs & {"경북", "경남"})):
+            msg = "주간·석간 냉방 총수요 증가 유의"
+        elif lbl:
+            msg = f"{lbl} 중심 주간·석간 냉방 총수요 증가 유의"
+        else:
+            msg = "주간·석간 냉방 총수요 증가 유의"
+        impacts.append(msg)
+
+    if "대설" in areas_by_kind:
+        st = analyze(areas_by_kind["대설"])
+        regs = st["regions"]
+        non_mtn_solar = st["non_mtn_solar"]
+        if not non_mtn_solar and (regs == {"강원"} or st["all_mtn"]):
+            if "강원" in regs and st["has_mtn"]:
+                msg = "강원 산지 적설·결빙에 따른 송배전·풍력 설비 유의"
+            elif "강원" in regs:
+                msg = "강원 적설에 따른 송배전·발전설비 유의"
+            else:
+                msg = "산지·도서 적설에 따른 송배전·발전설비 유의"
+        elif regs == {"수도권"}:
+            msg = "수도권 적설에 따른 송배전 설비·주간 태양광 유의"
+        elif non_mtn_solar:
+            solar_lbl = _summarize_region_label(non_mtn_solar)
+            if "강원" in regs or st["has_mtn"]:
+                msg = "적설에 따른 태양광 감소 및 산지·송배전 설비 유의"
+            elif solar_lbl:
+                msg = f"{solar_lbl} 적설·운량에 따른 태양광 감소 유의"
+            else:
+                msg = "적설·운량에 따른 태양광 감소 및 설비 유의"
+        elif "강원" in regs:
+            msg = (
+                "강원 산지 적설·결빙에 따른 송배전·풍력 설비 유의"
+                if st["has_mtn"]
+                else "강원 적설에 따른 송배전·발전설비 유의"
+            )
+        else:
+            msg = "적설에 따른 설비 운영 및 태양광 감소 유의"
+        impacts.append(msg)
+    elif "호우" in areas_by_kind:
+        st = analyze(areas_by_kind["호우"])
+        regs = st["regions"]
+        non_mtn_solar = st["non_mtn_solar"]
+        if not non_mtn_solar and "강원" in regs:
+            msg = "강원 호우에 따른 송배전·발전설비 운영 유의"
+        elif not non_mtn_solar and st["all_mtn"]:
+            msg = "산지·도서 호우에 따른 설비 운영 유의"
+        elif regs == {"수도권"}:
+            msg = "수도권 강수·운량에 따른 설비 운영·주간 태양광 유의"
+        elif non_mtn_solar:
+            solar_lbl = _summarize_region_label(non_mtn_solar)
+            if "강원" in regs or st["has_mtn"] or not solar_lbl:
+                msg = "강수·운량에 따른 주간 태양광 감소 및 설비 유의"
+            else:
+                msg = f"{solar_lbl} 강수·운량에 따른 주간 태양광 감소 유의"
+        else:
+            msg = "강수·운량에 따른 주간 태양광 감소 및 설비 유의"
+        impacts.append(msg)
+
+    if "태풍" in areas_by_kind:
+        st = analyze(areas_by_kind["태풍"])
+        if len(st["regions"]) <= 2 and st["label"]:
+            msg = f"{st['label']} 태풍 영향 송배전 설비 점검 및 재생에너지 변동 유의"
+        else:
+            msg = "태풍 영향 송배전 설비 점검 및 풍력·태양광 변동 유의"
+        impacts.append(msg)
+    elif "강풍" in areas_by_kind:
+        st = analyze(areas_by_kind["강풍"])
+        regs = st["regions"]
+        w_hit = regs & wind_regions
+        if w_hit:
+            w_lbl = _summarize_region_label(w_hit)
+            msg = (
+                f"{w_lbl} 풍력 변동 및 송배전 설비 유의"
+                if w_lbl
+                else "풍력 단지권 출력 변동 및 송배전 설비 유의"
+            )
+        else:
+            msg = (
+                f"{st['label']} 강풍에 따른 송배전·태양광 설비 유의"
+                if st["label"]
+                else "강풍에 따른 송배전·발전설비 유의"
+            )
+        impacts.append(msg)
+
+    dedup: list[str] = []
+    for msg in impacts:
+        if msg not in dedup:
+            dedup.append(msg)
+    return " · ".join(dedup[:3])
+
+
 def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> dict:
     """전력수요·태양광·풍력 영향 육상특보만 추려 조건부 1줄 배너 구조로 반환한다.
     예비특보는 반드시 '발표'로 표기한다('발효' 금지). 해당 특보가 없으면 active=False, items=[].
@@ -165,7 +401,7 @@ def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> di
 
     grouped: dict[tuple[str, bool, str], list[str]] = {}
     has_severe = False
-    active_kinds: set[str] = set()
+    areas_by_kind: dict[str, list[tuple[str, str]]] = {}
 
     for rec in raw_warnings:
         if not isinstance(rec, dict):
@@ -178,6 +414,7 @@ def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> di
             continue
         lvl = str(rec.get("수준", "")).strip()
         area = str(rec.get("구역", "")).strip()
+        parent = str(rec.get("상위구역", "")).strip()
         if not area:
             continue
 
@@ -197,7 +434,7 @@ def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> di
         bucket = grouped.setdefault(key, [])
         if area not in bucket:
             bucket.append(area)
-        active_kinds.add(wrn)
+        areas_by_kind.setdefault(wrn, []).append((area, parent))
 
     if not grouped:
         return {"active": False, "severe": False, "items": [], "impact": "", "basis": ""}
@@ -224,24 +461,13 @@ def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> di
             "detail": ", ".join(areas),
         })
 
-    impacts = []
-    if "한파" in active_kinds:
-        impacts.append("조간·석간 난방 총수요 증가 유의")
-    if "폭염" in active_kinds:
-        impacts.append("주간·석간 냉방 총수요 증가 유의")
-    if "대설" in active_kinds:
-        impacts.append("적설·운량에 따른 태양광 감소 유의")
-    elif "호우" in active_kinds:
-        impacts.append("강수·운량에 따른 주간 태양광 감소 유의")
-    if "태풍" in active_kinds or "강풍" in active_kinds:
-        impacts.append("산지·해안·도서 풍력 변동 유의")
-
+    impact = _build_warning_impacts(areas_by_kind)
     basis = f"기상청 육상특보 현황{f' · {basis_time}' if basis_time else ''}"
     return {
         "active": True,
         "severe": has_severe,
         "items": items,
-        "impact": " · ".join(impacts),
+        "impact": impact,
         "basis": basis,
     }
 

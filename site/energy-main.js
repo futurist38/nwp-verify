@@ -394,7 +394,7 @@
           <section class="em-card">
             <div class="em-sec-head">
               <div class="em-sec-title-wrap">
-                <h3 class="em-sec-title">예보 변화 요약</h3>
+                <h3 class="em-sec-title">전력수요·발전 영향 요약</h3>
                 <span id="emSummaryBasis" class="em-muted"></span>
               </div>
               <button id="emCopySummary" type="button" class="em-copy-btn">요약 복사</button>
@@ -1256,6 +1256,7 @@
       }
 
       function renderFourSummary(rows, selRow, baseMeta) {
+        const nw = s => `<span class="em-nw">${s}</span>`;
         const hlSignedTemp = (v, unit = "℃") => !finite(v)
           ? "—"
           : v < -0.05
@@ -1295,9 +1296,9 @@
           if (newHot.length) {
             demHead = `${hlBold(newHot.map(r => `${r.md}(${r.dow})`).join("·"))} ${hlRed("이상고온 진입")} → 냉방 총수요 ${hlBold("상향")}`;
           } else if (upWeekdays.length) {
-            demHead = `주중 평일 ${hlBold(upWeekdays.map(r => `${r.md}(${r.dow})`).join("·"))} ${hlRed("기온상승")} → 냉방 총수요 ${hlBold("유지~소폭 상향")}`;
+            demHead = `주중 평일 ${hlBold(upWeekdays.map(r => `${r.md}(${r.dow})`).join("·"))} ${hlRed("기온상승")} → 냉방 총수요 ${hlBold(nw("유지~소폭 상향"))}`;
           } else if (avgShift <= -0.8) {
-            demHead = `${baseMeta.tag} 대비 전반 ${hlBlue("기온하락")} → 냉방 총수요 ${hlBold("유지~소폭 하향")}`;
+            demHead = `${baseMeta.tag} 대비 전반 ${hlBlue("기온하락")} → 냉방 총수요 ${hlBold(nw("유지~소폭 하향"))}`;
           } else {
             demHead = `${baseMeta.tag} 대비 기온 변동 소폭 → 냉방 총수요 전망 ${hlBold("유지")}`;
           }
@@ -1333,14 +1334,14 @@
               finite(mainDrop.dMin) ? `최저 ${hlSignedTemp(mainDrop.dMin)}` : null,
               finite(mainDrop.dMax) ? `최고 ${hlSignedTemp(mainDrop.dMax)}` : null
             ].filter(Boolean).join(" · ");
-            demHead = `주중 평일 ${hlBold(dw)} ${hlBlue("기온하락")} → 해당일 총수요 ${hlBold("유지~소폭 상향")}`;
+            demHead = `주중 평일 ${hlBold(dw)} ${hlBlue("기온하락")} → 해당일 총수요 ${hlBold(nw("유지~소폭 상향"))}`;
             demRows = [
               ["기온 변화", `${baseMeta.tag} 대비 ${hlBold(`${mainDrop.md}(${mainDrop.dow})`)} ${dropParts} 조정`],
               ["기온 수준", subZero ? `${hlBold(`${subZero.md}(${subZero.dow})`)} 전국가중 최저 ${hlBlue(`${subZero.cur.min}℃ 영하`)} 구간 포함` : "예보 기간 전국가중 최저 영상권 유지"]
             ];
           } else if (avgShift >= 0.8) {
             const mainRise = [...ov].filter(r => finite(r.dMax) && r.dMax > 0).sort((a, b) => b.dMax - a.dMax)[0] || biggestMax;
-            demHead = `${baseMeta.tag} 대비 전반 ${hlRed("기온상승")} 조정 → 난방 총수요 ${hlBold("유지~소폭 하향")}`;
+            demHead = `${baseMeta.tag} 대비 전반 ${hlRed("기온상승")} 조정 → 난방 총수요 ${hlBold(nw("유지~소폭 하향"))}`;
             demRows = [
               ["기온 변화", `${baseMeta.tag} 대비 ${hlBold(mainRise.md)} 최고 ${hlSignedTemp(mainRise.dMax)} 조정`],
               ["영하 구간", subZero ? `${hlBold(`${subZero.md}(${subZero.dow})`)} 최저 ${hlBlue(`${subZero.cur.min}℃`)} 조간 난방 유의` : "전 구간 영상권 전망"]
@@ -1371,16 +1372,16 @@
         if (pmWorseDays.length) {
           const pw = pmWorseDays.map(r => `${r.md}(${r.dow})`).join("·");
           const clearAfter = rows.filter(r => r.date > pmWorseDays[0].date && r.curPm?.code === "clear");
-          solHead = `${hlBold(pw)} 오후 ${hlAmb("강수·흐림 증가")} → 주간 태양광 ${hlAmb("유지~소폭 하향")}`;
+          solHead = `${hlBold(pw)} 오후 ${hlAmb(nw("강수·흐림 증가"))} → 주간 태양광 ${hlAmb(nw("유지~소폭 하향"))}`;
           solRows = [
             ["날씨 변화", pmWorseDays.slice(0, 3).map(r => `${hlBold(r.md)} 오후 ${r.prevPm.label} → ${hlAmb(r.curPm.label)}`).join(" · ")],
             clearAfter.length
               ? ["회복 시점", `${hlBold(clearAfter.slice(0, 2).map(r => `${r.md}(${r.dow})`).join("·"))} 전국 ${hlGrn("맑음 전환")} 시 회복`]
-              : ["맑음 구간", clearTurn.length ? `${hlBold(clearTurn.slice(0, 3).map(r => `${r.md}(${r.dow})`).join("·"))} 주간 ${hlGrn("맑음")} 구간 포함` : "주 후반까지 구름·흐림 지속"]
+              : ["맑음 구간", clearTurn.length ? `${hlBold(clearTurn.slice(0, 3).map(r => `${r.md}(${r.dow})`).join("·"))} 주간 ${hlGrn("맑음")} 구간 포함` : `주 후반까지 ${nw("구름·흐림")} 지속`]
           ];
         } else if (pmBetterDays.length) {
           const pb = pmBetterDays.map(r => `${r.md}(${r.dow})`).join("·");
-          solHead = `${hlBold(pb)} 오후 ${hlGrn("구름 감소·맑아짐")} → 주간 태양광 ${hlGrn("유지~소폭 상향")}`;
+          solHead = `${hlBold(pb)} 오후 ${hlGrn("구름 감소·맑아짐")} → 주간 태양광 ${hlGrn(nw("유지~소폭 상향"))}`;
           solRows = [
             ["날씨 변화", pmBetterDays.slice(0, 3).map(r => `${hlBold(r.md)} 오후 ${r.prevPm.label} → ${hlGrn(r.curPm.label)}`).join(" · ")],
             ["맑음 구간", clearTurn.length ? `${hlBold(clearTurn.slice(0, 3).map(r => `${r.md}(${r.dow})`).join("·"))} 주간 일사 양호` : "구름많음 기조"]
@@ -1388,8 +1389,8 @@
         } else {
           solHead = `하늘상태 예보 기조 ${hlBold("유지")}${clearTurn.length ? ` · ${hlBold(clearTurn[0].md)} ${hlGrn("맑음")}` : ""}`;
           solRows = [
-            ["날씨 변화", `${baseMeta.tag} 전망 대비 주간 강수·운량 등급 변동 없음`],
-            ["맑음 구간", clearTurn.length ? `${hlBold(clearTurn.slice(0, 3).map(r => `${r.md}(${r.dow})`).join("·"))} ${hlGrn("맑음")} 전망` : "전 구간 구름많음~흐림 위주"]
+            ["날씨 변화", `${baseMeta.tag} 전망 대비 주간 ${nw("강수·운량")} 등급 변동 없음`],
+            ["맑음 구간", clearTurn.length ? `${hlBold(clearTurn.slice(0, 3).map(r => `${r.md}(${r.dow})`).join("·"))} ${hlGrn("맑음")} 전망` : `전 구간 ${nw("구름많음~흐림")} 위주`]
           ];
         }
 
@@ -1425,19 +1426,19 @@
 
         let wndHead, wndRows;
         if (!windDays.length) {
-          wndHead = `단기 5대 풍력단지 권역(설비 97%) 풍속 예보 ${hlBold("수신 대기")}`;
+          wndHead = `단기 5대 풍력단지 권역(설비 97%) 풍속 예보 ${hlBold(nw("수신 대기"))}`;
           wndRows = [
             ["자료 상태", "시간별 수집 작업에서 9대 풍력단지 집적권 단기예보(WSD) 갱신 예정"],
-            ["설비 기준", "경북(25.9%)·서남해(24.8%)·강원(24.3%)·제주(17.9%)·경남(4.1%)"]
+            ["설비 기준", "경북(25.9%) · 서남해(24.8%) · 강원(24.3%) · 제주(17.9%) · 경남(4.1%)"]
           ];
         } else if (windUp) {
-          wndHead = `${hlBold(`${maxWindGain.r.md}(${maxWindGain.r.dow})`)} ${maxWindGain.cluster} 단지 ${hlTeal("풍속 상향")} → 단기 풍력 ${hlTeal("유지~소폭 상향")}`;
+          wndHead = `${hlBold(`${maxWindGain.r.md}(${maxWindGain.r.dow})`)} ${maxWindGain.cluster} 단지 ${hlTeal("풍속 상향")} → 단기 풍력 ${hlTeal(nw("유지~소폭 상향"))}`;
           wndRows = [
             ["풍속 변화", `${baseMeta.tag} 대비 ${hlBold(maxWindGain.r.md)} ${maxWindGain.city}(${maxWindGain.stn}) 최대 ${hlTeal(`${maxWindGain.prev.toFixed(1)}→${maxWindGain.cur.toFixed(1)}m/s(+${maxWindGain.diff.toFixed(1)})`)}`],
             ["최대 구간", peakWind ? `${hlBold(`${peakWind.r.md}(${peakWind.r.dow})`)} ${peakWind.city}(${peakWind.stn}) 최대 ${hlTeal(`${peakWind.max.toFixed(1)}m/s`)} 예상` : "단기 구간 확인"]
           ];
         } else {
-          wndHead = `단기 5대 풍력단지 권역(설비비중 97%) 바람 예보 ${hlBold("기조 유지")}`;
+          wndHead = `단기 5대 풍력단지 권역(설비비중 97%) 바람 예보 ${hlBold(nw("기조 유지"))}`;
           wndRows = [
             ["최대 구간", peakWind ? `${hlBold(`${peakWind.r.md}(${peakWind.r.dow})`)} ${peakWind.city}(${peakWind.stn}) 최대 ${hlTeal(`${peakWind.max.toFixed(1)}m/s`)} 내외 예상` : "단기 구간 확인"],
             ["자료 범위", `단기(${windDays.map(x => x.md).join("~")}) 발전설비현황 집중 권역 반영 · 중기 미제공`]
@@ -1447,11 +1448,11 @@
         // ④ 종합
         const overlapDay = ov.find(r => ((finite(r.dMin) && r.dMin <= -0.7) || (finite(r.dMax) && r.dMax <= -0.7)) && r.pmWorse);
         const focusDay = overlapDay || downWeekdays[0] || upWeekdays[0] || pmWorseDays[0] || rows[1] || rows[0];
-        const synHead = `${focusDay ? `${hlBold(`${focusDay.md}(${focusDay.dow})`)} 총수요 ${demBadge.text} · 태양광 ${solBadge.text}` : "예보 변동 종합"}`;
+        const synHead = `${focusDay ? `${hlBold(`${focusDay.md}(${focusDay.dow})`)} 총수요 ${nw(demBadge.text)} · 태양광 ${nw(solBadge.text)}` : "전력수요·발전 영향 종합"}`;
         const synFocusText = overlapDay
-          ? `${hlBold(`${overlapDay.md}(${overlapDay.dow})`)} ${hlBlue("기온하락")} 및 ${hlAmb("강수·흐림")} 동반 구간 주시`
+          ? `${hlBold(`${overlapDay.md}(${overlapDay.dow})`)} ${hlBlue("기온하락")} 및 ${hlAmb(nw("강수·흐림"))} 동반 구간 주시`
           : pmWorseDays.length && downWeekdays.length
-            ? `${hlBold(`${downWeekdays[0].md}(${downWeekdays[0].dow})`)} ${hlBlue("기온하락")} · ${hlBold(`${pmWorseDays[0].md}(${pmWorseDays[0].dow})`)} ${hlAmb("강수·흐림")} 각각 점검`
+            ? `${hlBold(`${downWeekdays[0].md}(${downWeekdays[0].dow})`)} ${hlBlue("기온하락")} · ${hlBold(`${pmWorseDays[0].md}(${pmWorseDays[0].dow})`)} ${hlAmb(nw("강수·흐림"))} 각각 점검`
             : `총수요(${demBadge.text}) · 태양광(${solBadge.text}) · 풍력(${windBadge.text}) 방향 점검`;
         const synRows = [
           ["주간 초점", synFocusText],
@@ -1488,7 +1489,7 @@
         const stripHtml = s => String(s || "").replace(/<[^>]+>/g, "");
         const copyBtn = $id("emCopySummary");
         copyBtn.onclick = async () => {
-          const txt = `[에너지기상 예보변화 요약 · ${baseMeta.label} 대비 금일(${bundle.today.slice(5).replace("-", "/")})]\n` +
+          const txt = `[전력수요·발전 영향 요약 · ${baseMeta.label} 대비 금일(${bundle.today.slice(5).replace("-", "/")})]\n` +
             cards.map(c => `■ ${c.title} (${c.badge.text}): ${stripHtml(c.head)}\n` + c.rows.map(([k, v]) => `  - ${k}: ${stripHtml(v)}`).join("\n")).join("\n");
           try {
             await root.navigator.clipboard.writeText(txt);
@@ -1670,7 +1671,7 @@
 
         $id("emCompareCaption").textContent = `${baseMeta.label} 07시 ↔ 금일(${todayInfo.md}) 최신 전국가중 기준`;
         $id("emRegionSubCaption").textContent = `${baseMeta.tag} 대비`;
-        $id("emSummaryBasis").textContent = `${baseMeta.label} 대비 금일(${todayInfo.md}) 예보 변동`;
+        $id("emSummaryBasis").textContent = `${baseMeta.label} 대비 금일(${todayInfo.md}) 예보 변동 기준`;
 
         renderWarningBanner();
         renderDayStrip(rows);
