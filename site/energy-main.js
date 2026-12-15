@@ -23,26 +23,26 @@
     {name:"경남권",   share:"4.1%",  mw:102, city:"양산·경남",   stn:"양산",   sub:"양산·의령·거창"}
   ];
   const WIND_STN_GEO = {
-    "평창·대관령": {px:511.5, py:192.7, bx:726, by:106, r:19, mw:295, share:"11.9%", stn:"대관령", stnId:100, region:"강원권(북·영동)", farms:"강원풍력(98MW)·양양만월산(42MW)·태기산(40MW)·평창(30MW)·청산(22MW)", note:"평창·양양·강릉 단지권", primary:true},
-    "태백·정선":   {px:543.2, py:272.0, bx:738, by:220, r:19, mw:304, share:"12.3%", stn:"태백",   stnId:216, region:"강원권(남부)",   farms:"태백가덕산(43MW)·영월에코(42MW)·정암(32MW)·태백금봉(28MW)·삼수·원동(42MW)", note:"태백·정선·영월 단지권", primary:false},
-    "영양·봉화":   {px:566.7, py:358.1, bx:760, by:334, r:23, mw:417, share:"16.9%", stn:"청송",   stnId:276, region:"경북권(내륙)",   farms:"양구리(76MW)·풍백(75MW)·영양(62MW)·오미산(60MW)·GS영양(59MW)·영양2(42MW)", note:"영양·봉화·청송·의성 단지권", primary:true},
-    "영덕·울진":   {px:609.5, py:387.4, bx:770, by:448, r:17, mw:224, share:"9.1%",  stn:"영덕",   stnId:277, region:"경북권(동해안)", farms:"울진현종산(53MW)·영덕1·2(40MW)·경주1·2(38MW)·영덕해맞이(34MW)·도음산(19MW)", note:"영덕·울진·경주·포항 단지권", primary:true},
-    "양산·경남":   {px:545.0, py:590.0, bx:752, by:598, r:12, mw:102, share:"4.1%",  stn:"양산",   stnId:257, region:"경남권(양산·의령)", farms:"원동1·2(38MW)·의령(19MW)·양산염수봉(16MW)·거창(14MW)·에덴밸리(10MW)", note:"양산·의령·거창 단지권", primary:false},
-    "영광·서남해": {px:188.3, py:599.4, bx:26,  by:546, r:17, mw:227, share:"9.2%",  stn:"영광",   stnId:252, region:"서남해(영광·전북)", farms:"서남해해상(60MW)·영광육상(45MW)·영광백수(40MW)·영광해상1·2(35MW)·약수(24MW)", note:"전남 영광·전북 부안·군산권", primary:false},
-    "신안·자은":   {px:149.6, py:675.2, bx:26,  by:668, r:21, mw:386, share:"15.6%", stn:"목포",   stnId:165, region:"서남해(전남)",   farms:"전남해상(96MW)·신안천사(63MW)·화순금성산(52MW)·영암(40MW)·자은(29MW)", note:"신안·영암·무안·화순권", primary:true},
-    "제주서부":    {px:164.8, py:932.0, bx:38,  by:848, r:17, mw:216, share:"8.7%",  stn:"고산",   stnId:185, region:"제주권(서부)",   farms:"제주한림해상(100MW)·탐라해상(30MW)·상명(21MW)·어음(21MW)·한경1·2(20MW)", note:"한림·한경·애월 단지권", primary:true},
-    "제주동부":    {px:246.3, py:926.8, bx:438, by:932, r:17, mw:227, share:"9.2%",  stn:"성산",   stnId:188, region:"제주권(동부)",   farms:"가시리(45MW)·김녕(41MW)·삼달(33MW)·동복북촌(32MW)·수망(25MW)·성산(20MW)", note:"구좌·표선·성산·남원권", primary:false}
+    "평창·대관령": {px:511.5, py:192.7, bx:758, by:92,  r:19, mw:295, share:"11.9%", stn:"대관령", stnId:100, region:"강원권(북·영동)", farms:"강원풍력(98MW)·양양만월산(42MW)·태기산(40MW)·평창(30MW)·청산(22MW)", note:"평창·양양·강릉 단지권", primary:true},
+    "태백·정선":   {px:543.2, py:272.0, bx:776, by:258, r:19, mw:304, share:"12.3%", stn:"태백",   stnId:216, region:"강원권(남부)",   farms:"태백가덕산(43MW)·영월에코(42MW)·정암(32MW)·태백금봉(28MW)·삼수·원동(42MW)", note:"태백·정선·영월 단지권", primary:false},
+    "영양·봉화":   {px:566.7, py:358.1, bx:796, by:424, r:23, mw:417, share:"16.9%", stn:"청송",   stnId:276, region:"경북권(내륙)",   farms:"양구리(76MW)·풍백(75MW)·영양(62MW)·오미산(60MW)·GS영양(59MW)·영양2(42MW)", note:"영양·봉화·청송·의성 단지권", primary:true},
+    "영덕·울진":   {px:609.5, py:387.4, bx:792, by:590, r:17, mw:224, share:"9.1%",  stn:"영덕",   stnId:277, region:"경북권(동해안)", farms:"울진현종산(53MW)·영덕1·2(40MW)·경주1·2(38MW)·영덕해맞이(34MW)·도음산(19MW)", note:"영덕·울진·경주·포항 단지권", primary:true},
+    "양산·경남":   {px:545.0, py:590.0, bx:758, by:756, r:12, mw:102, share:"4.1%",  stn:"양산",   stnId:257, region:"경남권(양산·의령)", farms:"원동1·2(38MW)·의령(19MW)·양산염수봉(16MW)·거창(14MW)·에덴밸리(10MW)", note:"양산·의령·거창 단지권", primary:false},
+    "영광·서남해": {px:188.3, py:599.4, bx:16,  by:468, r:17, mw:227, share:"9.2%",  stn:"영광",   stnId:252, region:"서남해(영광·전북)", farms:"서남해해상(60MW)·영광육상(45MW)·영광백수(40MW)·영광해상1·2(35MW)·약수(24MW)", note:"전남 영광·전북 부안·군산권", primary:false},
+    "신안·자은":   {px:149.6, py:675.2, bx:-32, by:638, r:21, mw:386, share:"15.6%", stn:"목포",   stnId:165, region:"서남해(전남)",   farms:"전남해상(96MW)·신안천사(63MW)·화순금성산(52MW)·영암(40MW)·자은(29MW)", note:"신안·영암·무안·화순권", primary:true},
+    "제주서부":    {px:164.8, py:932.0, bx:-16, by:812, r:17, mw:216, share:"8.7%",  stn:"고산",   stnId:185, region:"제주권(서부)",   farms:"제주한림해상(100MW)·탐라해상(30MW)·상명(21MW)·어음(21MW)·한경1·2(20MW)", note:"한림·한경·애월 단지권", primary:true},
+    "제주동부":    {px:246.3, py:926.8, bx:468, by:924, r:17, mw:227, share:"9.2%",  stn:"성산",   stnId:188, region:"제주권(동부)",   farms:"가시리(45MW)·김녕(41MW)·삼달(33MW)·동복북촌(32MW)·수망(25MW)·성산(20MW)", note:"구좌·표선·성산·남원권", primary:false}
   };
   const CITY_GEO = {
-    서울: {px:273.4, py:214.6, bx:146, by:78,  r:25},
-    인천: {px:226.8, py:230.1, bx:54,  by:208, r:13},
-    수원: {px:280.0, py:270.0, bx:46,  by:326, r:12},
-    대전: {px:328.5, py:420.4, bx:54,  by:446, r:14},
-    광주: {px:260.1, py:626.3, bx:34,  by:592, r:14},
-    원주: {px:407.3, py:254.7, bx:696, by:164, r:11},
-    대구: {px:507.6, py:504.2, bx:740, by:432, r:15},
-    부산: {px:563.1, py:636.3, bx:714, by:698, r:20},
-    제주: {px:205.6, py:912.3, bx:420, by:932, r:18, reference:true}
+    서울: {px:273.4, py:214.6, bx:148, by:88,  r:25},
+    인천: {px:226.8, py:230.1, bx:38,  by:242, r:13},
+    수원: {px:280.0, py:270.0, bx:24,  by:394, r:12},
+    대전: {px:328.5, py:420.4, bx:44,  by:546, r:14},
+    광주: {px:260.1, py:626.3, bx:24,  by:708, r:14},
+    원주: {px:407.3, py:254.7, bx:716, by:182, r:11},
+    대구: {px:507.6, py:504.2, bx:768, by:456, r:15},
+    부산: {px:563.1, py:636.3, bx:724, by:690, r:20},
+    제주: {px:205.6, py:912.3, bx:440, by:924, r:18, reference:true}
   };
   const PROVINCE_CITY_MAP = {
     "서울특별시":"서울", "인천광역시":"인천", "경기도":"수원", "강원도":"원주",
@@ -68,7 +68,7 @@
   const finite = v => typeof v === "number" && Number.isFinite(v);
   const round1 = v => Math.round(v * 10) / 10;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const fmtSigned = (v, unit="°") => !finite(v) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}${unit}`;
+  const fmtSigned = (v, unit="℃") => !finite(v) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}${unit}`;
   const fmtIssueShort = s => /^\d{10}$/.test(s || "") ? `${s.slice(4,6)}/${s.slice(6,8)} ${s.slice(8,10)}시` : "—";
 
   function fmtDate(iso) {
@@ -468,8 +468,8 @@
             : `${wrapSlot(wxSvgIcon(amCode, 20), mixedSky && r.amWorse, mixedSky && r.amBetter)}<span class="em-muted">/</span>${wrapSlot(wxSvgIcon(pmCode, 20), mixedSky && r.pmWorse, mixedSky && r.pmBetter)}`;
 
           const skyTip = `오전 ${r.prevAm ? `${r.prevAm.label}→` : ""}${r.curAm?.label || "—"} / 오후 ${r.prevPm ? `${r.prevPm.label}→` : ""}${r.curPm?.label || "—"}`;
-          const minTxt = finite(r.cur.min) ? `${r.cur.min.toFixed(1)}°` : "—";
-          const maxTxt = finite(r.cur.max) ? `${r.cur.max.toFixed(1)}°` : "—";
+          const minTxt = finite(r.cur.min) ? `${r.cur.min.toFixed(1)}℃` : "—";
+          const maxTxt = finite(r.cur.max) ? `${r.cur.max.toFixed(1)}℃` : "—";
 
           return `
             <button type="button" data-daytile="${esc(r.date)}" class="em-tile ${sel ? "em-tile-selected" : ""} ${tileRing}">
@@ -554,7 +554,7 @@
             kpiSvg += ` (예보 ${fLast.toFixed(1)}℃, <tspan fill="${diffHex}" font-weight="800">${dLast < 0 ? "▼" : dLast > 0 ? "▲" : ""}${fmtSigned(dLast, "℃")}</tspan>)`;
           }
           if (dayObs.length && dayFc.length) {
-            kpiSvg += ` · 주간최고 ${Math.max(...dayObs).toFixed(1)}°/${Math.max(...dayFc).toFixed(1)}°`;
+            kpiSvg += ` · 주간최고 ${Math.max(...dayObs).toFixed(1)}℃/${Math.max(...dayFc).toFixed(1)}℃`;
           }
           if (finite(mae)) kpiSvg += ` · MAE ${mae.toFixed(1)}℃`;
           g += `<text x="${W - R}" y="${T - 10}" text-anchor="end" font-size="11.5" font-weight="600" fill="#334155">${kpiSvg}</text>`;
@@ -948,7 +948,7 @@
             const provBlank = KR_PROVINCES.map(p => `<path d="${p.d}" fill="#0f172a" fill-opacity="0.05" stroke="#0f172a" stroke-opacity="0.35" stroke-width="1.5"/>`).join("");
             $id("emKoreaMapBox").innerHTML = `
               <div class="em-map-box">
-                <svg viewBox="-98 24 980 964" class="em-wind-map-svg" style="opacity:0.35">${provBlank}</svg>
+                <svg viewBox="-200 10 1164 998" class="em-wind-map-svg" style="opacity:0.35">${provBlank}</svg>
                 <div class="em-wind-empty-overlay">
                   <p style="font-size:13px;font-weight:800;margin:0 0 6px">${
                     isShortRangeDay && !windDays.length
@@ -1001,14 +1001,14 @@
             const isPrimary = Boolean(g.primary);
             const col = (finite(dMaxW) && dMaxW >= 0.8) || curW.max >= 6.5 ? "#0d9488" : "#64748b";
 
-            const bx = (c === "신안·자은" || c === "영광·서남해") ? 10 : g.bx;
-            const cw = 204, ch = 94, lx = bx - cw/2, ty = g.by - ch/2;
+            const bx = g.bx;
+            const cw = 316, ch = 148, lx = bx - cw/2, ty = g.by - ch/2;
             const endX = Math.max(lx, Math.min(lx + cw, g.px));
             const endY = Math.max(ty, Math.min(ty + ch, g.py));
 
-            leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${col}" stroke-width="${isPrimary ? 2.4 : 1.8}" stroke-opacity="0.62"/>`;
+            leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${col}" stroke-width="${isPrimary ? 2.8 : 2.2}" stroke-opacity="0.65"/>`;
             dots += `<circle cx="${g.px}" cy="${g.py}" r="${g.r}" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="${isPrimary ? 2.8 : 2}"><title>${esc(c)} (${g.mw}MW, ${g.share}): ${esc(g.farms)}</title></circle>`;
-            dots += `<circle cx="${g.px}" cy="${g.py}" r="4.8" fill="${col}"/>`;
+            dots += `<circle cx="${g.px}" cy="${g.py}" r="5.4" fill="${col}"/>`;
 
             const chipTxt = !finite(dMaxW) ? "신규" : Math.abs(dMaxW) < 0.3 ? "유지" : `${dMaxW > 0 ? "▲+" : "▼"}${dMaxW.toFixed(1)}`;
             const chipBg = finite(dMaxW) && dMaxW >= 0.6 ? "#0d9488" : finite(dMaxW) && dMaxW <= -0.6 ? "#475569" : "#64748b";
@@ -1017,21 +1017,22 @@
               : `${g.stn} 평균 ${curW.avg.toFixed(1)} · ${curW.dir}풍`;
 
             cards += `
-              <g>
+              <g filter="url(#emCardShadow)">
                 <title>${esc(c)} (${g.mw}MW · 전국 ${g.share})\n주요 단지: ${esc(g.farms)}\n관측·예보 지점: ASOS ${esc(g.stn)} (${esc(g.note)})</title>
-                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="12" fill="#ffffff" stroke="${col}" stroke-width="${isPrimary ? 2.8 : 1.8}"/>
-                <g transform="translate(${lx + 6}, ${ty + 6})">${windArrowGroup(curW.deg, col)}</g>
-                <text x="${lx + 37}" y="${ty + 26}" font-size="${c.length >= 5 ? 16.8 : 18.5}" font-weight="800" fill="#0f172a">${esc(c)}</text>
-                <rect x="${lx + cw - 68}" y="${ty + 8}" width="60" height="24" rx="6" fill="${chipBg}"/>
-                <text x="${lx + cw - 38}" y="${ty + 25}" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">${chipTxt}</text>
-                <text x="${lx + 11}" y="${ty + 56}" font-size="17.5" font-weight="800" fill="#0f172a">${g.mw}MW · 예보 ${curW.max.toFixed(1)}m/s</text>
-                <text x="${lx + 11}" y="${ty + 80}" font-size="16" font-weight="600" fill="#475569">${esc(subLine)}</text>
+                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="16" fill="#ffffff" stroke="${col}" stroke-width="${isPrimary ? 3.2 : 2.4}"/>
+                <g transform="translate(${lx + 11}, ${ty + 11}) scale(1.38)">${windArrowGroup(curW.deg, col)}</g>
+                <text x="${lx + 57}" y="${ty + 40}" font-size="${c.length >= 5 ? 26.5 : 28.5}" font-weight="800" fill="#0f172a">${esc(c)}</text>
+                <rect x="${lx + cw - 102}" y="${ty + 12}" width="90" height="36" rx="8" fill="${chipBg}"/>
+                <text x="${lx + cw - 57}" y="${ty + 37}" text-anchor="middle" font-size="22.5" font-weight="800" fill="#fff">${chipTxt}</text>
+                <text x="${lx + 16}" y="${ty + 88}" font-size="25.5" font-weight="800" fill="#0f172a">${g.mw}MW · 예보 ${curW.max.toFixed(1)}m/s</text>
+                <text x="${lx + 16}" y="${ty + 125}" font-size="23.5" font-weight="600" fill="#475569">${esc(subLine)}</text>
               </g>
             `;
           });
 
           $id("emKoreaMapBox").innerHTML = `
-            <svg viewBox="-98 24 980 964" class="em-wind-map-svg" role="img" aria-label="전력거래소 발전설비현황 기준 풍력발전단지 설비용량 및 인근 지점 풍속·풍향 변화 지도">
+            <svg viewBox="-200 10 1164 998" class="em-wind-map-svg" role="img" aria-label="전력거래소 발전설비현황 기준 풍력발전단지 설비용량 및 인근 지점 풍속·풍향 변화 지도">
+              <defs><filter id="emCardShadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.09"/></filter></defs>
               ${provPaths}${leaders}${dots}${cards}
             </svg>
           `;
@@ -1138,15 +1139,15 @@
             ? (!finite(dMean) || Math.abs(dMean) < 0.35 ? "#64748b" : dMean < 0 ? "#2563eb" : "#e11d48")
             : (topRank === 3 ? "#2563eb" : topRank >= 1 ? "#d97706" : "#10b981");
 
-          const cw = 194, ch = 104, lx = g.bx - cw/2, ty = g.by - ch/2;
+          const cw = 256, ch = 136, lx = g.bx - cw/2, ty = g.by - ch/2;
           const endX = Math.max(lx, Math.min(lx + cw, g.px));
           const endY = Math.max(ty, Math.min(ty + ch, g.py));
 
-          leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${dotColor}" stroke-width="2" stroke-opacity="0.6" ${isRef ? 'stroke-dasharray="5 4"' : ""}/>`;
+          leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${dotColor}" stroke-width="2.4" stroke-opacity="0.65" ${isRef ? 'stroke-dasharray="5 4"' : ""}/>`;
           dots += `<circle cx="${g.px}" cy="${g.py}" r="${g.r}" fill="${dotColor}" fill-opacity="0.22" stroke="${dotColor}" stroke-width="2.6" ${isRef ? 'stroke-dasharray="4 3"' : ""}/>`;
-          dots += `<circle cx="${g.px}" cy="${g.py}" r="5" fill="${dotColor}"/>`;
+          dots += `<circle cx="${g.px}" cy="${g.py}" r="5.4" fill="${dotColor}"/>`;
 
-          const fmtChip = v => !finite(v) ? "신규" : Math.abs(v) < 0.2 ? "유지" : `${v < 0 ? "▼" : "▲"}${fmtSigned(v)}`;
+          const fmtChip = v => !finite(v) ? "신규" : Math.abs(v) < 0.2 ? "유지" : `${v < 0 ? "▼" : "▲"}${fmtSigned(v, "℃")}`;
           const chipFill = v => !finite(v) || Math.abs(v) < 0.2 ? "#64748b" : v < 0 ? "#2563eb" : "#e11d48";
           const skyChangeNote = mixedCitySky ? " (오전·오후 하늘 변동 상반)" : skyWorse ? " (이전 대비 흐림·강수 증가)" : skyBetter ? " (이전 대비 맑아짐)" : "";
           const minDisp = finite(curC.min) ? `${curC.min}` : "—";
@@ -1155,61 +1156,61 @@
 
           if (state.mapMode === "temp") {
             const headerIcons = sameSky
-              ? `<g transform="translate(${lx + cw - 51}, ${ty + 2}) scale(1.14)">${wxSvgGroup(pmSky.code)}</g>`
-              : `<g transform="translate(${lx + cw - 94}, ${ty + 4}) scale(0.98)">${wxSvgGroup(amSky.code)}</g>
-                 <text x="${lx + cw - 53}" y="${ty + 28}" text-anchor="middle" font-size="15.5" font-weight="700" fill="#64748b">/</text>
-                 <g transform="translate(${lx + cw - 45}, ${ty + 4}) scale(0.98)">${wxSvgGroup(pmSky.code)}</g>`;
+              ? `<g transform="translate(${lx + cw - 62}, ${ty + 3}) scale(1.34)">${wxSvgGroup(pmSky.code)}</g>`
+              : `<g transform="translate(${lx + cw - 114}, ${ty + 6}) scale(1.16)">${wxSvgGroup(amSky.code)}</g>
+                 <text x="${lx + cw - 64}" y="${ty + 34}" text-anchor="middle" font-size="18.5" font-weight="700" fill="#64748b">/</text>
+                 <g transform="translate(${lx + cw - 55}, ${ty + 6}) scale(1.16)">${wxSvgGroup(pmSky.code)}</g>`;
 
             cards += `
-              <g>
+              <g filter="url(#emCardShadow)">
                 <title>${esc(tipText)}</title>
-                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="12" fill="#ffffff" stroke="${dotColor}" stroke-width="${c==="서울"||c==="부산" ? 3 : 2}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
-                <text x="${lx + 12}" y="${ty + 29}" font-size="21.5" font-weight="800" fill="#0f172a">${esc(c)}</text>
+                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="14" fill="#ffffff" stroke="${dotColor}" stroke-width="${c==="서울"||c==="부산" ? 3.2 : 2.2}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
+                <text x="${lx + 14}" y="${ty + 37}" font-size="27.5" font-weight="800" fill="#0f172a">${esc(c)}</text>
                 ${headerIcons}
-                <text x="${lx + 11}" y="${ty + 63}" font-size="18" font-weight="700" fill="#334155">최저 ${minDisp}°</text>
-                <rect x="${lx + cw - 80}" y="${ty + 46}" width="70" height="23" rx="6" fill="${chipFill(dMin)}"/>
-                <text x="${lx + cw - 45}" y="${ty + 62}" text-anchor="middle" font-size="16.5" font-weight="800" fill="#fff">${fmtChip(dMin)}</text>
-                <text x="${lx + 11}" y="${ty + 91}" font-size="18" font-weight="700" fill="#334155">최고 ${maxDisp}°</text>
-                <rect x="${lx + cw - 80}" y="${ty + 74}" width="70" height="23" rx="6" fill="${chipFill(dMax)}"/>
-                <text x="${lx + cw - 45}" y="${ty + 90}" text-anchor="middle" font-size="16.5" font-weight="800" fill="#fff">${fmtChip(dMax)}</text>
+                <text x="${lx + 14}" y="${ty + 81}" font-size="23.5" font-weight="700" fill="#334155">최저 ${minDisp}℃</text>
+                <rect x="${lx + cw - 116}" y="${ty + 57}" width="104" height="31" rx="7" fill="${chipFill(dMin)}"/>
+                <text x="${lx + cw - 64}" y="${ty + 79}" text-anchor="middle" font-size="21" font-weight="800" fill="#fff">${fmtChip(dMin)}</text>
+                <text x="${lx + 14}" y="${ty + 119}" font-size="23.5" font-weight="700" fill="#334155">최고 ${maxDisp}℃</text>
+                <rect x="${lx + cw - 116}" y="${ty + 95}" width="104" height="31" rx="7" fill="${chipFill(dMax)}"/>
+                <text x="${lx + cw - 64}" y="${ty + 117}" text-anchor="middle" font-size="21" font-weight="800" fill="#fff">${fmtChip(dMax)}</text>
               </g>
             `;
           } else {
             let skyBody = "";
             if (sameSky) {
-              const lblW = pmSky.label.length * 19.5;
-              const pairW = 56 + 10 + lblW;
-              const sx = Math.max(lx + 12, lx + (cw - pairW) / 2);
+              const lblW = pmSky.label.length * 25;
+              const pairW = 68 + 12 + lblW;
+              const sx = Math.max(lx + 14, lx + (cw - pairW) / 2);
               skyBody = `
-                <g transform="translate(${sx}, ${ty + 39}) scale(1.56)">${wxSvgGroup(pmSky.code)}</g>
-                <text x="${sx + 66}" y="${ty + 75}" font-size="20.5" font-weight="800" fill="#0f172a">${esc(pmSky.label)}</text>
+                <g transform="translate(${sx}, ${ty + 52}) scale(1.9)">${wxSvgGroup(pmSky.code)}</g>
+                <text x="${sx + 78}" y="${ty + 97}" font-size="26" font-weight="800" fill="#0f172a">${esc(pmSky.label)}</text>
               `;
             } else {
-              const cx1 = lx + 49, cx2 = lx + 145;
+              const cx1 = lx + 64, cx2 = lx + 192;
               const slotFrame = (cxCenter, worse, better) =>
-                worse ? `<rect x="${cxCenter - 39}" y="${ty + 36}" width="78" height="63" rx="8" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-width="1.5"/>`
-                : better ? `<rect x="${cxCenter - 39}" y="${ty + 36}" width="78" height="63" rx="8" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.5"/>`
+                worse ? `<rect x="${cxCenter - 52}" y="${ty + 48}" width="104" height="80" rx="10" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-width="1.8"/>`
+                : better ? `<rect x="${cxCenter - 52}" y="${ty + 48}" width="104" height="80" rx="10" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8"/>`
                 : "";
               skyBody = `
                 ${mixedCitySky ? slotFrame(cx1, amWorse, amBetter) : ""}
-                <g transform="translate(${cx1 - 22.5}, ${ty + 35}) scale(1.25)">${wxSvgGroup(amSky.code)}</g>
-                <text x="${cx1}" y="${ty + 94}" text-anchor="middle" font-size="14.5" font-weight="700" fill="#1e293b">${esc(amSky.label)}</text>
-                <text x="${lx + cw/2}" y="${ty + 64}" text-anchor="middle" font-size="16" font-weight="800" fill="#94a3b8">▸</text>
+                <g transform="translate(${cx1 - 27}, ${ty + 47}) scale(1.5)">${wxSvgGroup(amSky.code)}</g>
+                <text x="${cx1}" y="${ty + 122}" text-anchor="middle" font-size="20.5" font-weight="700" fill="#1e293b">${esc(amSky.label)}</text>
+                <text x="${lx + cw/2}" y="${ty + 86}" text-anchor="middle" font-size="20" font-weight="800" fill="#94a3b8">▸</text>
                 ${mixedCitySky ? slotFrame(cx2, pmWorse, pmBetter) : ""}
-                <g transform="translate(${cx2 - 22.5}, ${ty + 35}) scale(1.25)">${wxSvgGroup(pmSky.code)}</g>
-                <text x="${cx2}" y="${ty + 94}" text-anchor="middle" font-size="14.5" font-weight="700" fill="#1e293b">${esc(pmSky.label)}</text>
+                <g transform="translate(${cx2 - 27}, ${ty + 47}) scale(1.5)">${wxSvgGroup(pmSky.code)}</g>
+                <text x="${cx2}" y="${ty + 122}" text-anchor="middle" font-size="20.5" font-weight="700" fill="#1e293b">${esc(pmSky.label)}</text>
               `;
             }
 
             const cardStroke = (!mixedCitySky && skyWorse) ? "#f59e0b" : (!mixedCitySky && skyBetter) ? "#10b981" : "#94a3b8";
-            const cardStrokeW = (!mixedCitySky && (skyWorse || skyBetter)) ? 3.4 : 1.9;
+            const cardStrokeW = (!mixedCitySky && (skyWorse || skyBetter)) ? 3.6 : 2.2;
             cards += `
-              <g>
+              <g filter="url(#emCardShadow)">
                 <title>${esc(tipText)}</title>
-                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="12" fill="#ffffff" stroke="${cardStroke}" stroke-width="${cardStrokeW}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
-                <text x="${lx + 12}" y="${ty + 25}" font-size="20.5" font-weight="800" fill="#0f172a">${esc(c)}</text>
-                <text x="${lx + cw - 11}" y="${ty + 24}" text-anchor="end" font-size="16" font-weight="700" fill="#475569">${minDisp}°/${maxDisp}°</text>
-                <line x1="${lx + 10}" y1="${ty + 33}" x2="${lx + cw - 10}" y2="${ty + 33}" stroke="#e2e8f0" stroke-width="1"/>
+                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="14" fill="#ffffff" stroke="${cardStroke}" stroke-width="${cardStrokeW}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
+                <text x="${lx + 14}" y="${ty + 33}" font-size="27" font-weight="800" fill="#0f172a">${esc(c)}</text>
+                <text x="${lx + cw - 13}" y="${ty + 32}" text-anchor="end" font-size="21" font-weight="700" fill="#475569">${minDisp}℃/${maxDisp}℃</text>
+                <line x1="${lx + 12}" y1="${ty + 43}" x2="${lx + cw - 12}" y2="${ty + 43}" stroke="#e2e8f0" stroke-width="1.2"/>
                 ${skyBody}
               </g>
             `;
@@ -1217,7 +1218,8 @@
         });
 
         $id("emKoreaMapBox").innerHTML = `
-          <svg viewBox="-76 18 928 974" class="em-map-svg" role="img" aria-label="대한민국 17개 시·도 경계 및 8대도시·제주 예보 변화 지도">
+          <svg viewBox="-114 14 1020 988" class="em-map-svg" role="img" aria-label="대한민국 17개 시·도 경계 및 8대도시·제주 예보 변화 지도">
+            <defs><filter id="emCardShadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.09"/></filter></defs>
             ${provPaths}${leaders}${dots}${cards}
           </svg>
         `;
@@ -1234,7 +1236,7 @@
           const dRegMin = (allCurMin && allPrevMin) ? round1(curMin - reg.cities.reduce((s, c) => s + r.prev.cities[c].min * WEIGHTS[c], 0) / wSum) : null;
           const dRegMax = (allCurMax && allPrevMax) ? round1(curMax - reg.cities.reduce((s, c) => s + r.prev.cities[c].max * WEIGHTS[c], 0) / wSum) : null;
           const cMin = deltaColor(dRegMin), cMax = deltaColor(dRegMax);
-          const fmtR = v => !finite(v) ? "신규" : Math.abs(v) < 0.15 ? "0.0°" : `${v < 0 ? "▼" : "▲"}${fmtSigned(v)}`;
+          const fmtR = v => !finite(v) ? "신규" : Math.abs(v) < 0.15 ? "0.0℃" : `${v < 0 ? "▼" : "▲"}${fmtSigned(v, "℃")}`;
 
           return `
             <div class="em-mini-card">
@@ -1587,7 +1589,7 @@
                 const curC = selRow.cur.cities?.[c], prevC = selRow.prev?.cities?.[c];
                 if (!curC || !finite(curC.min)) return `<td>—</td>`;
                 const dm = (prevC && finite(prevC.min)) ? round1(curC.min - prevC.min) : null;
-                return `<td><b>${curC.min}°</b> ${finite(dm) ? `<span class="${deltaColor(dm).text}" style="font-weight:700">(${fmtSigned(dm, "")})</span>` : ""}</td>`;
+                return `<td><b>${curC.min}℃</b> ${finite(dm) ? `<span class="${deltaColor(dm).text}" style="font-weight:700">(${fmtSigned(dm, "")})</span>` : ""}</td>`;
               }).join("")}
             </tr>
             <tr>
@@ -1596,7 +1598,7 @@
                 const curC = selRow.cur.cities?.[c], prevC = selRow.prev?.cities?.[c];
                 if (!curC || !finite(curC.max)) return `<td>—</td>`;
                 const dx = (prevC && finite(prevC.max)) ? round1(curC.max - prevC.max) : null;
-                return `<td><b>${curC.max}°</b> ${finite(dx) ? `<span class="${deltaColor(dx).text}" style="font-weight:700">(${fmtSigned(dx, "")})</span>` : ""}</td>`;
+                return `<td><b>${curC.max}℃</b> ${finite(dx) ? `<span class="${deltaColor(dx).text}" style="font-weight:700">(${fmtSigned(dx, "")})</span>` : ""}</td>`;
               }).join("")}
             </tr>
           </tbody>
@@ -1628,7 +1630,7 @@
         if (finite(dNat)) {
           const activeTab = state.leftView === "todayHourly";
           tabDeltaEl.className = activeTab ? "" : deltaColor(dNat).text;
-          tabDeltaEl.textContent = `(${fmtSigned(dNat, "°")})`;
+          tabDeltaEl.textContent = `(${fmtSigned(dNat, "℃")})`;
         } else {
           tabDeltaEl.textContent = "";
         }
