@@ -44,6 +44,112 @@ class EnergyMainTests(unittest.TestCase):
         self.assertIn("외 1곳", snow_item["area"])
         self.assertEqual(snow_item["count"], 4)
 
+    def test_format_warnings_tailors_impact_by_region(self):
+        import re
+        forbidden = re.compile(r"거점|순부하|추워짐|온난화|온화화|풀림|난방압력|리스크|완화|다운량|상방|하방|예비특보 발효")
+
+        # 1) 강원 산지 대설(상위구역 미기재 포함): 태양광 감소 대신 송배전·풍력 설비 유의
+        gw_snow = energy_main.format_warnings([
+            {"구역": "고성군산지", "상위구역": "", "종류": "대설", "수준": "주의", "명령": "변경"},
+            {"구역": "인제군산지", "상위구역": "", "종류": "대설", "수준": "주의", "명령": "변경"},
+            {"구역": "강릉시산지", "상위구역": "", "종류": "대설", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertIn("강원 산지", gw_snow["impact"])
+        self.assertIn("설비 유의", gw_snow["impact"])
+        self.assertNotIn("태양광 감소", gw_snow["impact"])
+
+        # 2) 충청·호남 대설: 태양광 감소 유의
+        solar_snow = energy_main.format_warnings([
+            {"구역": "해남군", "상위구역": "전라남도", "종류": "대설", "수준": "주의", "명령": "발표"},
+            {"구역": "태안군", "상위구역": "충청남도", "종류": "대설", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertIn("충청·호남", solar_snow["impact"])
+        self.assertIn("태양광 감소", solar_snow["impact"])
+
+        # 3) 강원 산지 + 호남 동시 대설: 태양광·산지 설비 모두 포함
+        mix_snow = energy_main.format_warnings([
+            {"구역": "인제군산지", "종류": "대설", "수준": "주의", "명령": "발표"},
+            {"구역": "해남군", "상위구역": "전라남도", "종류": "대설", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertIn("태양광 감소", mix_snow["impact"])
+        self.assertIn("설비 유의", mix_snow["impact"])
+
+        # 4) 한파 권역 분기 (강원 단독 vs 수도권·영남)
+        gw_cold = energy_main.format_warnings([
+            {"구역": "철원군", "종류": "한파", "수준": "경보", "명령": "발표"},
+        ])
+        self.assertIn("설비 동파", gw_cold["impact"])
+        major_cold = energy_main.format_warnings([
+            {"구역": "서울동북권", "상위구역": "서울특별시", "종류": "한파", "수준": "경보", "명령": "발표"},
+            {"구역": "부산동부", "상위구역": "부산광역시", "종류": "한파", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(major_cold["impact"], "조간·석간 난방 총수요 증가 유의")
+
+        # 5) 호우 권역 분기 (강원 vs 호남)
+        gw_rain = energy_main.format_warnings([
+            {"구역": "속초시평지", "종류": "호우", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(gw_rain["impact"], "강원 호우에 따른 송배전·발전설비 운영 유의")
+        hn_rain = energy_main.format_warnings([
+            {"구역": "나주시", "상위구역": "전라남도", "종류": "호우", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(hn_rain["impact"], "호남 강수·운량에 따른 주간 태양광 감소 유의")
+
+        # 6) 강풍 권역 분기 (경북·제주 풍력권 vs 수도권 내륙)
+        wind_cluster = energy_main.format_warnings([
+            {"구역": "영덕군", "종류": "강풍", "수준": "주의", "명령": "발표"},
+            {"구역": "제주도산지", "상위구역": "제주도", "종류": "강풍", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(wind_cluster["impact"], "경북·제주 풍력 변동 및 송배전 설비 유의")
+        cap_wind = energy_main.format_warnings([
+            {"구역": "강화", "상위구역": "인천광역시", "종류": "강풍", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(cap_wind["impact"], "수도권 강풍에 따른 송배전·태양광 설비 유의")
+
+        # 7) 경북·제주 산지/도서 단독 대설은 태양광 집중권으로 분류하지 않음
+        mtn_snow = energy_main.format_warnings([
+            {"구역": "울릉도.독도", "상위구역": "경상북도", "종류": "대설", "수준": "주의", "명령": "발표"},
+        ])
+        self.assertEqual(mtn_snow["impact"], "산지·도서 적설에 따른 송배전·발전설비 유의")
+
+        for case in (gw_snow, solar_snow, mix_snow, gw_cold, major_cold, gw_rain, hn_rain, wind_cluster, cap_wind, mtn_snow):
+            self.assertIsNone(forbidden.search(case["impact"]))
+
+    def test_export_briefing_warnings_now_reads_reg_up_ko(self):
+        from unittest import mock
+        import export_briefing
+
+        sample_json = json.dumps([
+            {
+                "REG_UP": "L1020000",
+                "REG_UP_KO": "강원도",
+                "REG_ID": "L1020310",
+                "REG_KO": "고성군산지",
+                "WRN": "대설",
+                "LVL": "주의",
+                "CMD": "변경",
+                "TM_EF": "202612150500",
+                "TM_FC": "202612150500",
+            },
+            {
+                "REG_UP": "S1200000",
+                "REG_UP_KO": "동해",
+                "REG_ID": "S1211000",
+                "REG_KO": "동해중부앞바다",
+                "WRN": "풍랑",
+                "LVL": "주의",
+                "CMD": "발표",
+                "TM_EF": "202612150500",
+                "TM_FC": "202612150500",
+            },
+        ], ensure_ascii=False)
+        with mock.patch.object(export_briefing, "_kma_get", return_value=sample_json):
+            rows = export_briefing.warnings_now()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["상위구역"], "강원도")
+        self.assertEqual(rows[0]["구역코드"], "L1020310")
+        self.assertEqual(rows[0]["상위코드"], "L1020000")
+
     def test_compute_normals_from_samples_matches_tercile_band(self):
         samples = {
             "12-15": {

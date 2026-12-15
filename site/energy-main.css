@@ -129,6 +129,8 @@
   border-radius: 11px;
   padding: 8px 14px;
   font-size: 12.5px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 .em-warning-strip.severe {
@@ -404,6 +406,8 @@
   color: #64748b;
   line-height: 1.48;
   margin: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* 지도 영역 */
@@ -545,6 +549,8 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .em-accent-blue { border-top: 4px solid #2563eb; }
 .em-accent-rose { border-top: 4px solid #e11d48; }
@@ -564,6 +570,8 @@
   padding: 2px 8px;
   border-radius: 6px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .em-badge-primary { background: #2563eb; color: #ffffff; }
 .em-badge-neutral { background: #f1f5f9; color: #0f172a; }
@@ -573,17 +581,20 @@
 .em-sum-lead {
   font-size: 12.5px;
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.48;
   padding-bottom: 8px;
   border-bottom: 1px solid #e2e8f0;
   margin: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 .em-sum-dl {
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.52;
   margin: 0;
 }
 .em-sum-item {
@@ -598,10 +609,18 @@
   background: #f1f5f9;
   color: #64748b;
   font-weight: 700;
+  white-space: nowrap;
 }
 .em-sum-dd {
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
   color: #0f172a;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.em-nw {
+  white-space: nowrap;
 }
 
 /* 상세 수치표 (style.css 전역 table 스타일 덮어쓰기) */
