@@ -15,6 +15,7 @@ dl/*
 !dl/*.ipynb
 verification/fcstdiff/*.tmp
 verification/vilage_d1/*.tmp
+verification/wind_clusters/*.tmp
 
 # publish_site.sh 가 R2 목록을 잠시 적는 파일 (2026-09-08)
 .r2_listing

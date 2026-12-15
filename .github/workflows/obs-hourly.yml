@@ -62,6 +62,10 @@ on:
       - 'site/style.css'
       - 'tests/test_vilage_d1.py'
       - 'tests/vilage_excel.test.cjs'
+      - 'energy_main.py'
+      - 'site/energy-main.*'
+      - 'tests/test_energy_main.py'
+      - 'tests/energy_main.test.cjs'
   schedule:
     - cron: "25 12 * * *"   # 21:25 KST — 하루치 관측이 다 쌓인 뒤라 한 번에 가장 많이 채운다
   workflow_dispatch:
@@ -169,6 +173,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_publish_site.py'
           python -m unittest discover -s tests -p 'test_vilage_d1.py'
           node --test tests/vilage_excel.test.cjs
+          python -m unittest discover -s tests -p 'test_energy_main.py'
+          node --test tests/energy_main.test.cjs
 
 
   obs:
@@ -206,6 +212,9 @@ jobs:
 
       - name: 동네예보 8회 발표별 D+1(8대도시 가중·체감·서울) 수집
         run: timeout 300 python vilage_d1.py --collect || echo "::warning::동네예보 8회 D+1 수집 지연 — 계속"
+
+      - name: 에너지기상 메인(풍력 9대 단지권 단기예보·서울 평년) 수집
+        run: timeout 240 python energy_main.py --collect || echo "::warning::에너지기상 메인 풍력·평년 수집 지연 — 계속"
 
       - name: 18시 중기 기온·개황 수신 및 발표별 비교
         run: |
@@ -271,4 +280,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest

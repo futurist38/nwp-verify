@@ -102,7 +102,8 @@ def warnings_now() -> list[dict]:
     for x in items:
         if str(x.get("REG_ID", "")).startswith("S"):
             continue
-        out.append({"구역": x.get("REG_KO", "").strip(), "종류": x.get("WRN", "").strip(), "수준": x.get("LVL", "").strip(),
+        out.append({"구역": x.get("REG_KO", "").strip(), "상위구역": x.get("PARENT_KO", "").strip(),
+                    "종류": x.get("WRN", "").strip(), "수준": x.get("LVL", "").strip(),
                     "명령": x.get("CMD", "").strip(), "발효": x.get("TM_EF", "")[:12], "발표": x.get("TM_FC", "")[:12]})
     return out
 

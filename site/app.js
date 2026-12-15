@@ -68,21 +68,25 @@ async function fetchJSON(url) {
 // ── 탭 전환 ──
 document.querySelectorAll("#tabs button").forEach((b) => {
   b.onclick = () => {
+    const emTip = $("emKmafTip");
+    if (emTip) emTip.style.display = "none";
     document.querySelectorAll("#tabs button").forEach((x) => x.classList.remove("on"));
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
     b.classList.add("on");
     $("tab-" + b.dataset.tab).classList.add("on");
   };
 });
-// ?tab=이름 으로 열면 그 탭을 바로 보여준다 (2026-09-16: 카톡 카드의 '사이트' 버튼이 ?tab=chuseok 으로 연다)
+// ?tab=이름 으로 열면 그 탭을 바로 보여준다 (구 ?tab=today 북마크는 에너지기상 메인으로 연결)
 {
-  const want = new URLSearchParams(location.search).get("tab");
+  const rawWant = new URLSearchParams(location.search).get("tab");
+  const want = rawWant === "today" ? "energy" : rawWant;
   const btn = want && document.querySelector('#tabs button[data-tab="' + want + '"]');
   if (btn && !btn.hidden) btn.click();
 }
 
 // ── 방향키 탐색: 활성 탭의 이전/다음 버튼에 연결 ──
-const ARROW_BTN = { "tab-charts": ["stepPrev", "stepNext"],
+const ARROW_BTN = { "tab-energy": ["emPrevDay", "emNextDay"],
+                    "tab-charts": ["stepPrev", "stepNext"],
                     "tab-obs": ["obsPrev", "obsNext"],
                     "tab-nowcast": ["ncPrev", "ncNext"] };
 document.addEventListener("keydown", (ev) => {
@@ -1127,6 +1131,7 @@ function kstYmd(ms) {
 }
 function kstHour(ms) { return new Date(ms + 9 * 3600e3).getUTCHours(); }
 async function renderToday() {
+  if (window.EnergyMain) await window.EnergyMain.mount(MF);
   if (window.WeatherOverview) await window.WeatherOverview.mount(MF);
 }
 

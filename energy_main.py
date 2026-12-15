@@ -1,0 +1,1154 @@
+# -*- coding: utf-8 -*-
+"""에너지기상 메인 탭(V2) 정적 데이터 조립 및 풍력단지·서울 평년 보조 수집 모듈.
+
+원칙:
+  · 런타임 유료 API·LLM·DB 호출 0건 — 사이트 발행 시 `energy_main/latest.json` 정적 파일 1개로 조립.
+  · 모든 수치는 기상청 공식 단기·중기예보 및 ASOS 실측 원자료만 사용하며 결측을 추정·보간하지 않는다.
+  · 8대도시 전국가중기온은 8개 도시 값이 모두 유효할 때만 Decimal ROUND_HALF_UP(0.1℃)으로 산출한다.
+  · 예비특보는 반드시 '발표'로 표기하며('발효' 금지), 전력수요·태양광·풍력과 무관하거나 특보가 없는 평시에는
+    빈 배열을 내보내 화면에서 배너가 0px로 완전히 숨겨지게 한다.
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import csv
+import datetime as dt
+from decimal import Decimal, ROUND_HALF_UP
+import json
+import math
+import os
+from pathlib import Path
+import re
+
+from config import BASE_DIR, VERIF_DIR
+from energy_runtime.mid_cycle import scheduled_issue
+
+KST = dt.timezone(dt.timedelta(hours=9))
+SCHEMA_VERSION = 1
+
+CITY_ORDER = ("서울", "인천", "수원", "원주", "대전", "대구", "부산", "광주")
+MAP_CITIES = (*CITY_ORDER, "제주")
+
+WEIGHTS: dict[str, Decimal] = {
+    "서울": Decimal("0.4376"),
+    "인천": Decimal("0.0558"),
+    "수원": Decimal("0.0448"),
+    "원주": Decimal("0.0306"),
+    "대전": Decimal("0.0633"),
+    "대구": Decimal("0.0838"),
+    "광주": Decimal("0.0647"),
+    "부산": Decimal("0.2194"),
+}
+
+CITY_STN: dict[str, int] = {
+    "서울": 108,
+    "인천": 112,
+    "수원": 119,
+    "원주": 114,
+    "대전": 133,
+    "대구": 143,
+    "광주": 156,
+    "부산": 159,
+    "제주": 184,
+}
+
+# 전력거래소 『2025년도 발전설비현황』(2025.12.31 기준) 풍력 5대 권역·9대 집적권 인접 ASOS 지점
+WIND_STATIONS_META: dict[str, dict] = {
+    "평창·대관령": {"stn": 100, "stn_name": "대관령", "lat": 37.67713, "lon": 128.71834},
+    "태백·정선":   {"stn": 216, "stn_name": "태백",   "lat": 37.17038, "lon": 128.98929},
+    "영양·봉화":   {"stn": 276, "stn_name": "청송",   "lat": 36.43510, "lon": 129.04005},
+    "영덕·울진":   {"stn": 277, "stn_name": "영덕",   "lat": 36.53337, "lon": 129.40926},
+    "양산·경남":   {"stn": 257, "stn_name": "양산",   "lat": 35.30737, "lon": 129.02009},
+    "영광·서남해": {"stn": 252, "stn_name": "영광",   "lat": 35.28366, "lon": 126.47784},
+    "신안·자은":   {"stn": 165, "stn_name": "목포",   "lat": 34.81732, "lon": 126.38151},
+    "제주서부":    {"stn": 185, "stn_name": "고산",   "lat": 33.29382, "lon": 126.16283},
+    "제주동부":    {"stn": 188, "stn_name": "성산",   "lat": 33.38677, "lon": 126.88020},
+}
+
+DIR16 = (
+    "북", "북북동", "북동", "동북동", "동", "동남동", "남동", "남남동",
+    "남", "남남서", "남서", "서남서", "서", "서북서", "북서", "북북서",
+)
+
+ENERGY_WARNING_ORDER = ("태풍", "한파", "폭염", "대설", "강풍", "호우")
+TERCILE_Z = 0.4307272992954576  # Φ⁻¹(2/3): 일평년 평균 ± 0.43σ
+
+
+def now_kst() -> dt.datetime:
+    return dt.datetime.now(KST).replace(tzinfo=None)
+
+
+def finite_num(value, lo: float = -80.0, hi: float = 120.0) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) and lo <= v <= hi else None
+
+
+def round_half_up_1(value: float | None) -> float | None:
+    if value is None or not math.isfinite(value):
+        return None
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def round_half_up_0(value: float | None) -> int | None:
+    if value is None or not math.isfinite(value):
+        return None
+    return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def weighted_8city_1(values: dict[str, float | None]) -> float | None:
+    """8대도시 전체 값이 유효할 때만 Decimal 가중합(0.1℃ ROUND_HALF_UP). 결측 시 재정규화 금지."""
+    cleaned: dict[str, Decimal] = {}
+    for city, w in WEIGHTS.items():
+        v = finite_num(values.get(city), -80.0, 80.0)
+        if v is None:
+            return None
+        cleaned[city] = Decimal(str(v))
+    total = sum(cleaned[c] * WEIGHTS[c] for c in WEIGHTS)
+    return float(total.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def deg_to_dir16(deg: float | None) -> str | None:
+    v = finite_num(deg, -360.0, 720.0)
+    if v is None:
+        return None
+    return DIR16[int(((v % 360.0) + 11.25) // 22.5) % 16]
+
+
+def _read_json(path: Path) -> dict | list | None:
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def _atomic_write_json(path: Path, payload: dict, *, compact: bool = True) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = (
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if compact
+        else json.dumps(payload, ensure_ascii=False, indent=2)
+    ) + "\n"
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return
+        except OSError:
+            pass
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ── 1. 육상 기상특보 조건부 1줄 배너 정제 ─────────────────────────────────
+def _compact_area_name(area: str) -> str:
+    s = area.strip()
+    for suffix in ("특별시", "광역시", "특별자치시", "특별자치도"):
+        if s.endswith(suffix) and len(s) > len(suffix):
+            return s[: -len(suffix)]
+    return s
+
+
+def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> dict:
+    """전력수요·태양광·풍력 영향 육상특보만 추려 조건부 1줄 배너 구조로 반환한다.
+    예비특보는 반드시 '발표'로 표기한다('발효' 금지). 해당 특보가 없으면 active=False, items=[].
+    """
+    if not raw_warnings:
+        return {"active": False, "severe": False, "items": [], "impact": "", "basis": ""}
+
+    grouped: dict[tuple[str, bool, str], list[str]] = {}
+    has_severe = False
+    active_kinds: set[str] = set()
+
+    for rec in raw_warnings:
+        if not isinstance(rec, dict):
+            continue
+        wrn = str(rec.get("종류", "")).strip()
+        if wrn not in ENERGY_WARNING_ORDER:
+            continue
+        cmd = str(rec.get("명령", "")).strip()
+        if "해제" in cmd:
+            continue
+        lvl = str(rec.get("수준", "")).strip()
+        area = str(rec.get("구역", "")).strip()
+        if not area:
+            continue
+
+        is_pre = ("예비" in lvl) or ("예비" in cmd)
+        if is_pre:
+            kind_label = f"{wrn}예비특보 발표"
+            cls = "pre"
+        else:
+            is_warn_high = "경" in lvl
+            if is_warn_high or wrn in ("태풍", "한파"):
+                has_severe = True
+            lvl_word = "경보" if is_warn_high else ("주의보" if "주의" in lvl or lvl else "특보")
+            kind_label = f"{wrn}{lvl_word} 발효"
+            cls = "cold" if wrn == "한파" else ("hot" if wrn == "폭염" else "active")
+
+        key = (wrn, is_pre, kind_label + "|" + cls)
+        bucket = grouped.setdefault(key, [])
+        if area not in bucket:
+            bucket.append(area)
+        active_kinds.add(wrn)
+
+    if not grouped:
+        return {"active": False, "severe": False, "items": [], "impact": "", "basis": ""}
+
+    def sort_key(item_key: tuple[str, bool, str]) -> tuple[int, int, int]:
+        wrn, is_pre, label_cls = item_key
+        is_advisory = 0 if "경보" in label_cls else 1
+        return (1 if is_pre else 0, ENERGY_WARNING_ORDER.index(wrn), is_advisory)
+
+    items = []
+    for (wrn, _is_pre, label_cls) in sorted(grouped.keys(), key=sort_key):
+        kind_label, cls = label_cls.split("|", 1)
+        areas = grouped[(wrn, _is_pre, label_cls)]
+        short_areas = [_compact_area_name(a) for a in areas]
+        if len(short_areas) <= 3:
+            area_summary = "·".join(short_areas)
+        else:
+            area_summary = f"{'·'.join(short_areas[:3])} 외 {len(short_areas) - 3}곳"
+        items.append({
+            "cls": cls,
+            "kind": kind_label,
+            "area": area_summary,
+            "count": len(areas),
+            "detail": ", ".join(areas),
+        })
+
+    impacts = []
+    if "한파" in active_kinds:
+        impacts.append("조간·석간 난방 총수요 증가 유의")
+    if "폭염" in active_kinds:
+        impacts.append("주간·석간 냉방 총수요 증가 유의")
+    if "대설" in active_kinds:
+        impacts.append("적설·운량에 따른 태양광 감소 유의")
+    elif "호우" in active_kinds:
+        impacts.append("강수·운량에 따른 주간 태양광 감소 유의")
+    if "태풍" in active_kinds or "강풍" in active_kinds:
+        impacts.append("산지·해안·도서 풍력 변동 유의")
+
+    basis = f"기상청 육상특보 현황{f' · {basis_time}' if basis_time else ''}"
+    return {
+        "active": True,
+        "severe": has_severe,
+        "items": items,
+        "impact": " · ".join(impacts),
+        "basis": basis,
+    }
+
+
+# ── 2. 평년범위 (전국가중 energy_normals.json + 서울 ASOS 108 1991~2020) ─────
+def _percentile_linear(sorted_vals: list[float], q: float) -> float:
+    n = len(sorted_vals)
+    if n == 1:
+        return sorted_vals[0]
+    pos = (n - 1) * (q / 100.0)
+    lo = int(math.floor(pos))
+    hi = int(math.ceil(pos))
+    if lo == hi:
+        return sorted_vals[lo]
+    frac = pos - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+
+
+def compute_normals_from_samples(samples_by_mmdd: dict[str, dict[str, list[float]]], min_years: int = 15) -> dict:
+    """일별 표본(1991~2020)에서 energy_normals.json 과 동일한 {mean, lower, upper, p10, p90} 산출."""
+    out: dict[str, dict] = {}
+    for mmdd in sorted(samples_by_mmdd):
+        entry = {}
+        for key in ("min", "max"):
+            vals = sorted(float(v) for v in samples_by_mmdd[mmdd].get(key, []) if finite_num(v) is not None)
+            min_req = 5 if mmdd == "02-29" else min_years
+            if len(vals) < min_req:
+                continue
+            mean = sum(vals) / len(vals)
+            variance = sum((x - mean) ** 2 for x in vals) / max(1, len(vals) - 1)
+            std = math.sqrt(variance)
+            entry[key] = {
+                "mean": mean,
+                "lower": mean - TERCILE_Z * std,
+                "upper": mean + TERCILE_Z * std,
+                "p10": _percentile_linear(vals, 10.0),
+                "p90": _percentile_linear(vals, 90.0),
+            }
+        if "min" in entry and "max" in entry:
+            out[mmdd] = entry
+    return out
+
+
+def collect_seoul_normals(verif_dir: Path) -> bool:
+    """verification/seoul_normals.json 이 없을 때만 ASOS 108(서울) 1991~2020 일자료를 1회 조회해 생성."""
+    dest = verif_dir / "seoul_normals.json"
+    existing = _read_json(dest)
+    if isinstance(existing, dict) and len(existing) >= 365:
+        return False
+
+    import requests
+    import sslfix
+    from kma_vilage import auth_key
+
+    key = auth_key()
+    url = "https://apihub-pub.kma.go.kr/api/typ01/url/kma_sfcdd3.php"
+    missing_tokens = {"-9", "-9.0", "-99", "-99.0", "-999", "-999.0"}
+
+    def fetch_year(year: int) -> list[tuple[str, float | None, float | None]]:
+        r = requests.get(
+            url,
+            params={"tm1": f"{year}0101", "tm2": f"{year}1231", "stn": "108", "help": 0, "authKey": key},
+            timeout=30,
+        )
+        r.raise_for_status()
+        if "#START7777" not in r.text:
+            raise RuntimeError(f"kma_sfcdd3 unexpected body ({year})")
+        rows = []
+        for line in r.text.splitlines():
+            if not line or line.startswith("#"):
+                continue
+            f = line.split()
+            if len(f) < 15 or f[1] != "108":
+                continue
+            tm = f[0]
+            mmdd = f"{tm[4:6]}-{tm[6:8]}"
+            tmax = None if f[11] in missing_tokens else finite_num(f[11], -60.0, 60.0)
+            tmin = None if f[13] in missing_tokens else finite_num(f[13], -60.0, 60.0)
+            rows.append((mmdd, tmin, tmax))
+        return rows
+
+    try:
+        samples: dict[str, dict[str, list[float]]] = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for year_rows in pool.map(fetch_year, range(1991, 2021)):
+                for mmdd, tmin, tmax in year_rows:
+                    slot = samples.setdefault(mmdd, {"min": [], "max": []})
+                    if tmin is not None:
+                        slot["min"].append(tmin)
+                    if tmax is not None:
+                        slot["max"].append(tmax)
+        computed = compute_normals_from_samples(samples)
+        if len(computed) < 365:
+            raise RuntimeError(f"insufficient Seoul normal days ({len(computed)})")
+        _atomic_write_json(dest, computed, compact=True)
+        print(f"[energy-main] 서울(108) 1991~2020 평년범위 저장 완료: {len(computed)}일")
+        return True
+    except Exception as exc:
+        print(f"[energy-main] 서울 평년범위 원천 조회 건너뜀(폴백 사용): {sslfix.redact_secrets(exc, key)}")
+        return False
+
+
+def load_normals_pair(verif_dir: Path, target_iso_dates: list[str]) -> tuple[dict, dict, str]:
+    """(전국가중 평년 dict, 서울 평년 dict, 서울 평년 출처) — target_iso_dates 날짜만 0.1℃ 반올림 슬라이스."""
+    en_path = Path(BASE_DIR) / "energy_runtime" / "energy_normals.json"
+    nat_all = _read_json(en_path) or {}
+    seoul_exact = _read_json(verif_dir / "seoul_normals.json")
+
+    daily_csv_108: dict[str, tuple[float, float]] = {}
+    csv_path = verif_dir / "normals_daily.csv"
+    if not isinstance(seoul_exact, dict) or len(seoul_exact) < 365:
+        if csv_path.is_file():
+            with open(csv_path, encoding="utf-8-sig") as f:
+                for r in csv.DictReader(f):
+                    if str(r.get("stn", "")).strip() == "108":
+                        mmdd = str(r.get("mmdd", "")).strip()
+                        tmin = finite_num(r.get("tmin"))
+                        tmax = finite_num(r.get("tmax"))
+                        if len(mmdd) == 4 and tmin is not None and tmax is not None:
+                            daily_csv_108[f"{mmdd[:2]}-{mmdd[2:]}"] = (tmin, tmax)
+
+    def round_band(band: dict) -> dict:
+        return {
+            k: {m: round_half_up_1(finite_num(v)) for m, v in band[k].items()}
+            for k in ("min", "max")
+            if isinstance(band.get(k), dict)
+        }
+
+    nat_slice: dict[str, dict] = {}
+    seoul_slice: dict[str, dict] = {}
+    source = "exact_1991_2020" if (isinstance(seoul_exact, dict) and len(seoul_exact) >= 365) else "normals_daily_108"
+
+    for iso in sorted(set(target_iso_dates)):
+        mmdd = iso[5:10]
+        if mmdd in nat_all:
+            nat_slice[iso] = round_band(nat_all[mmdd])
+        if isinstance(seoul_exact, dict) and mmdd in seoul_exact:
+            seoul_slice[iso] = round_band(seoul_exact[mmdd])
+        elif mmdd in daily_csv_108 and mmdd in nat_all:
+            # 1회 원천 생성 전 폴백: ASOS 108 실제 1991~2020 일평년 평균 + 전국 일별 변동폭 적용
+            s_min, s_max = daily_csv_108[mmdd]
+            ref = nat_all[mmdd]
+            seoul_slice[iso] = {}
+            for key, s_mean in (("min", s_min), ("max", s_max)):
+                r_mean = float(ref[key]["mean"])
+                half_band = (float(ref[key]["upper"]) - float(ref[key]["lower"])) / 2.0
+                p10_off = float(ref[key]["p10"]) - r_mean
+                p90_off = float(ref[key]["p90"]) - r_mean
+                seoul_slice[iso][key] = {
+                    "mean": round_half_up_1(s_mean),
+                    "lower": round_half_up_1(s_mean - half_band),
+                    "upper": round_half_up_1(s_mean + half_band),
+                    "p10": round_half_up_1(s_mean + p10_off),
+                    "p90": round_half_up_1(s_mean + p90_off),
+                }
+    return nat_slice, seoul_slice, source
+
+
+# ── 3. ASOS 시간 관측 로더 (조간 최저·오늘 시간별 기온/운량·풍력 지점 실황) ──
+def load_recent_obs(verif_dir: Path, days: list[dt.date]) -> dict[int, dict[str, dict[str, float | None]]]:
+    """{stn: {'YYYYMMDDHH': {'TA': float|None, 'CA_TOT': float|None, 'WS': float|None}}}"""
+    months = sorted({d.strftime("%Y-%m") for d in days})
+    min_ymd = min(d.strftime("%Y%m%d") for d in days)
+    want_stns = set(CITY_STN.values()) | {m["stn"] for m in WIND_STATIONS_META.values()}
+    out: dict[int, dict[str, dict[str, float | None]]] = {}
+
+    for ym in months:
+        fp = verif_dir / "obs" / f"{ym}.csv"
+        if not fp.is_file():
+            continue
+        with open(fp, encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                try:
+                    stn = int(row["STN"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if stn not in want_stns:
+                    continue
+                tm_raw = str(row.get("TM", "")).strip()
+                if len(tm_raw) < 13:
+                    continue
+                ymdh = tm_raw[:4] + tm_raw[5:7] + tm_raw[8:10] + tm_raw[11:13]
+                if not (len(ymdh) == 10 and ymdh.isdigit()) or ymdh[:8] < min_ymd:
+                    continue
+                out.setdefault(stn, {})[ymdh] = {
+                    "TA": finite_num(row.get("TA"), -60.0, 60.0),
+                    "CA_TOT": finite_num(row.get("CA_TOT"), 0.0, 10.0),
+                    "WS": finite_num(row.get("WS"), 0.0, 90.0),
+                }
+    return out
+
+
+# ── 4. 10일 예보 스냅샷 조립 (금일 + D-1/D-2/D-3 · 8대도시 + 제주) ──────────
+def _load_fc_archive(site_dir: Path, verif_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+    """저장된 forecast_compare 단기·중기 문서를 모두 읽는다 (배포본 + verification 병합)."""
+    shorts: dict[str, dict] = {}
+    mids: dict[str, dict] = {}
+    folders = [verif_dir / "forecast_compare", site_dir / "forecast_compare" / "issues"]
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for fp in sorted(folder.glob("*.json")):
+            doc = _read_json(fp)
+            if not isinstance(doc, dict) or doc.get("schema") != 1:
+                continue
+            issue = str(doc.get("issue", ""))
+            kind = doc.get("kind")
+            if not re.fullmatch(r"\d{10}", issue):
+                continue
+            if kind == "short":
+                shorts[issue] = doc
+            elif kind == "mid" and scheduled_issue(issue):
+                mids[issue] = doc
+    return shorts, mids
+
+
+def _extract_fc_city_day(doc: dict | None, city: str, ymd: str) -> dict | None:
+    if not doc:
+        return None
+    rec = doc.get("cities", {}).get(city, {}).get(ymd)
+    if not isinstance(rec, dict):
+        return None
+    tmin = finite_num((rec.get("tmin") or {}).get("value"), -60.0, 60.0) if isinstance(rec.get("tmin"), dict) else None
+    tmax = finite_num((rec.get("tmax") or {}).get("value"), -60.0, 60.0) if isinstance(rec.get("tmax"), dict) else None
+    wx_am = (rec.get("wx_am") or {}).get("label") if isinstance(rec.get("wx_am"), dict) else None
+    wx_pm = (rec.get("wx_pm") or {}).get("label") if isinstance(rec.get("wx_pm"), dict) else None
+    wx_day = (rec.get("wx_day") or {}).get("label") if isinstance(rec.get("wx_day"), dict) else None
+    if tmin is None and tmax is None and not (wx_am or wx_pm or wx_day):
+        return None
+    return {
+        "min": round_half_up_1(tmin) if tmin is not None else None,
+        "max": round_half_up_1(tmax) if tmax is not None else None,
+        "wx_am": wx_am,
+        "wx_pm": wx_pm,
+        "wx_day": wx_day,
+    }
+
+
+def _morning_obs_min(obs: dict[int, dict[str, dict[str, float | None]]], city: str, ymd: str) -> float | None:
+    stn = CITY_STN.get(city)
+    if not stn or stn not in obs:
+        return None
+    vals = [
+        obs[stn][f"{ymd}{h:02d}"]["TA"]
+        for h in range(0, 9)
+        if f"{ymd}{h:02d}" in obs[stn] and obs[stn][f"{ymd}{h:02d}"]["TA"] is not None
+    ]
+    return round_half_up_1(min(vals)) if vals else None
+
+
+def build_report_snapshot(
+    ref_day: dt.date,
+    *,
+    is_today: bool,
+    now_ymdh: str,
+    site_dir: Path,
+    shorts: dict[str, dict],
+    mids: dict[str, dict],
+    obs: dict[int, dict[str, dict[str, float | None]]],
+) -> dict | None:
+    """기준일(ref_day)의 10일 예보 스냅샷(8대도시 + 제주)을 실제 보관 자료로 조립한다.
+
+    · 과거 기준일(D-1, D-2, D-3): 해당일 07시 보고서(05시 단기 + 전일 18시 중기) 기준 고정.
+      따라서 금일 아침(07시)에도 전일 대비 단기·중기 변동이 모두 공정하게 산출된다.
+    · 금일(today): 07시 보고서(있을 때)를 기저로 삼고, 당일 신규 단기(11/17시)·중기(18시)가
+      도착하면 이미 지나간 당일 아침 최저·오전 개황을 보존한 채 최신 발표분으로 갱신한다.
+    """
+    ref_ymd = ref_day.strftime("%Y%m%d")
+    target_days = [ref_day + dt.timedelta(days=k) for k in range(10)]
+
+    short_keys = sorted(shorts)
+    mid_keys = sorted(mids)
+
+    morning_cutoff = ref_ymd + "08"
+    morning_shorts = [k for k in short_keys if k <= morning_cutoff]
+    prev_eve_shorts = [k for k in short_keys if k < ref_ymd + "00"]
+    morning_mids = [k for k in mid_keys if k <= morning_cutoff]
+
+    morning_short_key = morning_shorts[-1] if morning_shorts else None
+    prev_eve_short_key = prev_eve_shorts[-1] if prev_eve_shorts else None
+    morning_mid_key = morning_mids[-1] if morning_mids else None
+
+    latest_short_key = morning_short_key
+    latest_mid_key = morning_mid_key
+    if is_today:
+        cand_s = [k for k in short_keys if k <= now_ymdh]
+        cand_m = [k for k in mid_keys if k <= now_ymdh]
+        if cand_s:
+            latest_short_key = cand_s[-1]
+        if cand_m:
+            latest_mid_key = cand_m[-1]
+
+    # 07시 공식 에너지기상 report.json 확인 (site-data 복원본 또는 로컬 energy_reports)
+    energy_rep = (
+        _read_json(site_dir / "energy" / ref_ymd / "report.json")
+        or _read_json(Path(BASE_DIR) / "energy_reports" / ref_ymd / "report.json")
+    )
+
+    seeded_by_iso: dict[str, dict] = {}
+    used_short = morning_short_key
+    used_mid = morning_mid_key
+    has_07_report = False
+
+    if isinstance(energy_rep, dict):
+        table = energy_rep.get("forecast_table") or energy_rep.get("forecast") or []
+        if isinstance(table, list) and table:
+            has_07_report = True
+            used_short = str(energy_rep.get("short_issue_kst") or used_short or "")
+            used_mid = str(energy_rep.get("mid_issue_kst") or used_mid or "")
+            for item in table:
+                if not isinstance(item, dict) or not item.get("date"):
+                    continue
+                iso = str(item["date"])
+                c_map = {}
+                day_only = False
+                for city, crec in (item.get("cities") or {}).items():
+                    if city not in CITY_ORDER or not isinstance(crec, dict):
+                        continue
+                    wx_list = crec.get("weather") or []
+                    w0 = str(wx_list[0]).strip() if len(wx_list) >= 1 and wx_list[0] else ""
+                    w1 = str(wx_list[1]).strip() if len(wx_list) >= 2 and wx_list[1] else w0
+                    if crec.get("weather_resolution") == "day":
+                        day_only = True
+                    c_map[city] = {
+                        "min": round_half_up_1(finite_num(crec.get("min"), -60.0, 60.0)),
+                        "max": round_half_up_1(finite_num(crec.get("max"), -60.0, 60.0)),
+                        "wx": [w0, w1] if (w0 or w1) else None,
+                    }
+                seeded_by_iso[iso] = {"cities": c_map, "day_only": day_only}
+
+    rows = []
+    for idx, t_day in enumerate(target_days):
+        iso = t_day.isoformat()
+        ymd = t_day.strftime("%Y%m%d")
+        seed = seeded_by_iso.get(iso, {"cities": {}, "day_only": False})
+        cities_out: dict[str, dict] = {}
+        day_only_flag = bool(seed.get("day_only"))
+
+        for city in MAP_CITIES:
+            cur = dict(seed["cities"].get(city, {})) if city in seed["cities"] else {"min": None, "max": None, "wx": None}
+
+            # 1) 시드가 없거나 제주(report.json 미포함)인 경우: 아침 기준 단기 + 중기로 채움
+            if cur.get("min") is None or cur.get("max") is None or not cur.get("wx"):
+                s_rec = _extract_fc_city_day(shorts.get(morning_short_key or ""), city, ymd)
+                p_rec = _extract_fc_city_day(shorts.get(prev_eve_short_key or ""), city, ymd) if idx == 0 else None
+                m_rec = _extract_fc_city_day(mids.get(morning_mid_key or ""), city, ymd)
+
+                # 단기 유효 범위(D+0..D+3)는 단기 우선, 그 밖(D+4..D+9)은 중기 사용
+                if idx <= 3 and (s_rec or p_rec):
+                    lo = cur.get("min")
+                    if lo is None:
+                        lo = s_rec["min"] if (s_rec and s_rec["min"] is not None) else None
+                    if lo is None and idx == 0:
+                        lo = _morning_obs_min(obs, city, ymd)
+                    if lo is None and p_rec and p_rec["min"] is not None:
+                        lo = p_rec["min"]
+
+                    hi = cur.get("max")
+                    if hi is None:
+                        hi = s_rec["max"] if (s_rec and s_rec["max"] is not None) else (p_rec["max"] if p_rec else None)
+
+                    wx = cur.get("wx")
+                    if not wx:
+                        w_am = (s_rec and s_rec["wx_am"]) or (p_rec and p_rec["wx_am"]) or (s_rec and s_rec["wx_pm"])
+                        w_pm = (s_rec and s_rec["wx_pm"]) or (p_rec and p_rec["wx_pm"]) or w_am
+                        if w_am or w_pm:
+                            wx = [w_am or w_pm, w_pm or w_am]
+                    cur = {"min": lo, "max": hi, "wx": wx}
+                elif m_rec:
+                    lo = cur.get("min") if cur.get("min") is not None else m_rec["min"]
+                    hi = cur.get("max") if cur.get("max") is not None else m_rec["max"]
+                    wx = cur.get("wx")
+                    if not wx:
+                        if m_rec["wx_am"] or m_rec["wx_pm"]:
+                            w_am = m_rec["wx_am"] or m_rec["wx_pm"]
+                            w_pm = m_rec["wx_pm"] or m_rec["wx_am"]
+                            wx = [w_am, w_pm]
+                        elif m_rec["wx_day"]:
+                            wx = [m_rec["wx_day"], m_rec["wx_day"]]
+                            day_only_flag = True
+                    cur = {"min": lo, "max": hi, "wx": wx}
+
+            # 2) 금일(today) 한정: 당일 11시·17시 단기 또는 18시 중기 신규 발표가 있으면 비결측 항목만 최신화
+            if is_today:
+                if latest_short_key and latest_short_key != morning_short_key:
+                    ls = _extract_fc_city_day(shorts.get(latest_short_key), city, ymd)
+                    if ls and (ls["min"] is not None or ls["max"] is not None or ls["wx_am"] or ls["wx_pm"]):
+                        used_short = latest_short_key
+                        if ls["min"] is not None:
+                            cur["min"] = ls["min"]
+                        if ls["max"] is not None:
+                            cur["max"] = ls["max"]
+                        old_wx = cur.get("wx") or [None, None]
+                        w_am = ls["wx_am"] or old_wx[0] or ls["wx_pm"]
+                        w_pm = ls["wx_pm"] or old_wx[1] or w_am
+                        if w_am or w_pm:
+                            cur["wx"] = [w_am or w_pm, w_pm or w_am]
+                            day_only_flag = False
+
+                if latest_mid_key and latest_mid_key != morning_mid_key:
+                    # 최신 단기에 해당 날짜 기온이 없을 때만 최신 중기 적용 (단기↔중기 경계 보호)
+                    ls_check = _extract_fc_city_day(shorts.get(latest_short_key or ""), city, ymd)
+                    has_short_temp = bool(ls_check and (ls_check["min"] is not None or ls_check["max"] is not None))
+                    if idx >= 4 and not has_short_temp:
+                        lm = _extract_fc_city_day(mids.get(latest_mid_key), city, ymd)
+                        if lm and (lm["min"] is not None or lm["max"] is not None):
+                            used_mid = latest_mid_key
+                            if lm["min"] is not None:
+                                cur["min"] = lm["min"]
+                            if lm["max"] is not None:
+                                cur["max"] = lm["max"]
+                            if lm["wx_am"] or lm["wx_pm"]:
+                                w_am = lm["wx_am"] or lm["wx_pm"]
+                                w_pm = lm["wx_pm"] or lm["wx_am"]
+                                cur["wx"] = [w_am, w_pm]
+                                day_only_flag = False
+                            elif lm["wx_day"]:
+                                cur["wx"] = [lm["wx_day"], lm["wx_day"]]
+                                day_only_flag = True
+
+            if cur.get("min") is not None or cur.get("max") is not None or cur.get("wx"):
+                cities_out[city] = {
+                    "min": cur.get("min"),
+                    "max": cur.get("max"),
+                    "wx": cur.get("wx") or ["", ""],
+                }
+
+        w_min = weighted_8city_1({c: cities_out.get(c, {}).get("min") for c in CITY_ORDER})
+        w_max = weighted_8city_1({c: cities_out.get(c, {}).get("max") for c in CITY_ORDER})
+        if w_min is None and w_max is None and not cities_out:
+            continue
+
+        row_obj = {
+            "date": iso,
+            "min": w_min,
+            "max": w_max,
+            "cities": cities_out,
+        }
+        if day_only_flag:
+            row_obj["display_only_day_wx"] = True
+        rows.append(row_obj)
+
+    if not rows:
+        return None
+
+    return {
+        "date": ref_day.isoformat(),
+        "short_issue": used_short or "",
+        "mid_issue": used_mid or "",
+        "has_07_report": has_07_report,
+        "rows": rows,
+    }
+
+
+# ── 5. 풍력 5대 권역·9대 단지 집적권 단기예보(WSD·VEC) 수집 및 요약 ─────────
+def collect_wind_clusters(verif_dir: Path, now: dt.datetime | None = None) -> int:
+    """9대 풍력단지 집적권 격자의 단기예보 WSD·VEC를 verification/wind_clusters/YYYYMMDD.json 에 캐시."""
+    from kma_vilage import auth_key, fetch, latlon_to_grid
+    import sslfix
+
+    now = now or now_kst()
+    today = now.date()
+    avail = now - dt.timedelta(minutes=15)
+    key = auth_key()
+
+    grids = {
+        name: latlon_to_grid(meta["lat"], meta["lon"])
+        for name, meta in WIND_STATIONS_META.items()
+    }
+
+    # 수집 대상 발표시각: 금일 가용 05/11/17시(+ 05시 전이면 전일 17시) 및 최근 D-1..D-3 05시 기준분
+    want_issues: list[tuple[str, bool]] = []
+    for h in (5, 11, 17):
+        if dt.datetime.combine(today, dt.time(h)) <= avail:
+            want_issues.append((f"{today:%Y%m%d}{h:02d}", True))
+    prev_day = today - dt.timedelta(days=1)
+    if not want_issues:
+        want_issues.append((f"{prev_day:%Y%m%d}17", True))
+    for back in (1, 2, 3):
+        d = today - dt.timedelta(days=back)
+        want_issues.append((f"{d:%Y%m%d}05", False))
+
+    cache_dir = verif_dir / "wind_clusters"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    updated_issues = 0
+
+    for issue, is_current in want_issues:
+        ymd = issue[:8]
+        fp = cache_dir / f"{ymd}.json"
+        day_cache = _read_json(fp)
+        if not isinstance(day_cache, dict):
+            day_cache = {}
+        got = day_cache.get(issue)
+        if not isinstance(got, dict):
+            got = {}
+
+        missing_names = [
+            n for n in grids
+            if not (isinstance(got.get(n), dict) and got[n].get("WSD") and got[n].get("VEC"))
+        ]
+        if not missing_names:
+            continue
+
+        changed = False
+        for idx, name in enumerate(missing_names):
+            nx, ny = grids[name]
+            try:
+                res = fetch(nx, ny, issue, key, cats=("WSD", "VEC"), retries=2 if is_current else 1)
+                if not res.get("WSD"):
+                    if idx == 0 and not is_current:
+                        break
+                    continue
+                got[name] = {"WSD": res.get("WSD", {}), "VEC": res.get("VEC", {})}
+                day_cache[issue] = got
+                _atomic_write_json(fp, day_cache, compact=True)
+                changed = True
+            except Exception as exc:
+                msg = sslfix.redact_secrets(exc, key)
+                if not is_current and idx == 0:
+                    # 과거 발표분(D-2, D-3 등) API 보관기간 만료 시 즉시 건너뜀
+                    print(f"[energy-main] 풍력 과거 발표 {issue} 미제공/만료 — 건너뜀")
+                    break
+                print(f"[energy-main] 풍력 {issue} {name} 수신 실패: {msg}")
+        if changed:
+            updated_issues += 1
+
+    return updated_issues
+
+
+def _summarize_wind_issue(
+    issue_data: dict,
+    *,
+    today_iso: str,
+    obs: dict[int, dict[str, dict[str, float | None]]] | None = None,
+    attach_obs: bool = False,
+) -> dict[str, dict[str, dict]]:
+    """단일 단기예보 발표분의 지점별 시간별 WSD·VEC → 일별 {avg, max, deg, dir, obsMax?, obsAvg?}."""
+    all_dates = sorted({
+        k[:8]
+        for cluster in issue_data.values()
+        if isinstance(cluster, dict)
+        for k in (cluster.get("WSD") or {})
+        if isinstance(k, str) and len(k) == 10 and k.isdigit()
+    })
+    days_out: dict[str, dict[str, dict]] = {}
+    for ymd in all_dates:
+        iso = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+        min_hours = 4 if iso == today_iso else 6
+        per_cluster: dict[str, dict] = {}
+        for name, meta in WIND_STATIONS_META.items():
+            c_raw = issue_data.get(name)
+            if not isinstance(c_raw, dict):
+                continue
+            wsd_map = c_raw.get("WSD") or {}
+            vec_map = c_raw.get("VEC") or {}
+            pts = [
+                (k, finite_num(v, 0.0, 90.0))
+                for k, v in sorted(wsd_map.items())
+                if isinstance(k, str) and k[:8] == ymd
+            ]
+            pts = [(k, v) for k, v in pts if v is not None]
+            if len(pts) < min_hours:
+                continue
+            vals = [v for _, v in pts]
+            peak_k, peak_v = max(pts, key=lambda item: item[1])
+            deg_raw = finite_num(vec_map.get(peak_k), 0.0, 360.0)
+            rec = {
+                "avg": round_half_up_1(sum(vals) / len(vals)),
+                "max": round_half_up_1(peak_v),
+                "deg": int(round(deg_raw)) if deg_raw is not None else 0,
+                "dir": deg_to_dir16(deg_raw) or "—",
+            }
+            if attach_obs and iso == today_iso and obs:
+                stn = meta["stn"]
+                obs_ws = [
+                    v["WS"]
+                    for k, v in (obs.get(stn) or {}).items()
+                    if k[:8] == ymd and v.get("WS") is not None
+                ]
+                if obs_ws:
+                    rec["obsMax"] = round_half_up_1(max(obs_ws))
+                    rec["obsAvg"] = round_half_up_1(sum(obs_ws) / len(obs_ws))
+            per_cluster[name] = rec
+        if per_cluster:
+            days_out[iso] = per_cluster
+    return days_out
+
+
+def build_wind_section(
+    today: dt.date,
+    base_ymds: list[str],
+    now_ymdh: str,
+    verif_dir: Path,
+    obs: dict[int, dict[str, dict[str, float | None]]],
+) -> dict[str, dict]:
+    cache_dir = verif_dir / "wind_clusters"
+    all_issues: dict[str, dict] = {}
+    if cache_dir.is_dir():
+        for fp in sorted(cache_dir.glob("????????.json"))[-10:]:
+            doc = _read_json(fp)
+            if isinstance(doc, dict):
+                for iss, payload in doc.items():
+                    if re.fullmatch(r"\d{10}", str(iss)) and isinstance(payload, dict) and payload:
+                        all_issues[str(iss)] = payload
+
+    today_ymd = today.strftime("%Y%m%d")
+    today_iso = today.isoformat()
+    out: dict[str, dict] = {}
+
+    # 금일 최신 풍력 단기예보
+    cur_cands = [k for k in sorted(all_issues) if k <= now_ymdh and k >= (today - dt.timedelta(days=1)).strftime("%Y%m%d") + "17"]
+    if cur_cands:
+        cur_iss = cur_cands[-1]
+        out[today_ymd] = {
+            "issue": cur_iss,
+            "days": _summarize_wind_issue(all_issues[cur_iss], today_iso=today_iso, obs=obs, attach_obs=True),
+        }
+    else:
+        out[today_ymd] = {"issue": "", "days": {}}
+
+    # D-1, D-2, D-3 아침 기준 풍력 단기예보
+    for b_ymd in base_ymds:
+        b_cands = [k for k in sorted(all_issues) if k[:8] == b_ymd and k <= b_ymd + "08"]
+        if not b_cands:
+            b_cands = [k for k in sorted(all_issues) if k[:8] == b_ymd]
+        if b_cands:
+            b_iss = b_cands[0]
+            out[b_ymd] = {
+                "issue": b_iss,
+                "days": _summarize_wind_issue(all_issues[b_iss], today_iso=today_iso, attach_obs=False),
+            }
+        else:
+            out[b_ymd] = {"issue": "", "days": {}}
+
+    return out
+
+
+# ── 6. 오늘(01~24시) 전국가중 · 서울 시간별 예보-관측 조립 ───────────────────
+def _weighted_hourly_sky(raw_issue: dict, key: str) -> tuple[int | None, int | None, int | None]:
+    """8대도시 시간별 SKY·PTY·POP 가중 요약 → (sky_code 1|3|4, pty_code 0..4, pop_int)."""
+    precip_w = Decimal("0")
+    overcast_w = Decimal("0")
+    clear_w = Decimal("0")
+    pop_sum = Decimal("0")
+    has_all_sky = True
+    has_all_pop = True
+    has_snow = False
+    has_rain = False
+
+    for city, w in WEIGHTS.items():
+        sky = finite_num((raw_issue.get(f"{city}#SKY") or {}).get(key), 1, 4)
+        pty = finite_num((raw_issue.get(f"{city}#PTY") or {}).get(key), 0, 4)
+        pop = finite_num((raw_issue.get(f"{city}#POP") or {}).get(key), 0, 100)
+        if sky is None and pty is None:
+            has_all_sky = False
+        else:
+            p_int = int(pty or 0)
+            s_int = int(sky or 1)
+            if p_int > 0:
+                precip_w += w
+                if p_int in (2, 3):
+                    has_snow = True
+                if p_int in (1, 2, 4):
+                    has_rain = True
+            elif s_int >= 4:
+                overcast_w += w
+            elif s_int == 1:
+                clear_w += w
+        if pop is None:
+            has_all_pop = False
+        else:
+            pop_sum += Decimal(str(pop)) * w
+
+    out_pty = None
+    out_sky = None
+    if has_all_sky:
+        if precip_w >= Decimal("0.35"):
+            out_pty = 2 if (has_snow and has_rain) else (3 if has_snow else 1)
+        else:
+            out_pty = 0
+        if precip_w + overcast_w >= Decimal("0.55"):
+            out_sky = 4
+        elif clear_w >= Decimal("0.60"):
+            out_sky = 1
+        else:
+            out_sky = 3
+
+    out_pop = round_half_up_0(float(pop_sum)) if has_all_pop else None
+    return out_sky, out_pty, out_pop
+
+
+def build_hourly_kmaf(
+    today: dt.date,
+    verif_dir: Path,
+    obs: dict[int, dict[str, dict[str, float | None]]],
+) -> dict:
+    """오늘 01시~24시(익일 00시) 24개 정시 격자 기준 전국가중·서울 예보-관측."""
+    prev_day = today - dt.timedelta(days=1)
+    next_day = today + dt.timedelta(days=1)
+    today_ymd = today.strftime("%Y%m%d")
+    prev_ymd = prev_day.strftime("%Y%m%d")
+    next_ymd = next_day.strftime("%Y%m%d")
+
+    hour_keys = [f"{today_ymd}{h:02d}" for h in range(1, 24)] + [f"{next_ymd}00"]
+
+    raw_issues: dict[str, dict] = {}
+    for ymd in (prev_ymd, today_ymd):
+        doc = _read_json(verif_dir / "kmafcst" / f"{ymd}.json")
+        if isinstance(doc, dict):
+            for iss, payload in doc.items():
+                if re.fullmatch(r"\d{10}", str(iss)) and isinstance(payload, dict) and payload:
+                    raw_issues[str(iss)] = payload
+
+    issue_specs = [
+        {"key": f"{prev_ymd}17", "label": "전일 17시 발표", "short": "전일 17시", "vlineIdx": None},
+        {"key": f"{today_ymd}05", "label": "당일 05시 발표", "short": "05시", "vlineIdx": 4},
+        {"key": f"{today_ymd}11", "label": "당일 11시 발표", "short": "11시", "vlineIdx": 10},
+        {"key": f"{today_ymd}17", "label": "당일 17시 발표", "short": "17시", "vlineIdx": 16},
+    ]
+
+    obs_ta = {"전국가중": [None] * 24, "서울": [None] * 24}
+    obs_ca = {"전국가중": [None] * 24, "서울": [None] * 24}
+    last_obs_hour = 0
+
+    for i, hk in enumerate(hour_keys):
+        s_rec = (obs.get(108) or {}).get(hk) or {}
+        if s_rec.get("TA") is not None:
+            obs_ta["서울"][i] = round_half_up_1(s_rec["TA"])
+            last_obs_hour = i + 1
+        if s_rec.get("CA_TOT") is not None:
+            obs_ca["서울"][i] = int(round(s_rec["CA_TOT"]))
+
+        w_ta = weighted_8city_1({c: ((obs.get(CITY_STN[c]) or {}).get(hk) or {}).get("TA") for c in CITY_ORDER})
+        w_ca = weighted_8city_1({c: ((obs.get(CITY_STN[c]) or {}).get(hk) or {}).get("CA_TOT") for c in CITY_ORDER})
+        if w_ta is not None:
+            obs_ta["전국가중"][i] = w_ta
+            last_obs_hour = max(last_obs_hour, i + 1)
+        if w_ca is not None:
+            obs_ca["전국가중"][i] = w_ca
+
+    fcst_out: dict[str, dict[str, list]] = {}
+    sky_out: dict[str, dict[str, list]] = {}
+    pty_out: dict[str, dict[str, list]] = {}
+    pop_out: dict[str, dict[str, list]] = {}
+    issues_meta = []
+
+    for spec in issue_specs:
+        ikey = spec["key"]
+        raw = raw_issues.get(ikey)
+        nat_t, seo_t = [None] * 24, [None] * 24
+        nat_s, seo_s = [None] * 24, [None] * 24
+        nat_p, seo_p = [None] * 24, [None] * 24
+        nat_pop, seo_pop = [None] * 24, [None] * 24
+        has_any = False
+
+        if isinstance(raw, dict):
+            for i, hk in enumerate(hour_keys):
+                st = finite_num((raw.get("서울") or {}).get(hk), -60.0, 60.0)
+                if st is not None:
+                    seo_t[i] = round_half_up_1(st)
+                    has_any = True
+                ss = finite_num((raw.get("서울#SKY") or {}).get(hk), 1, 4)
+                sp = finite_num((raw.get("서울#PTY") or {}).get(hk), 0, 4)
+                spop = finite_num((raw.get("서울#POP") or {}).get(hk), 0, 100)
+                if ss is not None:
+                    seo_s[i] = int(ss)
+                if sp is not None:
+                    seo_p[i] = int(sp)
+                if spop is not None:
+                    seo_pop[i] = int(round(spop))
+
+                wt = weighted_8city_1({c: (raw.get(c) or {}).get(hk) for c in CITY_ORDER})
+                if wt is not None:
+                    nat_t[i] = wt
+                    has_any = True
+                ws, wp, wpop = _weighted_hourly_sky(raw, hk)
+                nat_s[i], nat_p[i], nat_pop[i] = ws, wp, wpop
+
+        fcst_out[ikey] = {"전국가중": nat_t, "서울": seo_t}
+        sky_out[ikey] = {"전국가중": nat_s, "서울": seo_s}
+        pty_out[ikey] = {"전국가중": nat_p, "서울": seo_p}
+        pop_out[ikey] = {"전국가중": nat_pop, "서울": seo_pop}
+        issues_meta.append({**spec, "available": has_any})
+
+    return {
+        "date": today.isoformat(),
+        "lastObsHour": last_obs_hour,
+        "issues": issues_meta,
+        "obs": obs_ta,
+        "obs_ca": obs_ca,
+        "fcst": fcst_out,
+        "sky": sky_out,
+        "pty": pty_out,
+        "pop": pop_out,
+    }
+
+
+# ── 7. 전체 정적 번들 생성 (site_dir/energy_main/latest.json) ─────────────────
+def build_bundle(
+    site_dir: str | Path,
+    verif_dir: str | Path = VERIF_DIR,
+    now: dt.datetime | None = None,
+) -> dict:
+    site_p = Path(site_dir)
+    verif_p = Path(verif_dir)
+    now = now or now_kst()
+    today = now.date()
+    now_ymdh = now.strftime("%Y%m%d%H")
+
+    today_ymd = today.strftime("%Y%m%d")
+    base_days = [today - dt.timedelta(days=k) for k in (1, 2, 3)]
+    base_ymds = [d.strftime("%Y%m%d") for d in base_days]
+
+    # 육상특보: export_briefing 이 방금 만든 briefing/latest.json 재사용 (네트워크 중복 호출 0)
+    briefing_doc = _read_json(site_p / "briefing" / "latest.json")
+    raw_warnings = briefing_doc.get("warnings") if isinstance(briefing_doc, dict) else None
+    warn_time = str(briefing_doc.get("generated_kst", "")) if isinstance(briefing_doc, dict) else ""
+    warnings_block = format_warnings(raw_warnings if isinstance(raw_warnings, list) else [], warn_time)
+
+    obs_days = [today - dt.timedelta(days=k) for k in range(0, 4)] + [today + dt.timedelta(days=1)]
+    obs = load_recent_obs(verif_p, obs_days)
+    shorts, mids = _load_fc_archive(site_p, verif_p)
+
+    reports: dict[str, dict] = {}
+    cur_rep = build_report_snapshot(
+        today,
+        is_today=True,
+        now_ymdh=now_ymdh,
+        site_dir=site_p,
+        shorts=shorts,
+        mids=mids,
+        obs=obs,
+    )
+    if cur_rep:
+        reports[today_ymd] = cur_rep
+
+    for b_day, b_ymd in zip(base_days, base_ymds):
+        b_rep = build_report_snapshot(
+            b_day,
+            is_today=False,
+            now_ymdh=now_ymdh,
+            site_dir=site_p,
+            shorts=shorts,
+            mids=mids,
+            obs=obs,
+        )
+        if b_rep:
+            reports[b_ymd] = b_rep
+
+    all_iso_dates = sorted({
+        r["date"]
+        for rep in reports.values()
+        for r in rep.get("rows", [])
+        if r.get("date")
+    })
+    normals, seoul_normals, seoul_norm_src = load_normals_pair(verif_p, all_iso_dates)
+    wind = build_wind_section(today, base_ymds, now_ymdh, verif_p, obs)
+    hourly_kmaf = build_hourly_kmaf(today, verif_p, obs)
+
+    return {
+        "schema": SCHEMA_VERSION,
+        "generated_kst": now.strftime("%Y-%m-%d %H:%M"),
+        "today": today.isoformat(),
+        "today_ymd": today_ymd,
+        "base_presets": [
+            {"key": base_ymds[0], "tag": "D-1", "label": f"D-1({base_days[0]:%m/%d})"},
+            {"key": base_ymds[1], "tag": "D-2", "label": f"D-2({base_days[1]:%m/%d})"},
+            {"key": base_ymds[2], "tag": "D-3", "label": f"D-3({base_days[2]:%m/%d})"},
+        ],
+        "seoul_normals_source": seoul_norm_src,
+        "warnings": warnings_block,
+        "reports": reports,
+        "normals": normals,
+        "seoul_normals": seoul_normals,
+        "wind": wind,
+        "hourly_kmaf": hourly_kmaf,
+    }
+
+
+def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, now: dt.datetime | None = None) -> Path:
+    bundle = build_bundle(site_dir, verif_dir=verif_dir, now=now)
+    dest = Path(site_dir) / "energy_main" / "latest.json"
+    _atomic_write_json(dest, bundle, compact=True)
+    n_rows = len((bundle.get("reports", {}).get(bundle["today_ymd"], {}) or {}).get("rows", []))
+    print(f"[energy-main] 발행 번들 생성: {dest} (금일 {n_rows}일, 특보 {len(bundle['warnings']['items'])}건)")
+    return dest
+
+
+def collect(verif_dir: str | Path = VERIF_DIR, now: dt.datetime | None = None) -> None:
+    vp = Path(verif_dir)
+    collect_seoul_normals(vp)
+    n_wind = collect_wind_clusters(vp, now=now)
+    print(f"[energy-main] 보조 수집 완료 (풍력 신규 발표 {n_wind}건)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="에너지기상 메인(V2) 수집 및 정적 번들 생성")
+    parser.add_argument("--collect", action="store_true", help="풍력 9대 단지권 단기예보 및 서울 평년 보조 수집")
+    parser.add_argument("--export", action="store_true", help="site_dir/energy_main/latest.json 번들 내보내기")
+    parser.add_argument("--site-dir", default=os.path.join(BASE_DIR, "site_build"))
+    args = parser.parse_args()
+
+    if args.collect:
+        collect(VERIF_DIR)
+    if args.export or not args.collect:
+        export(args.site_dir, VERIF_DIR)
+
+
+if __name__ == "__main__":
+    main()
