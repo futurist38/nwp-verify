@@ -878,6 +878,12 @@ def main():
         export_briefing.export(args.site_dir)
     except Exception as e:
         print(f"[site] 브리핑 묶음 실패(계속): {e}")
+    # 에너지기상 메인(V2) 정적 번들 — 특보·10일 예보 변화(D-1~D-3)·풍력 단지권·오늘 01~24시 예보-관측
+    try:
+        import energy_main
+        energy_main.export(args.site_dir)
+    except Exception as e:
+        print(f"[site] 에너지기상 메인 번들 실패(계속): {e}")
     from surface_grid import publish_surface_grids
     publish_surface_grids(args.site_dir, OUT_DIR)
     prune_kmafcst(args.site_dir)
