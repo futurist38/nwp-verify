@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_mid",
+  "label": "기상청 중기예보",
+  "kind": "forecast",
+  "issue": "2026121518",
+  "started_kst": "2026-12-15T18:34:58+09:00",
+  "ended_kst": "2026-12-15T18:38:28+09:00",
+  "duration_s": 210.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[중기예보] 11C20401 수신 실패(2/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11C20401&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f4346061820>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11H10701 수신 실패(2/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11H10701&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f43460631d0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11F20501 수신 실패(2/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11F20501&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f43460638f0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11D20501 수신 실패(2/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11D20501&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f4346063fb0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11C20401 수신 실패(3/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11C20401&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f43460987d0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))[중기예보] 11H10701 수신 실패(3/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11H10701&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f4346098f80>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11F20501 수신 실패(3/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11F20501&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f4346764b60>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[중기예보] 11D20501 수신 실패(3/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/url/fct_afs_wc.php?reg=11D20501&tmfc1=202612151800&tmfc2=202612151800&disp=0&help=0&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f4346062cc0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[ingest-status] 시간초과: 210초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "49507471162",
+  "run_attempt": "1"
+}

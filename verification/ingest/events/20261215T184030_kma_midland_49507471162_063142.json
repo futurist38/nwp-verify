@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_midland",
+  "label": "기상청 중기개황",
+  "kind": "forecast",
+  "issue": "2026121518",
+  "started_kst": "2026-12-15T18:38:28+09:00",
+  "ended_kst": "2026-12-15T18:40:30+09:00",
+  "duration_s": 122.3,
+  "status": "partial",
+  "summary": "미완료 자료 있음",
+  "detail": "중기 기준발표 2026121518 · 0/10 · 미완료 10",
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "49507471162",
+  "run_attempt": "1"
+}
