@@ -15,6 +15,7 @@ DEFAULT_SOURCE_REMOTE = "origin"
 DEFAULT_SOURCE_BRANCH = "site-data"
 DEFAULT_TARGET_REPO = "kpx-energy-met/kpx-energy-met.github.io"
 DEFAULT_TARGET_BRANCH = "main"
+REQUIRED_ROOT_FILES = ("index.html", "app.js", "manifest.json", ".nojekyll")
 RETRYABLE_MARKERS = (
     "stale info",
     "cannot lock ref",
@@ -91,6 +92,42 @@ def _fetch_source_sha(
     return rev.stdout.strip()
 
 
+def _verify_snapshot_complete(
+    src_sha: str,
+    *,
+    cwd: Path | None = None,
+    secrets: list[str] | tuple[str, ...] = (),
+) -> None:
+    ls_res = _run_git(["ls-tree", "--name-only", src_sha], cwd=cwd, secrets=secrets)
+    if ls_res.returncode != 0:
+        detail = (ls_res.stderr or ls_res.stdout).strip()
+        raise RuntimeError(f"[pages-mirror] 스냅샷 트리 조회 실패 ({src_sha[:7]}): {detail}")
+    entries = set(ls_res.stdout.splitlines())
+    missing = [name for name in REQUIRED_ROOT_FILES if name not in entries]
+    if missing:
+        raise RuntimeError(
+            f"[pages-mirror] 안전 차단: 필수 사이트 루트 파일 누락 ({', '.join(missing)}) "
+            "— 불완전 스냅샷 발행을 중단합니다"
+        )
+
+
+def _verify_source_remote_for_external_push(
+    src_remote: str,
+    *,
+    cwd: Path | None = None,
+    secrets: list[str] | tuple[str, ...] = (),
+) -> None:
+    res = _run_git(["remote", "get-url", src_remote], cwd=cwd, secrets=secrets)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip()
+        raise RuntimeError(f"[pages-mirror] 원본 원격({src_remote}) 확인 실패: {detail}")
+    url = res.stdout.strip()
+    if not (url.startswith("https://github.com/") or url.startswith("git@github.com:")):
+        raise RuntimeError(
+            "[pages-mirror] 안전 차단: 로컬 테스트 저장소에서는 외부 GitHub Pages로 푸시할 수 없습니다"
+        )
+
+
 def _remote_branch_sha(
     target_url: str,
     dst_branch: str,
@@ -129,6 +166,7 @@ def _mirror_loop(
     ref = f"refs/heads/{dst_branch}"
     for attempt in range(1, attempts + 1):
         src_sha = _fetch_source_sha(src_remote, src_branch, cwd=cwd, secrets=secrets)
+        _verify_snapshot_complete(src_sha, cwd=cwd, secrets=secrets)
         dst_sha = _remote_branch_sha(
             target_url,
             dst_branch,
@@ -202,6 +240,7 @@ def mirror_from_env(cwd: Path | str | None = None, *, sleep_fn=time.sleep) -> in
         )
 
     if deploy_key:
+        _verify_source_remote_for_external_push(src_remote, cwd=work_dir, secrets=(deploy_key,))
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             key_path = write_ssh_key(deploy_key, tmp_dir)
@@ -236,6 +275,9 @@ def mirror_from_env(cwd: Path | str | None = None, *, sleep_fn=time.sleep) -> in
 
     if deploy_token:
         basic = base64.b64encode(f"x-access-token:{deploy_token}".encode("utf-8")).decode("ascii")
+        _verify_source_remote_for_external_push(
+            src_remote, cwd=work_dir, secrets=(deploy_token, basic)
+        )
         extra = [
             "-c",
             "http.https://github.com/.extraheader=",

@@ -136,6 +136,8 @@ class MirrorPagesTest(unittest.TestCase):
                 pages, "main", {"index.html": "old-standalone"}, root, "old_pages"
             )
             snap_files = {
+                ".nojekyll": "",
+                "app.js": "console.log('ok');",
                 "index.html": "<title>에너지기상정보 플랫폼</title>",
                 "energy_main/latest.json": '{"ok":true}',
                 "manifest.json": '{"dates":["20261216"]}',
@@ -203,8 +205,16 @@ class MirrorPagesTest(unittest.TestCase):
             _git(runner, "init", "-q", "-b", "main")
             _git(runner, "remote", "add", "origin", str(origin))
 
-            _commit_orphan_snapshot(pages, "main", {"index.html": "v0"}, root, "p0")
-            sha1 = _commit_orphan_snapshot(origin, "site-data", {"index.html": "v1"}, root, "s1")
+            def full(label: str) -> dict[str, str]:
+                return {
+                    ".nojekyll": "",
+                    "app.js": "console.log('ok');",
+                    "manifest.json": "{}",
+                    "index.html": label,
+                }
+
+            _commit_orphan_snapshot(pages, "main", full("v0"), root, "p0")
+            sha1 = _commit_orphan_snapshot(origin, "site-data", full("v1"), root, "s1")
 
             orig_remote_branch_sha = mp._remote_branch_sha
             call_count = {"n": 0}
@@ -215,9 +225,9 @@ class MirrorPagesTest(unittest.TestCase):
                 call_count["n"] += 1
                 if call_count["n"] == 1:
                     # Simulate concurrent publishers advancing both pages and origin/site-data
-                    _commit_orphan_snapshot(pages, "main", {"index.html": "competing"}, root, "p_race")
+                    _commit_orphan_snapshot(pages, "main", full("competing"), root, "p_race")
                     newest["sha"] = _commit_orphan_snapshot(
-                        origin, "site-data", {"index.html": "v2-newest"}, root, "s2"
+                        origin, "site-data", full("v2-newest"), root, "s2"
                     )
                 return sha
 
@@ -243,6 +253,68 @@ class MirrorPagesTest(unittest.TestCase):
                 )
             finally:
                 self._clean_env(saved)
+
+    def test_refuses_incomplete_snapshot_missing_required_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin = root / "origin.git"
+            pages = root / "pages.git"
+            subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+            subprocess.run(["git", "init", "--bare", "-q", str(pages)], check=True)
+
+            runner = root / "runner"
+            runner.mkdir()
+            _git(runner, "init", "-q", "-b", "main")
+            _git(runner, "remote", "add", "origin", str(origin))
+
+            expected_pages_sha = _commit_orphan_snapshot(
+                pages, "main", {"index.html": "healthy-site"}, root, "healthy"
+            )
+            # Simulate the 3-file test fixture that lacks index.html, app.js, .nojekyll
+            _commit_orphan_snapshot(
+                origin,
+                "site-data",
+                {
+                    "manifest.json": '{"keep":true}',
+                    "archive/a.txt": "sample",
+                    "vilage_d1/index.json": "{}",
+                },
+                root,
+                "partial",
+            )
+
+            saved = self._clean_env({"PAGES_TARGET_URL": str(pages)})
+            try:
+                with self.assertRaisesRegex(RuntimeError, "안전 차단"):
+                    mp.mirror_from_env(cwd=runner, sleep_fn=lambda _: None)
+                actual_pages_sha = subprocess.check_output(
+                    ["git", "--git-dir", str(pages), "rev-parse", "refs/heads/main"],
+                    text=True,
+                ).strip()
+                self.assertEqual(actual_pages_sha, expected_pages_sha)
+            finally:
+                self._clean_env(saved)
+
+    def test_refuses_local_origin_push_to_external_github(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin = root / "origin.git"
+            subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+            runner = root / "runner"
+            runner.mkdir()
+            _git(runner, "init", "-q", "-b", "main")
+            _git(runner, "remote", "add", "origin", str(origin))
+
+            for env_vars in (
+                {"PAGES_DEPLOY_KEY": "fake-private-key"},
+                {"PAGES_DEPLOY_TOKEN": "fake-token"},
+            ):
+                saved = self._clean_env(env_vars)
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "안전 차단"):
+                        mp.mirror_from_env(cwd=runner, sleep_fn=lambda _: None)
+                finally:
+                    self._clean_env(saved)
 
     def test_redaction_and_ssh_key_normalization(self):
         token = "github_pat_secret_12345"

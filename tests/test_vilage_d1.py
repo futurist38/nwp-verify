@@ -240,6 +240,11 @@ class VilageD1Tests(unittest.TestCase):
             )
 
             old_cwd = os.getcwd()
+            saved_env = {
+                k: os.environ.pop(k)
+                for k in ("PAGES_DEPLOY_KEY", "PAGES_DEPLOY_TOKEN", "PAGES_TARGET_URL")
+                if k in os.environ
+            }
             os.chdir(work)
             try:
                 changed = vilage_d1.publish_site_data(work / "verification")
@@ -281,6 +286,7 @@ class VilageD1Tests(unittest.TestCase):
                 self.assertEqual(head1, head2)
             finally:
                 os.chdir(old_cwd)
+                os.environ.update(saved_env)
 
 
 if __name__ == "__main__":
