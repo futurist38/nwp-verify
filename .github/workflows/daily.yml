@@ -58,6 +58,8 @@ env:
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   R2_BUCKET: ${{ vars.R2_BUCKET }}
   R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+  PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+  PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
 
 jobs:
   gate:
@@ -122,6 +124,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_fcstdiff_cache.py'
           python -m unittest discover -s tests -p 'test_webp_publication.py'
           python -m unittest discover -s tests -p 'test_publish_site.py'
+          python -m unittest discover -s tests -p 'test_mirror_pages.py'
 
       # 단계마다 `timeout` 을 건다 (2026-09-06). 어느 한 수신이 API 사정으로 늘어져도
       # 나머지와 발행은 제 시간에 나가야 한다. 9/5 실측: 예보변화 단계 하나가 70분을

@@ -12,7 +12,7 @@ Cloudflare 인증이 된 환경에서 저장소 `scheduler/` 폴더를 기준으
 
 대시보드 편집 시 `scheduler/worker.bundle.js`는 모듈 코드를 하나로 합친 동일 구현이다. 예약 cron은 기존대로 유지하며, 요청 제한 바인딩이 없으면 영상 경로는 안전하게 503으로 중단한다.
 
-배포 후 실제 기존 Worker 주소에 Origin `https://futurist38.github.io`로 두 영상 경로를 요청해 200 응답, 영상 시각, 이미지 내용을 확인한다. 그 다음 HTML의 `energy-imagery-endpoint`에 Worker HTTPS 주소를 넣어 main/site-data 프런트엔드를 배포한다. URL에 토큰이나 키를 넣지 않는다.
+배포 후 실제 기존 Worker 주소에 Origin `https://kpx-energy-met.github.io`로 두 영상 경로를 요청해 200 응답, 영상 시각, 이미지 내용을 확인한다. 그 다음 HTML의 `energy-imagery-endpoint`에 Worker HTTPS 주소를 넣어 main/site-data 프런트엔드를 배포한다. URL에 토큰이나 키를 넣지 않는다.
 
 ## 자료
 

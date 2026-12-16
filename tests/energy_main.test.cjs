@@ -109,6 +109,9 @@ function makeSampleBundle(withWarnings = true) {
 
 test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보고용) link, and preserves saved v1/v2 mockups", () => {
   const html = fs.readFileSync("site/index.html", "utf8");
+  assert.match(html, /<title>에너지기상정보 플랫폼<\/title>/);
+  assert.match(html, /<h1>에너지기상정보 플랫폼<\/h1>/);
+  assert.ok(!/기상정보\s*분석\s*플랫폼/.test(html));
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));

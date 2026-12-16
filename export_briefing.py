@@ -29,7 +29,7 @@ DAYS = 10          # 2026-09-08: 10일(ECMWF 240h·중기예보 D+10 과 맞춤)
 MODELS = ["ECMWF", "GFS", "KIM"]
 SHORT = {"ECMWF": "EC", "GFS": "GFS", "KIM": "KIM"}
 SPREAD_WARN = 5.0
-SITE_URL = "https://futurist38.github.io/nwp-verify"
+SITE_URL = "https://kpx-energy-met.github.io"
 SKY_KMA = {1: "맑음", 3: "구름많음", 4: "흐림"}
 DIR16 = ["북", "북북동", "북동", "동북동", "동", "동남동", "남동", "남남동", "남", "남남서", "남서", "서남서", "서", "서북서", "북서", "북북서"]
 

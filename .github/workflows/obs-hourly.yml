@@ -39,6 +39,8 @@ on:
       - '.github/workflows/obs-hourly.yml'
       - 'model_image_retention.py'
       - 'tools/publish_site.sh'
+      - 'tools/mirror_pages.py'
+      - 'tests/test_mirror_pages.py'
       - 'tools/site_storage.py'
       - 'tools/persist_verification.py'
       - 'tools/ingest_status.py'
@@ -95,6 +97,8 @@ env:
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   R2_BUCKET: ${{ vars.R2_BUCKET }}
   R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+  PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+  PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
 
 jobs:
   # 외부 스케줄러의 토큰이 유출되더라도 workflow_dispatch 를 연타해 기상청 API 를
@@ -171,6 +175,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_persist_verification.py'
           python -m unittest discover -s tests -p 'test_webp_publication.py'
           python -m unittest discover -s tests -p 'test_publish_site.py'
+          python -m unittest discover -s tests -p 'test_mirror_pages.py'
           python -m unittest discover -s tests -p 'test_vilage_d1.py'
           node --test tests/vilage_excel.test.cjs
           python -m unittest discover -s tests -p 'test_energy_main.py'

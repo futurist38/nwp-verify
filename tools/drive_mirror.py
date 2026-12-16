@@ -25,7 +25,7 @@ import re
 import sys
 import uuid
 
-PAGES = "https://futurist38.github.io/nwp-verify/briefing"
+PAGES = "https://kpx-energy-met.github.io/briefing"
 GDOC = "application/vnd.google-apps.document"
 MARKDOWN = "text/markdown"
 _GEN = re.compile(r"생성\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})\s*KST")

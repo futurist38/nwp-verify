@@ -4,7 +4,7 @@
 
 준비 (developers.kakao.com, 5~10분):
   1) 내 애플리케이션 → 애플리케이션 추가 (이름 아무거나) → 앱 키에서 **REST API 키** 복사
-  2) 앱 설정 → 플랫폼 → Web 사이트 도메인 등록: https://futurist38.github.io
+  2) 앱 설정 → 플랫폼 → Web 사이트 도메인 등록: https://kpx-energy-met.github.io
   3) 제품 설정 → 카카오 로그인 → 활성화 ON, Redirect URI 등록: http://localhost:8765/oauth
   4) 제품 설정 → 카카오 로그인 → 동의항목 → "카카오톡 메시지 전송(talk_message)" 를 '선택 동의' 로 설정
      (동의항목 목록에 없으면 "카카오톡 메시지 전송" 사용 권한을 앱 권한 신청에서 켠다)

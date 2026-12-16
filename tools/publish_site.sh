@@ -98,6 +98,7 @@ PYPRUNE
   # BASE 가 비면 '브랜치가 아직 없다' 는 전제 — 처음 발행할 때만 해당
   if git push -q --force-with-lease="refs/heads/site-data:${BASE}" origin "$COMMIT:refs/heads/site-data"; then
     echo "[publish] site-data 발행 완료 (시도 $i, 기준 ${BASE:0:7})"
+    python tools/mirror_pages.py
     if [ -n "${R2_BUCKET:-}" ] && [ -s .r2_pending_delete ]; then
       r2 delete "r2:${R2_BUCKET}/archive" --files-from-raw .r2_pending_delete --checkers 32 -q \
         && echo "[publish] R2 obsolete images deleted" \

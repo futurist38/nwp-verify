@@ -1,5 +1,5 @@
 """Update only energy/* in site-data, with optimistic locking and 30-day expiry."""
-import datetime as dt, json, os, subprocess, tempfile
+import datetime as dt, json, os, subprocess, sys, tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -40,7 +40,11 @@ def main():
             # site-data is an orphan snapshot branch to avoid retaining deleted large images in history.
             commit=git('commit-tree',tree,'-m','Energy weather '+now.strftime('%Y-%m-%d %H:%M KST'))
             result=subprocess.run(['git','push',f'--force-with-lease=refs/heads/site-data:{base}','origin',commit+':refs/heads/site-data'])
-            if result.returncode==0:return
+            if result.returncode==0:
+                mirror=Path(__file__).resolve().parents[1]/'tools'/'mirror_pages.py'
+                if mirror.is_file():
+                    subprocess.run([sys.executable,str(mirror)],check=True)
+                return
     raise SystemExit('Concurrent publication conflict; no changes published')
 
 if __name__=='__main__':main()

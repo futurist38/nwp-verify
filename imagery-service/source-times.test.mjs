@@ -66,6 +66,8 @@ test('PM10 uses exact day/hour and midnight selects previous day 24:00',()=>{
 test('request handler rejects unsupported methods/origins and missing auth before fetching sources',async()=>{
  assert.equal((await handle(new Request('https://example.test',{method:'GET'}),{})).status,405);
  assert.equal((await handle(new Request('https://example.test',{method:'POST',headers:{Origin:'https://elsewhere.example'}}),{})).status,403);
+ assert.equal((await handle(new Request('https://example.test',{method:'POST',headers:{Origin:'https://futurist38.github.io'}}),{})).status,403);
+ assert.equal((await handle(new Request('https://example.test',{method:'POST',headers:{Origin:'https://kpx-energy-met.github.io'}}),{})).status,401);
  assert.equal((await handle(new Request('https://example.test',{method:'POST'}),{})).status,401);
 });
 

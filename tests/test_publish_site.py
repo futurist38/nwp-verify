@@ -39,6 +39,8 @@ class PublishSiteIntegrationTest(unittest.TestCase):
             git('push','origin',commit+':refs/heads/site-data')
             cloud=root/'cloud';shutil.copytree(seed/'archive',cloud)
             bindir=root/'bin';bindir.mkdir()
+            pages=root/'pages.git'
+            subprocess.run(['git','init','--bare',str(pages)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             fake=bindir/'rclone'
             fake.write_text('''#!/usr/bin/env python3
 import os,sys,shutil,subprocess
@@ -60,9 +62,11 @@ elif op=='copy':
                 out=cloud/p.relative_to(src);out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,out)
 elif op=='delete':
     old=os.environ['TEST_OLD'];new=os.environ['TEST_NEW']
-    origin=os.environ['TEST_ORIGIN']
+    origin=os.environ['TEST_ORIGIN'];pages=os.environ['TEST_PAGES']
     assert subprocess.run(['git','--git-dir='+origin,'cat-file','-e','site-data:archive/'+old],stderr=subprocess.DEVNULL).returncode != 0, 'remote cleanup ran before publication'
     subprocess.run(['git','--git-dir='+origin,'cat-file','-e','site-data:archive/'+new],check=True)
+    assert subprocess.run(['git','--git-dir='+pages,'cat-file','-e','main:archive/'+old],stderr=subprocess.DEVNULL).returncode != 0, 'pages mirror stale before R2 cleanup'
+    subprocess.run(['git','--git-dir='+pages,'cat-file','-e','main:archive/'+new],check=True)
     for k in selected():(cloud/k).unlink(missing_ok=True)
     Path(os.environ['TEST_MARKER']).write_text('after publish')
 ''')
@@ -70,11 +74,16 @@ elif op=='delete':
             marker=root/'deletion-order'
             env=dict(os.environ,PATH=str(bindir)+os.pathsep+os.environ['PATH'],
                      R2_BUCKET='test-bucket',R2_ACCOUNT_ID='test-only',R2_ACCESS_KEY_ID='test-only',R2_SECRET_ACCESS_KEY='test-only',
-                     R2_PUBLIC_URL='https://example.invalid',TEST_CLOUD=str(cloud),TEST_ORIGIN=str(remote),
+                     R2_PUBLIC_URL='https://example.invalid',TEST_CLOUD=str(cloud),TEST_ORIGIN=str(remote),TEST_PAGES=str(pages),
+                     PAGES_TARGET_URL=str(pages),
                      TEST_OLD=old,TEST_NEW=new,TEST_MARKER=str(marker),TZ='Asia/Seoul')
             result=subprocess.run(['bash','tools/publish_site.sh','integration test','--hourly'],cwd=repo,env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+'\n'+result.stderr)
             self.assertEqual(marker.read_text(),'after publish')
+            self.assertEqual(
+                subprocess.check_output(['git','--git-dir='+str(pages),'rev-parse','refs/heads/main'],text=True).strip(),
+                subprocess.check_output(['git','--git-dir='+str(remote),'rev-parse','refs/heads/site-data'],text=True).strip(),
+            )
             self.assertFalse((cloud/old).exists());self.assertTrue((cloud/new).exists());self.assertTrue((cloud/data).exists())
             self.assertFalse((repo/'site_build/archive'/old).exists())
             self.assertTrue((repo/'site_build/archive'/new).exists())

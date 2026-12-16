@@ -59,7 +59,7 @@ export function latestVilageIssue(ms, graceMin = 10) {
 
 async function energyPublished(day) {
   // Directly verify the published daily report. Do not trust only a stale index.
-  const url = `https://futurist38.github.io/nwp-verify/energy/${day}/report.json?check=${Date.now()}`;
+  const url = `https://kpx-energy-met.github.io/energy/${day}/report.json?check=${Date.now()}`;
   const r = await fetch(url, {cache:"no-store",signal:AbortSignal.timeout(12000)});
   if (r.status===404) return false;
   if (!r.ok) throw Error("energy status "+r.status);
@@ -112,7 +112,7 @@ async function ensureEnergy(event, env) {
 }
 
 async function vilagePublished(issue) {
-  const url = `https://futurist38.github.io/nwp-verify/vilage_d1/index.json?check=${Date.now()}`;
+  const url = `https://kpx-energy-met.github.io/vilage_d1/index.json?check=${Date.now()}`;
   const r = await fetch(url, {cache:"no-store",signal:AbortSignal.timeout(12000)});
   if (r.status===404) return false;
   if (!r.ok) throw Error("vilage status "+r.status);

@@ -1,7 +1,7 @@
 // Public KMA data only. Browser users must already have unlocked the energy editor.
 // Plain JavaScript so the same implementation is tested with Node and run by Deno.
 const WEATHER = 'https://www.weather.go.kr';
-const ORIGIN = 'https://futurist38.github.io';
+const ORIGIN = 'https://kpx-energy-met.github.io';
 const DAY = 86400000;
 const cache = new Map(), pending = new Map(), users = new Map();
 export const isoKST = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 19) + '+09:00';
