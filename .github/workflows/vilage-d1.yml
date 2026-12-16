@@ -27,8 +27,6 @@ env:
   PYTHONIOENCODING: utf-8
   PYTHONUNBUFFERED: "1"
   KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
-  PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
-  PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
 
 jobs:
   fast-vilage:
@@ -50,6 +48,9 @@ jobs:
         run: python vilage_d1.py --collect --grace-minutes 10 --wait-latest-sec 75
 
       - name: site-data 내 vilage_d1 경로만 고속 부분 발행
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"

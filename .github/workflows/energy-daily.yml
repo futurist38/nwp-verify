@@ -21,8 +21,6 @@ jobs:
     env:
       TZ: Asia/Seoul
       KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
-      PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
-      PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,6 +58,9 @@ jobs:
       - name: Collect optional editor images
         run: python tools/collect_energy_sources.py
       - name: Publish energy report only
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: |
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com

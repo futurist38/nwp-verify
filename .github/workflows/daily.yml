@@ -58,8 +58,6 @@ env:
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   R2_BUCKET: ${{ vars.R2_BUCKET }}
   R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
-  PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
-  PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
 
 jobs:
   gate:
@@ -144,6 +142,9 @@ jobs:
 
       # 지도가 나오는 즉시 발행 — 검증·관측 단계(길면 30분+)를 기다리지 않는다
       - name: 1차 발행 — NWP 지도·도시별 예측자료
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: /usr/bin/time -f "[timing] publish_nwp %e_s" tools/publish_site.sh "site nwp $(date '+%Y-%m-%d %H:%M KST')"
 
       - name: 2단계 — 검증·관측·단기예보
@@ -209,6 +210,9 @@ jobs:
           python tools/persist_verification.py --message "verification: $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/
 
       - name: 2차 발행 — 검증·관측·예보변화
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: /usr/bin/time -f "[timing] publish_verification %e_s" tools/publish_site.sh "site verif $(date '+%Y-%m-%d %H:%M KST')"
 
 

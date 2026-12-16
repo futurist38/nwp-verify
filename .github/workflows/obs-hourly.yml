@@ -97,8 +97,6 @@ env:
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   R2_BUCKET: ${{ vars.R2_BUCKET }}
   R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
-  PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
-  PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
 
 jobs:
   # 외부 스케줄러의 토큰이 유출되더라도 workflow_dispatch 를 연타해 기상청 API 를
@@ -261,6 +259,9 @@ jobs:
           python tools/ingest_status.py run --source nowcast --label 'GK2A 운량 나우캐스트' --kind satellite --timeout 600 -- python nowcast_live.py || echo "::warning::나우캐스트 실패/시간초과 — 계속"
 
       - name: 사이트 조립·발행 (관측·예보-관측·나우캐스트만 갱신)
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
