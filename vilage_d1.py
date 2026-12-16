@@ -910,6 +910,7 @@ def publish_site_data(verif_dir: str | Path = VERIF_DIR, attempts: int = 6) -> b
     """site-data 전체 체크아웃·R2 동기화 없이 vilage_d1/* 경로만 낙관적 잠금으로 고속 갱신한다."""
     import random
     import subprocess
+    import sys
     import tempfile
     import time
 
@@ -976,6 +977,9 @@ def publish_site_data(verif_dir: str | Path = VERIF_DIR, attempts: int = 6) -> b
             )
             if push_res.returncode == 0:
                 print(f"[동네예보 D+1] site-data 고속 부분 발행 완료 ({commit[:7]}, 시도 {attempt})")
+                mirror = Path(__file__).resolve().parent / "tools" / "mirror_pages.py"
+                if mirror.is_file():
+                    subprocess.run([sys.executable, str(mirror)], check=True)
                 return True
             print(f"::warning::[동네예보 D+1] site-data 경합 — 재시도 {attempt}/{attempts}")
             if attempt < attempts:

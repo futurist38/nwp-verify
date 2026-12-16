@@ -44,7 +44,11 @@ def publish():
   tree=git('write-tree',env=env).decode().strip();commit=git('commit-tree',tree,'-m','Publish approved energy editor with inline text and four colors').decode().strip()
   result=subprocess.run(['git','push',f'--force-with-lease=refs/heads/site-data:{base}','origin',commit+':refs/heads/site-data'])
   if result.returncode:return 2
-  print('Published',commit);return 0
+  print('Published',commit)
+  mirror=ROOT/'tools'/'mirror_pages.py'
+  if mirror.is_file():
+   subprocess.run([sys.executable,str(mirror)],check=True)
+  return 0
 if __name__=='__main__':
  if sys.argv[1]=='prepare':prepare()
  else:raise SystemExit(publish())

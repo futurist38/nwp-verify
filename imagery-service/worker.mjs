@@ -1,5 +1,5 @@
 // Public imagery only. Never accept caller-supplied URLs, times, or credentials.
-const ORIGIN = 'https://futurist38.github.io';
+const ORIGIN = 'https://kpx-energy-met.github.io';
 const WEATHER = 'https://www.weather.go.kr';
 const MAX_BYTES = 4_000_000;
 const pending = new Map();

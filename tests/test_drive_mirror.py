@@ -55,7 +55,7 @@ class DriveMirrorTest(unittest.TestCase):
     def test_stamp_and_header_point_to_hourly_file(self):
         self.assertEqual(dm.source_stamp(MD), "2026112509")
         out = dm.build_payload(MD, dt.datetime(2026, 11, 25, 9, 41, tzinfo=KST))
-        self.assertIn("briefing/2026112509.md", out.splitlines()[0])
+        self.assertIn("https://kpx-energy-met.github.io/briefing/2026112509.md", out.splitlines()[0])
         self.assertIn("사본 갱신 2026-11-25 09:41 KST", out.splitlines()[0])
         self.assertTrue(out.endswith(MD))
 

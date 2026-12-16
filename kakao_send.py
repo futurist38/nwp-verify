@@ -20,7 +20,7 @@ import requests
 import sslfix  # noqa: F401
 from config import OUT_DIR, VERIF_DIR
 
-SITE = "https://futurist38.github.io/nwp-verify"
+SITE = "https://kpx-energy-met.github.io"
 SENT = os.path.join(VERIF_DIR, "chuseok", "_kakao_sent.txt")
 ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 

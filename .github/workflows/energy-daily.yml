@@ -21,6 +21,8 @@ jobs:
     env:
       TZ: Asia/Seoul
       KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+      PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+      PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
