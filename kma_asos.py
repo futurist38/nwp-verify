@@ -46,7 +46,7 @@ MISSING_TOKENS = {"-", "-9", "-9.0", "-9.00", "-99", "-99.0",
 
 # 시간자료 46필드 중 사용 필드 (0-base 인덱스)
 # WS(3)·HM(13)은 WW(24) 앞이라 토큰 수와 무관하게 항상 안전 (KmaApi.ps1 실측)
-H_IDX = {"TM": 0, "STN": 1, "WS": 3, "TA": 11, "HM": 13,
+H_IDX = {"TM": 0, "STN": 1, "WS": 3, "TA": 11, "HM": 13, "RN": 15,
          "CA_TOT": 25, "SS": 33, "SI": 34}
 
 _last_req = 0.0
@@ -140,7 +140,9 @@ def _parse_hourly(text: str) -> list[dict]:
             tm = dt.datetime.strptime(f[H_IDX["TM"]], "%Y%m%d%H%M")
         except ValueError:
             continue
+        rn = _num(f[H_IDX["RN"]])
         rows.append({
+            "RN": rn if rn is not None and 0 <= rn < 1000 else None,
             "TM": tm,
             "STN": int(f[H_IDX["STN"]]),
             "TA": _num(f[H_IDX["TA"]]),

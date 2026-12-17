@@ -304,6 +304,7 @@ def export_kmafcst(site_dir: str) -> list[str]:
         data = {"cities": KMAF_CITIES, "t0": f"{t0:%Y%m%d%H}", "hours": hours,
                 "fcst": {}, "obs": {c: [None] * hours for c in KMAF_CITIES},
                 "sky": {}, "pty": {}, "pop": {},
+                "obs_rn": {c: [None] * hours for c in KMAF_CITIES},
                 "obs_ca": {c: [None] * hours for c in KMAF_CITIES}}
         for b in issues:
             data["fcst"][b] = {c: [cache[b].get(c, {}).get(k) for k in keys]
@@ -332,6 +333,9 @@ def export_kmafcst(site_dir: str) -> list[str]:
                 data["obs"][c] = [None if k not in ser.index or pd.isna(ser[k])
                                   else round(float(ser[k]), 1) for k in keys]
                 # 실측 하늘(전운량 십분위) — 예보 SKY 띠와 나란히 (2026-09-06)
+                if stn and "RN" in ob.columns:
+                    rn = ob[ob["STN"] == stn].set_index("key")["RN"]
+                    data["obs_rn"][c] = [float(rn[k]) if k in rn.index and 0 <= rn[k] < 1000 else None for k in keys]
                 if stn and "CA_TOT" in ob.columns:
                     ca = ob[ob["STN"] == stn].set_index("key")["CA_TOT"]
                     data["obs_ca"][c] = [None if k not in ca.index or pd.isna(ca[k])

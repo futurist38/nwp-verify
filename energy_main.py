@@ -654,6 +654,7 @@ def load_recent_obs(verif_dir: Path, days: list[dt.date]) -> dict[int, dict[str,
                     continue
                 out.setdefault(stn, {})[ymdh] = {
                     "TA": finite_num(row.get("TA"), -60.0, 60.0),
+                    "RN": finite_num(row.get("RN"), 0, 999),
                     "CA_TOT": finite_num(row.get("CA_TOT"), 0.0, 10.0),
                     "WS": finite_num(row.get("WS"), 0.0, 90.0),
                 }
@@ -1190,10 +1191,16 @@ def build_hourly_kmaf(
 
     obs_ta = {"전국가중": [None] * 24, "서울": [None] * 24}
     obs_ca = {"전국가중": [None] * 24, "서울": [None] * 24}
+    obs_rn = {"서울": [None] * 24, "전국가중": [None] * 24}
     last_obs_hour = 0
 
     for i, hk in enumerate(hour_keys):
         s_rec = (obs.get(108) or {}).get(hk) or {}
+        obs_rn["서울"][i] = s_rec.get("RN")
+        wet = [w for c, w in WEIGHTS.items()
+               if ((obs.get(CITY_STN[c], {}).get(hk, {}) or {}).get("RN") or 0) > 0]
+        if wet:
+            obs_rn["전국가중"][i] = float(sum(wet) * 100)
         if s_rec.get("TA") is not None:
             obs_ta["서울"][i] = round_half_up_1(s_rec["TA"])
             last_obs_hour = i + 1
@@ -1258,6 +1265,7 @@ def build_hourly_kmaf(
         "issues": issues_meta,
         "obs": obs_ta,
         "obs_ca": obs_ca,
+        "obs_rn": obs_rn,  # 서울 mm, 전국은 강수 관측 도시 가중치 합(%)
         "fcst": fcst_out,
         "sky": sky_out,
         "pty": pty_out,
