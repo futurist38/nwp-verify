@@ -86,6 +86,7 @@ function makeSampleBundle(withWarnings = true) {
         "전국가중": [5.9, 5.8, 5.6, 5.5, 5.4, 5.4, 5.3, 5.4, ...Array(16).fill(null)],
         "서울": [4.9, 4.8, 4.7, 4.6, 4.5, 4.5, 4.6, 4.7, ...Array(16).fill(null)]
       },
+      obs_rn: {"서울":[0.1,0,null],"전국가중":[35,34.99,null]},
       obs_ca: {
         "전국가중": [9.0, 9.0, 9.0, 9.0, 9.5, 9.5, 9.5, 9.0, ...Array(16).fill(null)],
         "서울": [9, 9, 9, 9, 10, 10, 10, 9, ...Array(16).fill(null)]
@@ -214,6 +215,7 @@ test("mounted EnergyMain switches cleanly between 01~24h dual chart, 10-day char
   assert.equal(els.emWarningBanner.hidden, false);
   assert.match(els.emWarningBanner.innerHTML, /대설주의보 발효/);
   assert.match(els.emWarningBanner.innerHTML, /강풍예비특보 발표/);
+  assert.equal(els.emMainChart.innerHTML.split("rgba(142,201,255,0.52)").length-1,2);
   assert.match(els.emMainChart.innerHTML, /viewBox="0 0 750 576"/);
   assert.match(els.emMainChart.innerHTML, /전국가중 \(8대도시 수요가중\)/);
   assert.match(els.emMainChart.innerHTML, /서울 \(ASOS 108 · 가중치 43\.8%\)/);

@@ -684,7 +684,7 @@
             skyPart += `예보 ${KMAF_SKY_NAME[sk] || ""}${pVal ? `(${KMAF_PTY_NAME[pVal]})` : ""}${popVal != null ? ` ${popVal}%` : ""}`;
           }
           const rn = hd.obs_rn?.[city]?.[i];
-          if (rn > 0) skyPart += (skyPart ? " · " : "") + (city === "서울" ? "실측 강수 " + rn.toFixed(1) + " mm" : "강수 관측 도시 가중치 " + rn.toFixed(1) + "%");
+          if (rn > 0) skyPart += (skyPart ? " · " : "") + (city === "서울" ? "실측 강수(보고시각 기준) " + rn.toFixed(1) + " mm" : "강수 관측 도시 가중치 " + rn.toFixed(1) + "%");
           if (finite(caVal)) {
             skyPart += `${skyPart ? " · " : ""}실측운량 ${city === "전국가중" ? caVal.toFixed(1) : caVal}/10`;
           }
@@ -1658,7 +1658,7 @@
             </div>
           `;
           $id("emChartFootnote").innerHTML =
-            `전국가중·서울 공통 기온축(01~24시) · 실선=ASOS 정시 실측(${hd.lastObsHour ? hd.lastObsHour + "시까지" : "수신 대기"}), 파선=단기예보 · <b class="em-rose">붉은 면=예보&gt;실측(실황 낮음)</b>, <b class="em-blue">푸른 면=예보&lt;실측(실황 높음)</b> · 배경 위=예보 하늘, 아래=실측 전운량 · 하늘색=시간강수량 0㎜ 초과(전국은 강수 관측 도시 가중치 합 35% 이상)`;
+            `전국가중·서울 공통 기온축(01~24시) · 실선=ASOS 정시 실측(${hd.lastObsHour ? hd.lastObsHour + "시까지" : "수신 대기"}), 파선=단기예보 · <b class="em-rose">붉은 면=예보&gt;실측(실황 낮음)</b>, <b class="em-blue">푸른 면=예보&lt;실측(실황 높음)</b> · 배경 위=예보 하늘, 아래=실측 전운량 · 하늘색=ASOS 강수 보고 시각(전국은 강수 관측 도시 가중치 합 35% 이상)`;
         } else {
           $id("emLeftLegend").innerHTML = `
             <strong style="color:#0f172a">${isSeoul ? "서울 기온 · 날씨 · 예보 기온 변화폭" : "전국가중기온 · 날씨 · 예보 기온 변화폭"}</strong>
