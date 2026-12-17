@@ -142,10 +142,12 @@ def _get(session, key, sub, tmfc, hf, name, data="U", level=0, tries=3):
     last = None
     for attempt in range(tries):
         try:
-            r = session.get(API, params=q, timeout=(10, 90))
+            r = session.get(API, params=q, timeout=(5, 12) if tries == 1 else (8, 35))
             if r.status_code == 403:
                 raise AuthError("HTTP 403 — 기관키 권한 없음/만료")
             if r.status_code == 429 or r.status_code >= 500:
+                if tries == 1:
+                    raise ValueError(f"HTTP {r.status_code}")
                 ra = r.headers.get("Retry-After")
                 time.sleep(min(60, float(ra)) if ra and ra.isdigit() else 3 * (attempt + 1))
                 last = ValueError(f"HTTP {r.status_code}")
@@ -178,25 +180,23 @@ def _available(session, key, tmfc, hf, sub) -> bool:
 
 
 def find_latest_run(session, key, sub, last_step: int, attempts: int = 3, pause: int = 60) -> str:
-    """마지막 스텝까지 존재하는 최신 런 (6시간 간격 역순, 48시간)."""
-    for attempt in range(1, attempts + 1):
-        now = dt.datetime.now(dt.timezone.utc)
-        for back_h in range(0, 49, 6):
-            t = now - dt.timedelta(hours=back_h)
-            tmfc = t.strftime("%Y%m%d") + f"{(t.hour // 6) * 6:02d}"
-            if _available(session, key, tmfc, last_step, sub):
+    """Probe the required forecast range. Optional long leads do not gate maps."""
+    hf = min(last_step, GATE_MAX_STEP)
+    now = dt.datetime.now(dt.timezone.utc)
+    anchor = now.replace(hour=now.hour // 6 * 6, minute=0, second=0, microsecond=0)
+    for attempt in range(attempts):
+        for back_h in range(0, 19, 6):
+            tmfc = (anchor - dt.timedelta(hours=back_h)).strftime("%Y%m%d%H")
+            if _available(session, key, tmfc, hf, sub):
                 return tmfc
-        # 실패 사유를 남긴다 (러너에서 왜 못 찾았는지 — 연결 끊김·오류 응답·파싱 — 를 로그로 구분, 2026-09-16)
-        for line in _probe_log[-3:]:
-            print(f"[KIM-NC]  탐색 실패 사유: {line}", flush=True)
-        if attempt < attempts:
-            print(f"[KIM-NC] 런 탐색 실패 ({attempt}/{attempts}) — {pause}초 뒤 재시도", flush=True)
-            time.sleep(pause)
-    raise RuntimeError("최근 48시간 내 완결된 KIM(NE57) 런을 찾지 못했습니다")
+            print(f"[KIM-NC] 탐색 실패: {_probe_log[-1] if _probe_log else tmfc}", flush=True)
+        if attempt + 1 < attempts:
+            time.sleep(min(pause, 8))
+    raise RuntimeError(f"KIM 최신 4개 런 hf={hf} 조회 실패 — 기존 격자 유지")
 
 
 def _run_jobs(jobs, key, tmfc, workers, max_minutes, post=None):
-    """병렬 수신. 시간 상한을 넘기면 남은 요청만 취소한다 — 이미 시작된 요청은 제 타임아웃(10+90s)까지 끝날 수 있으므로
+    """병렬 수신. 시간 상한을 넘기면 남은 요청만 취소한다 — 이미 시작된 요청은 제 타임아웃(8+35s)까지 끝날 수 있으므로
     이 상한은 느슨하다. 진짜 상한은 워크플로의 바깥 `timeout`.
     jobs: [(data, name, level, hf, sub)]. post: 배열 후처리(예: 3점 간격 추출). 반환 {job: array}, meta(첫 응답)."""
     got, meta0 = {}, {}
@@ -258,6 +258,7 @@ def fetch_surface(tmfc: str, key: str, out_path: str, workers: int, max_minutes:
     # 일사: 3h 평균용 매시 3장 (s-2, s-1, s), 0 < s ≤ DSWRF_MAX_STEP → 시각 1..120 (중복 없음)
     dsw_hours = sorted({h for s in steps if 0 < s <= DSWRF_MAX_STEP for h in (s - 2, s - 1, s) if h >= 1})
     jobs += [("U", "dswrsfc", 0, h, sub) for h in dsw_hours]
+    jobs.sort(key=lambda j: j[3] > GATE_MAX_STEP)  # 일사까지 먼저 수신
     print(f"[KIM-NC] 런 {tmfc} 지상 {len(steps)}스텝, 요청 {len(jobs)}건, 병렬 {workers}", flush=True)
     got, meta0 = _run_jobs(jobs, key, tmfc, workers, max_minutes)
     if not got:

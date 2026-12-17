@@ -2,7 +2,7 @@
 
 Frames are gzip-compressed little-endian float32, north-to-south rows. NaN is
 missing (never zero). Content-addressed filenames make browser caches safe.
-Only the newest successfully exported run per model is published.
+Keep the latest run per model for each of the two latest publication days.
 """
 import datetime as dt
 import gzip
@@ -138,34 +138,44 @@ def publish_surface_grids(site_dir, output_dir):
         index = read_index(path)
         if index:
             candidates.append((path.parents[2].name, index, path))
+    if not candidates:
+        return
+    last = dt.datetime.strptime(max(x[0] for x in candidates), '%Y%m%d')
+    days = [(last - dt.timedelta(days=i)).strftime('%Y%m%d') for i in (1, 0)]
+    keep = set()
     for model in MODELS:
-        items = [item for item in candidates if item[1]['model'] == model]
-        if not items:
-            continue
-        run = max(item[1]['run'] for item in items)
-        items = [item for item in items if item[1]['run'] == run]
-        day = max(item[0] for item in items)
-        target = site / 'grids' / day / f'{model.lower()}_{run}'
-        target.mkdir(parents=True, exist_ok=True)
-        merged = {'version': 1, 'model': model, 'run': run, 'panels': {}}
-        for _, index, path in items:
-            for panel, frames in index['panels'].items():
-                dest = merged['panels'].setdefault(panel, {})
-                for step, frame in frames.items():
-                    if step in dest and dest[step]['valid_cells'] > frame['valid_cells']:
-                        continue
-                    source, destination = path.parent / frame['file'], target / frame['file']
-                    if source.resolve() != destination.resolve() and not destination.exists():
-                        shutil.copy2(source, destination)
-                    dest[step] = frame
-        (target / 'index.json').write_text(json.dumps(merged, separators=(',', ':')), encoding='utf-8')
-        wanted = {f['file'] for frames in merged['panels'].values() for f in frames.values()} | {'index.json'}
-        for path in target.iterdir():
-            if path.is_file() and path.name not in wanted:
-                path.unlink()
-        for old in (site / 'grids').glob(f'????????/{model.lower()}_*'):
-            if old != target and old.is_dir():
-                shutil.rmtree(old)
+        floor = ''
+        for day in days:
+            items = [x for x in candidates if x[0] == day and x[1]['model'] == model]
+            if not items:
+                continue
+            run = max(x[1]['run'] for x in items)
+            if run < floor:
+                continue
+            floor = run
+            items = [x for x in items if x[1]['run'] == run]
+            target = site / 'grids' / day / f'{model.lower()}_{run}'
+            target.mkdir(parents=True, exist_ok=True)
+            merged = {'version': 1, 'model': model, 'run': run, 'panels': {}}
+            for _, index, path in items:
+                for panel, frames in index['panels'].items():
+                    dest = merged['panels'].setdefault(panel, {})
+                    for step, frame in frames.items():
+                        if step in dest and dest[step]['valid_cells'] > frame['valid_cells']:
+                            continue
+                        source, destination = path.parent / frame['file'], target / frame['file']
+                        if source.resolve() != destination.resolve() and not destination.exists():
+                            shutil.copy2(source, destination)
+                        dest[step] = frame
+            (target / 'index.json').write_text(json.dumps(merged, separators=(',', ':')), encoding='utf-8')
+            wanted = {f['file'] for frames in merged['panels'].values() for f in frames.values()} | {'index.json'}
+            for path in target.iterdir():
+                if path.is_file() and path.name not in wanted:
+                    path.unlink()
+            keep.add(target)
+    for _, _, path in candidates:
+        if path.parent.parent.parent == site / 'grids' and path.parent not in keep:
+            shutil.rmtree(path.parent)
 
 
 def merge_surface_manifest(manifest, site_dir):
@@ -187,6 +197,14 @@ def merge_surface_manifest(manifest, site_dir):
                 del day['models'][model]
             else:
                 entry['latest'] = max(entry['runs'])
+    # A missing or regressed cycle may reuse yesterday's actual grid paths.
+    # Never inject a later forecast into an earlier date.
+    if manifest['dates']:
+        today = max(manifest['dates'])
+        prev = (dt.datetime.strptime(today, '%Y%m%d') - dt.timedelta(days=1)).strftime('%Y%m%d')
+        present = {i['model'] for day, i, _ in entries if day == today}
+        entries += [(today, i, path) for day, i, path in entries
+                    if day == prev and i['model'] not in present]
     for day, index, path in entries:
         entry = manifest['dates'].setdefault(day, {'models': {}, 'meteograms': [], 'daily_json': None, 'obs': {}})
         model = entry['models'].setdefault(index['model'], {'runs': {}, 'latest': None})
@@ -199,4 +217,4 @@ def merge_surface_manifest(manifest, site_dir):
                                       for step, frame in frames.items()}
         record['steps'] = sorted({s for steps in record['psteps'].values() for s in steps})
         model['latest'] = max(model['runs'])
-    manifest['surface_grid'] = {'version': 1, 'render': 'smooth', 'retention': 'latest_per_model'}
+    manifest['surface_grid'] = {'version': 1, 'render': 'smooth', 'retention': 'latest_per_model_per_day_2d'}

@@ -63,6 +63,26 @@ class SurfaceGridTest(unittest.TestCase):
             (first.parent / broken).unlink()
             self.assertIsNone(read_index(first))
 
+    def test_two_days_and_regression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site, out = root / 'site', root / 'out'
+            for day, run in [('20261109','2026110800'), ('20261110','2026111000'), ('20261111','2026110900')]:
+                export_surface_grid('KIM', data(run), out / day)
+            export_surface_grid('GFS', data('2026111012'), out / '20261111')
+            export_surface_grid('GFS', data('2026111000'), out / '20261110')
+            publish_surface_grids(site, out)
+            manifest = {'dates': {'20261111': {'models': {}}}}
+            merge_surface_manifest(manifest, site)
+            self.assertEqual(set(manifest['dates']), {'20261110', '20261111'})
+            for day in manifest['dates'].values():
+                self.assertEqual(set(day['models']), {'GFS', 'KIM'})
+                self.assertEqual(day['models']['KIM']['latest'], '2026111000')
+                for m in day['models'].values():
+                    for panel in ('t2m', 'tcc', 'tp', 'dswrf'):
+                        frame = m['runs'][m['latest']]['grids'][panel]['3']
+                        self.assertTrue((site / frame['path']).is_file())
+
     def test_manifest_uses_grids_and_keeps_upper_images_and_other_models(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); site = root / 'site'; output = root / 'output'
