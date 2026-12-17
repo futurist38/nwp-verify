@@ -55,6 +55,7 @@ on:
       - 'tests/test_forecast_compare.py'
       - 'tests/forecast_compare.test.cjs'
       - 'site/index.html'
+      - 'site/og-image.png'
       - 'site/satellite.*'
       - 'satellite_catalog.py'
       - 'tests/test_satellite_catalog.py'
