@@ -240,3 +240,29 @@ test("mounted EnergyMain switches cleanly between 01~24h dual chart, 10-day char
   assert.equal(els.emWarningBanner.hidden, true);
   assert.equal(els.emWarningBanner.innerHTML, "");
 });
+
+test("index.html includes Open Graph and Twitter Card link-preview metadata pointing to 1200x630 site/og-image.png", () => {
+  const html = fs.readFileSync("site/index.html", "utf8");
+  const getMeta = (attr, key) => {
+    const m = html.match(new RegExp(`<meta\\s+${attr}="${key}"\\s+content="([^"]+)"`, "i"));
+    return m ? m[1] : null;
+  };
+  assert.equal(getMeta("name", "description"), "에너지기상정보 플랫폼");
+  assert.equal(getMeta("property", "og:title"), "에너지기상정보 플랫폼");
+  assert.equal(getMeta("property", "og:description"), "에너지기상정보 플랫폼");
+  assert.equal(getMeta("name", "twitter:title"), "에너지기상정보 플랫폼");
+  assert.equal(getMeta("name", "twitter:description"), "에너지기상정보 플랫폼");
+  assert.equal(getMeta("property", "og:url"), "https://kpx-energy-met.github.io/");
+  assert.match(getMeta("property", "og:image") || "", /^https:\/\/kpx-energy-met\.github\.io\/og-image\.png(\?v=[^"]+)?$/);
+  assert.match(getMeta("name", "twitter:image") || "", /^https:\/\/kpx-energy-met\.github\.io\/og-image\.png(\?v=[^"]+)?$/);
+  assert.equal(getMeta("property", "og:image:width"), "1200");
+  assert.equal(getMeta("property", "og:image:height"), "630");
+  assert.equal(getMeta("name", "twitter:card"), "summary_large_image");
+
+  assert.ok(fs.existsSync("site/og-image.png"));
+  const png = fs.readFileSync("site/og-image.png");
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(png.toString("ascii", 12, 16), "IHDR");
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+});
