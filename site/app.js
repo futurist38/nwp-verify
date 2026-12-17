@@ -405,7 +405,7 @@ function renderKmaf() {
     }
     if (d.obs_ca && d.obs_ca[c]) {
       strips.push({ label: "실측", color: "#111",
-                    cells: d.obs_ca[c].map((v) => { const k = skyFromCa(v); return k ? SKY_BG[k] : null; }) });
+                    cells: d.obs_ca[c].map((v,i) => { const k = d.obs_rn?.[c]?.[i] > 0 ? 4 : skyFromCa(v); return k ? SKY_BG[k] : null; }) });
     }
     return drawPanel({
       title: c, titleLabel: cityLabel(c) + ((d.fcst[b][c] || []).slice(i0,i1+1).some(finiteValue) ? "" : " · 예보 자료 없음"), i0: i0, i1: i1, ylo: lo - pad, yhi: hi + pad,
@@ -426,6 +426,7 @@ function renderKmaf() {
       const s = sky[city][i], p = pty && pty[city] ? pty[city][i] : null, pp = pop && pop[city] ? pop[city][i] : null;
       rows.push(["예보 하늘", SKY_NAME[skyFromKma(s, p)] + (p ? `(${PTY_NAME[p] || p})` : "") + (pp != null ? ` · 강수확률 ${pp}%` : "")]);
     }
+    if (d.obs_rn?.[city]?.[i] > 0) rows.push(["실측 1시간 강수량", d.obs_rn[city][i].toFixed(1) + " mm"]);
     if (d.obs_ca && d.obs_ca[city] && d.obs_ca[city][i] != null) rows.push(["실측 전운량", d.obs_ca[city][i] + "/10"]);
     return { when: fmtWhen(t0ms + i * 3600e3), rows: rows };
   });
