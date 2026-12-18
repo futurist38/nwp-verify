@@ -26,11 +26,21 @@ class WeeklyTest(unittest.TestCase):
     def test_render_five_days(self):
         dates=target_dates(dt.date(2026,12,18))
         rows=[{'date':d.isoformat(),'min':-2.3+i,'max':4.5+i,'cities':{c:{'weather':['맑음','구름많음']} for c in CITIES}} for i,d in enumerate(dates)]
-        rows[0]['cities']['대구']['weather']=['구름많음','비']
+        rows[0]['cities']['대구']['weather']=['눈비','구름많음']
+        rows[1]['cities']['대구']['weather']=['맑음','비']
         n={'min':{'lower':-3,'upper':0},'max':{'lower':4,'upper':8}}
         with tempfile.TemporaryDirectory() as td:
             dest=Path(td); render({'forecast':rows,'normals':[n]*5},dest)
             with Image.open(dest/'02.webp') as image:self.assertEqual(image.size,(1920,620))
-            self.assertEqual(len(json.loads((dest/'editor2.json').read_text())['groups']),5)
+            ed=json.loads((dest/'editor2.json').read_text())
+            self.assertEqual(len(ed['groups']),5)
+            self.assertEqual(ed['revision'],3)
+            for i,t in enumerate(ed['texts']):
+                g=ed['groups'][i]
+                self.assertGreaterEqual(t['y'],g['y']+g['h'])
+                self.assertGreater(t['y']+t['h'],182)
+                center=t['x']+t['w']/2
+                self.assertTrue(center<g['x']+g['w']/2 if i==0 else center>g['x']+g['w']/2)
 if __name__=='__main__':unittest.main()
+
 

@@ -79,7 +79,7 @@ jobs:
             git fetch --depth=1 origin site-data
             TF_SLOT="$(git show FETCH_HEAD:energy_tf/index.json | python -c 'import json,sys; print(json.load(sys.stdin)["dates"][0])')"
             revision="$(git show "FETCH_HEAD:energy_tf/$TF_SLOT/editor2.json" | python -c 'import json,sys; print(json.load(sys.stdin).get("revision",1))')"
-            if [ "$TF_SLOT" = 2026121814 ] && [ "$revision" = 1 ]; then
+            if [ "$TF_SLOT" = 2026121814 ] && [ "$revision" = 2 ]; then
               python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --rerender --publish
             fi
             exit 0
@@ -96,4 +96,5 @@ jobs:
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
           python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+
 
