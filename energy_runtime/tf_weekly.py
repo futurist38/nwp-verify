@@ -126,61 +126,78 @@ def render(data,dest):
     if not ASSETS.exists():
         with zipfile.ZipFile(ROOT/'energy_assets.zip') as z:z.extractall(ASSETS)
     rows=data['forecast']; norms=data['normals']; data['summary']=summary(rows)
-    im=Image.new('RGB',(1920,1080),'white');d=ImageDraw.Draw(im);labels=[];groups=[];annotations=[]
+    W,H=1920,620; x0=146;cw=(W-x0)/5;xs=[x0+cw*(i+.5) for i in range(5)]
+    im=Image.new('RGB',(W,H),'white');d=ImageDraw.Draw(im);labels=[];groups=[];annotations=[]
     def label(x,y,s,size=30,color='black',anchor='mm'):
         labels.append(dict(x=float(x),y=float(y),text=s,size=size,color=color,anchor=anchor,bold=True))
     def uri(raw):return 'data:image/png;base64,'+base64.b64encode(raw).decode()
-    d.rectangle((0,0,1920,87),fill=GOLD);label(960,44,'TF 주간 기상전망',50)
-    d.rounded_rectangle((32,108,1888,1030),radius=24,outline='#929292',width=4)
-    x0=190;cw=326;xs=[x0+cw*(i+.5) for i in range(5)]
-    for y in (225,449,850):d.line((64,y,1820,y),fill='black',width=3)
-    for y,t in [(325,'개황'),(640,'기온')]:label(125,y,t,33)
+    d.rectangle((0,61,x0-1,H-1),fill='#f8bd8a')
+    for y in (1,61,182,H-2):d.line((0,y,W,y),fill='#171717',width=3)
+    for i in range(5):
+        x=round(x0+i*cw)
+        for y in range(3,182,6):d.line((x,y,x,y+2),fill='#aaaaaa',width=1)
+    for y in range(184,H-2,6):d.line((x0,y,x0,y+2),fill='#aaaaaa',width=1)
+    label(x0/2,103,'기상',35);label(x0/2,145,'개황',35);label(x0/2,400,'기온',35)
     for i,(r,cx) in enumerate(zip(rows,xs)):
-        date=dt.date.fromisoformat(r['date']);label(cx,170,f'{date.month}/{date.day}({DOW[date.weekday()]})',35,RED if (date.month,date.day) in [(12,25),(1,1),(3,1),(5,5),(6,6),(8,15),(10,3),(10,9)] else 'black')
-        if i:d.line((x0+i*cw,150,x0+i*cw,449),fill='#bbbbbb',width=2)
-        states=[]
-        exceptions=[];precips=set()
+        date=dt.date.fromisoformat(r['date'])
+        label(cx,32,f'{date.month}/{date.day}({DOW[date.weekday()]})',35,'#ff0000' if (date.month,date.day) in [(12,25),(1,1),(3,1),(5,5),(6,6),(8,15),(10,3),(10,9)] else '#111111')
+        states=[];exceptions=[];precips=set()
         for p in range(2):
             texts={c:r['cities'][c]['weather'][p] for c in CITIES}
-            common=Counter(texts.values()).most_common(1)[0][0];states.append(state_from(common))
+            parsed={c:state_from(t) for c,t in texts.items()}
+            common=state_from(Counter(texts.values()).most_common(1)[0][0])
+            sky=Counter(s['sky'] for s in parsed.values())
+            if not common['precip'] and sky['clear']>=3 and sky['cloudy']+sky['sun_cloud_b']>=3:
+                common=dict(common,sky='sun_cloud_b')
+            states.append(common)
             for area,cs in AREAS.items():
-                if any(state_from(texts[c])['precip'] for c in cs) and not state_from(common)['precip']:
-                    exceptions.append(area)
-                    precips.update(state_from(texts[c])['precip'] for c in cs if state_from(texts[c])['precip'])
+                if any(parsed[c]['precip'] for c in cs) and not common['precip']:
+                    exceptions.append(area);precips.update(parsed[c]['precip'] for c in cs if parsed[c]['precip'])
         layer=Image.new('RGBA',im.size)
-        group(layer,states,cx,315,maxwidth=cw-22,size=112,tag=f'day{i}')
+        note=None
+        if exceptions:
+            precip='눈비' if any('snow_rain' in p for p in precips) or ('rain' in precips and 'snow' in precips) else '눈' if 'snow' in precips else '비'
+            note=precip+' '+'·'.join(dict.fromkeys(exceptions))
+        # Keep the regional annotation beside the weather icons, editable independently.
+        nw=min(152,max(88,d.textlength(note,font=font(24))+16)) if note else 0
+        group(layer,states,cx-nw/2 if note else cx,122,maxwidth=cw-22-nw,size=82,tag=f'day{i}')
         bbox=layer.getbbox();b=io.BytesIO();layer.crop(bbox).save(b,format='PNG')
         groups.append(dict(id=f'day{i}',x=bbox[0],y=bbox[1],w=bbox[2]-bbox[0],h=bbox[3]-bbox[1],src=uri(b.getvalue())))
-        if exceptions:
-            precip='눈비' if 'snow_rain_a' in precips or ('rain' in precips and 'snow' in precips) else '눈' if 'snow' in precips else '비'
-            note=precip+' · '+'·'.join(dict.fromkeys(exceptions))
-            w=min(cw-18,max(100,d.textlength(note,font=font(25))+24))
-            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx-w/2),y=384,w=float(w),h=54))
+        if note:
+            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx+cw/2-nw-10),y=101,w=float(nw),h=42))
+    # Reference layout: compact legend inside the graph; no title, footnote or summary in the raster.
+    for x,color,s in [(750,'#f1d9d9','최고기온 평년범위'),(1049,'#d9e4f0','최저기온 평년범위')]:
+        d.rectangle((x,209,x+40,225),fill=color);label(x+49,218,s,28,'#444444','lm')
+    for x,color,s in [(1350,'#0074bf','최저기온'),(1535,'#ff0000','최고기온')]:
+        d.line((x,218,x+35,218),fill=color,width=6);d.ellipse((x+11,211,x+25,225),fill=color);label(x+44,218,s,28,'#444444','lm')
     vals=[r[k] for r in rows for k in ('min','max')]+[n[k][v] for n in norms for k in ('min','max') for v in ('upper','lower')]
-    vmin=min(vals)-2;vmax=max(vals)+2
-    def yy(v):return 800-(v-vmin)/(vmax-vmin)*285
-    for k,color in [('max','#fbe3d3'),('min','#dceaf7')]:
-        d.polygon(list(zip(xs,[yy(n[k]['upper']) for n in norms]))+list(zip(xs[::-1],[yy(n[k]['lower']) for n in norms[::-1]])),fill=color)
-    for k,color in [('max',RED),('min',BLUE)]:
-        values=[r[k] for r in rows];grid=np.linspace(0,4,201);curve=PchipInterpolator(np.arange(5),values)(grid)
-        smoothline(im,[(xs[0]+g*cw,yy(v)) for g,v in zip(grid,curve)],color,6)
+    vmin=min(vals)-.3;vmax=max(vals)+.3
+    def yy(v):return 566-(v-vmin)/(vmax-vmin)*307
+    grid=np.linspace(0,4,201);xx=[xs[0]+g*cw for g in grid]
+    for k,color in [('max','#f1d9d9'),('min','#d9e4f0')]:
+        top=PchipInterpolator(np.arange(5),[n[k]['upper'] for n in norms])(grid)
+        bottom=PchipInterpolator(np.arange(5),[n[k]['lower'] for n in norms])(grid)
+        d.polygon(list(zip(xx,map(yy,top)))+list(zip(xx[::-1],map(yy,bottom[::-1]))),fill=color)
+    from PIL import ImageFilter
+    for k,color in [('max','#ff0000'),('min','#0074bf')]:
+        values=[r[k] for r in rows];curve=PchipInterpolator(np.arange(5),values)(grid)
+        pts=list(zip(xx,map(yy,curve)))
+        shadow=Image.new('RGBA',im.size);sd=ImageDraw.Draw(shadow)
+        sd.line([(x,y+6) for x,y in pts],fill=(0,0,0,85),width=9,joint='curve')
         for cx,v in zip(xs,values):
-            y=yy(v);d.ellipse((cx-7,y-7,cx+7,y+7),fill=color);label(cx,y+(-30 if k=='max' else 30),f'{v:.1f}',34,color)
-    label(1790,477,'전국가중(℃) · 채색: 평년범위',22,'#444444','rm')
-    # Summary text is editable, not baked into the background.
-    for y,k,name in [(900,'temperature','(기온)'),(965,'weather','(개황)')]:
-        label(90,y,name,31,'black','lm')
-        content=data['summary'][k]
-        size=30
-        while size>19 and d.textlength(content,font=font(size))>1550:size-=1
-        label(235,y,content,size,'black','lm')
+            y=yy(v)+6;sd.ellipse((cx-11,y-11,cx+11,y+11),fill=(0,0,0,80))
+        shadow=shadow.filter(ImageFilter.GaussianBlur(5));im.paste(shadow,(0,0),shadow)
+        d.line(pts,fill=color,width=7,joint='curve')
+        for cx,v in zip(xs,values):
+            y=yy(v);d.ellipse((cx-10,y-10,cx+10,y+10),fill=color)
+            label(cx,y+(-29 if k=='max' else 36),f'{v:.1f}',43,color if k=='max' else '#3daac2')
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
-    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':1920,'height':1080,'revision':1,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
+    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':2,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
     for g in groups:
         sprite=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',')[1])));im.paste(sprite,(g['x'],g['y']),sprite)
     for t in annotations:
-        d.rectangle((t['x'],t['y'],t['x']+t['w'],t['y']+t['h']),fill='white',outline='black',width=3)
+        d.rectangle((t['x'],t['y'],t['x']+t['w'],t['y']+t['h']),fill='white',outline='black',width=2)
         size=25
         while size>15 and d.textlength(t['text'],font=font(size))>t['w']-12:size-=1
         d.text((t['x']+t['w']/2,t['y']+t['h']/2),t['text'],font=font(size),fill='#0653b8',anchor='mm',stroke_width=1)
@@ -214,9 +231,16 @@ def publish(dest,slot):
     raise RuntimeError('TF publication conflict')
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--rerender',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
     dest=Path(args.out)/args.slot
     stamp=dt.datetime.strptime(args.slot,'%Y%m%d%H').replace(tzinfo=KST)
+    if args.rerender:
+        subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
+        data=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy_tf/{args.slot}/report.json'],text=True))
+        if data.get('slot')!=args.slot:raise ValueError('stored report slot mismatch')
+        render(data,dest)
+        if args.publish:publish(dest,args.slot)
+        return
     # Village issuance is normally exposed around +15 min; keep trying during the live window.
     attempts=12 if dt.datetime.now(KST)<stamp+dt.timedelta(minutes=25) else 5
     for attempt in range(attempts):
@@ -228,3 +252,4 @@ def main():
     render(data,dest)
     if args.publish:publish(dest,args.slot)
 if __name__=='__main__':main()
+
