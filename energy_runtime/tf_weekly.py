@@ -176,7 +176,7 @@ def render(data,dest):
                 left+=(w+gap)*scale
             anchor=centers[0] if 0 in exception_periods else centers[-1]
             nx=max(cx-cw/2+4,min(anchor-nw/2,cx+cw/2-nw-4))
-            annotations.append(dict(id=f'local-{i}',text=note,x=float(nx),y=166,w=float(nw),h=36))
+            annotations.append(dict(id=f'local-{i}',text=note,x=float(nx),y=164,w=float(nw),h=42))
     # Reference layout: compact legend inside the graph; no title, footnote or summary in the raster.
     for x,color,s in [(750,'#f1d9d9','최고기온 평년범위'),(1049,'#d9e4f0','최저기온 평년범위')]:
         d.rectangle((x,209,x+40,225),fill=color);label(x+49,218,s,28,'#444444','lm')
@@ -205,7 +205,7 @@ def render(data,dest):
             label(cx,y+(-29 if k=='max' else 36),f'{v:.1f}',43,color if k=='max' else '#3daac2')
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
-    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':3,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
+    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':4,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
     for g in groups:
         sprite=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',')[1])));im.paste(sprite,(g['x'],g['y']),sprite)
     for t in annotations:
@@ -264,5 +264,6 @@ def main():
     render(data,dest)
     if args.publish:publish(dest,args.slot)
 if __name__=='__main__':main()
+
 
 

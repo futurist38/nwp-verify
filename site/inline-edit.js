@@ -57,8 +57,25 @@ for(const ed of Object.values(editors)){
  ed.node('selectionBar').append(tools);
  const controls=ed.controls.bind(ed);ed.controls=function(){controls();this.updateColorTools();};
 }
-ReportEditor.prototype.drawText=function(g){if(g.kind==='anomaly'){const c=this.ctx,z=1,t=g.tone==='cold',color=t?'#0074bf':'#e60012',top=18*z;c.save();c.translate(g.x,g.y);c.fillStyle=t?'rgba(40,130,235,0.11)':'rgba(235,55,60,0.11)';c.fillRect(0,top,g.w,Math.max(0,g.h-top));c.strokeStyle=color;c.lineWidth=4*z;c.strokeRect(0,top,g.w,Math.max(0,g.h-top));c.restore();return;}const c=this.ctx,m=this.textMetrics(g.text);c.save();c.translate(g.x,g.y);c.scale(g.w/m.w,g.h/m.h);c.fillStyle='#ffffff';c.fillRect(0,0,m.w,m.h);c.strokeStyle='#000000';c.lineWidth=3;c.setLineDash([]);c.strokeRect(1.5,1.5,m.w-3,m.h-3);let offset=0;for(const [i,line] of m.lines.entries()){drawReportText(c,line,{x:m.w/2,y:12+44*(i+.5),size:32,bold:true,anchor:'mm',color:'#0653b8'},(g.colors||[]).slice(offset,offset+line.length));offset+=line.length+1;}c.restore();};
+// TF callouts use a real, uniformly sized font instead of stretching the
+// text canvas separately in X and Y to match a short annotation rectangle.
+function drawTfTextBox(c,g){
+ const lines=g.text.split('\n');c.save();c.font=`700 32px ${reportFont}`;
+ const widest=Math.max(1,...lines.map(line=>c.measureText(line).width));
+ const size=32*Math.min(g.w/(widest+16),g.h/(lines.length*38+8));
+ const pitch=size*1.1875;
+ c.fillStyle='#ffffff';c.fillRect(g.x,g.y,g.w,g.h);
+ c.strokeStyle='#000000';c.lineWidth=2;c.setLineDash([]);c.strokeRect(g.x+1,g.y+1,g.w-2,g.h-2);
+ let offset=0;
+ for(const [i,line] of lines.entries()){
+  drawReportText(c,line,{x:g.x+g.w/2,y:g.y+g.h/2+(i-(lines.length-1)/2)*pitch,size,bold:true,anchor:'mm',color:'#0653b8'},(g.colors||[]).slice(offset,offset+line.length));
+  offset+=line.length+1;
+ }
+ c.restore();
+}
+ReportEditor.prototype.drawText=function(g){if(g.kind==='anomaly'){const c=this.ctx,z=1,t=g.tone==='cold',color=t?'#0074bf':'#e60012',top=18*z;c.save();c.translate(g.x,g.y);c.fillStyle=t?'rgba(40,130,235,0.11)':'rgba(235,55,60,0.11)';c.fillRect(0,top,g.w,Math.max(0,g.h-top));c.strokeStyle=color;c.lineWidth=4*z;c.strokeRect(0,top,g.w,Math.max(0,g.h-top));c.restore();return;}if(tfMode){drawTfTextBox(this.ctx,g);return;}const c=this.ctx,m=this.textMetrics(g.text);c.save();c.translate(g.x,g.y);c.scale(g.w/m.w,g.h/m.h);c.fillStyle='#ffffff';c.fillRect(0,0,m.w,m.h);c.strokeStyle='#000000';c.lineWidth=3;c.setLineDash([]);c.strokeRect(1.5,1.5,m.w-3,m.h-3);let offset=0;for(const [i,line] of m.lines.entries()){drawReportText(c,line,{x:m.w/2,y:12+44*(i+.5),size:32,bold:true,anchor:'mm',color:'#0653b8'},(g.colors||[]).slice(offset,offset+line.length));offset+=line.length+1;}c.restore();};
 
 
 ReportEditor.prototype.drawAnomalyLabel=function(g){const c=this.ctx,r=this.anomalyLabelRect(g),color=g.tone==='cold'?'#0074bf':'#e60012';c.save();c.fillStyle='white';c.fillRect(r.x,r.y,r.w,r.h);c.beginPath();c.rect(r.x,r.y,r.w,r.h);c.clip();drawReportText(c,g.text,{x:r.x+r.w/2,y:r.y+r.h/2,size:24,bold:true,anchor:'mm',color},g.colors);c.restore();};
+
 

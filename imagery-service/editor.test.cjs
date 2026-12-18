@@ -299,3 +299,12 @@ test('anomaly label moves independently and remains editable away from box',()=>
  t.nodes.saveLayout2.click();assert.ok([...t.saved.values()].some(v=>JSON.parse(v).texts?.[0]?.labelDy===220));
  t.nodes.undo2.click();assert.equal(t.run("editors[2].scene.texts[0].labelDy"),undefined);
 });
+
+
+test('TF callouts use a uniform font without nonuniform canvas scaling',()=>{
+ const t=setup();
+ const result=JSON.parse(t.run(`(()=>{const sizes=[],scales=[];const c={save(){},restore(){},setLineDash(){},fillRect(){},strokeRect(){},scale(...args){scales.push(args)},measureText(s){return {width:[...s].length*parseFloat(this.font.split(' ')[1])*.8}},fillText(){sizes.push(parseFloat(this.font.split(' ')[1]))}};drawTfTextBox(c,{x:200,y:164,w:111,h:42,text:'눈비 영남'});return JSON.stringify({sizes,scales});})()`));
+ assert.deepEqual(result.scales,[]);
+ assert.equal(result.sizes.length,1);
+ assert.ok(result.sizes[0]>=20&&result.sizes[0]<=32);
+});
