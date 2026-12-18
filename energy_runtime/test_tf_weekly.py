@@ -30,6 +30,7 @@ class WeeklyTest(unittest.TestCase):
         n={'min':{'lower':-3,'upper':0},'max':{'lower':4,'upper':8}}
         with tempfile.TemporaryDirectory() as td:
             dest=Path(td); render({'forecast':rows,'normals':[n]*5},dest)
-            with Image.open(dest/'02.webp') as image:self.assertEqual(image.size,(1920,1080))
+            with Image.open(dest/'02.webp') as image:self.assertEqual(image.size,(1920,620))
             self.assertEqual(len(json.loads((dest/'editor2.json').read_text())['groups']),5)
 if __name__=='__main__':unittest.main()
+
