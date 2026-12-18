@@ -10,12 +10,17 @@ on:
     - cron: '3 5 * * 5'
     - cron: '3 20 * * 0'
     - cron: '3 23 * * 0'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tf-weekly.yml
   pull_request:
     paths:
       - energy_runtime/tf_weekly.py
       - energy_runtime/test_tf_weekly.py
       - site/energy-weather*
       - site/inline-edit.js
+      - site/energy-shared.js
       - .github/workflows/tf-weekly.yml
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
           python -m unittest discover -s energy_runtime -p 'test_tf_weekly.py' -v
           node --check site/energy-weather.js
           node --check site/inline-edit.js
+          node --check site/energy-shared.js
   produce:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
@@ -68,9 +74,15 @@ jobs:
               '3 5 * * 5') hour=14;;
               '3 20 * * 0') hour=05;;
               '3 23 * * 0') hour=08;;
+              '') hour=;;
               *) exit 1;;
             esac
-            TF_SLOT="$(date +%Y%m%d)$hour"
+            if [ -n "$hour" ]; then
+              TF_SLOT="$(date +%Y%m%d)$hour"
+            else
+              # First deployment: generate the most recent elapsed TF issue.
+              TF_SLOT="$(python -c 'from datetime import datetime,timedelta; from zoneinfo import ZoneInfo; n=datetime.now(ZoneInfo("Asia/Seoul")); print(max(d for i in range(8) for h in (5,8,14) if ((d:=(n-timedelta(days=i)).replace(hour=h,minute=0,second=0,microsecond=0)).weekday(),h) in ((0,5),(0,8),(4,14)) and d<=n).strftime("%Y%m%d%H"))')"
+            fi
           fi
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
