@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, mid_temperatures, mid_weather, latest_issue
 from build_energy import state_from
-from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
+from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, tokens, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
 
 CITIES=list(WEIGHTS)
 AREAS={'수도권':['서울','인천','수원'],'강원':['원주'],'충청':['대전'],'영남':['대구','부산'],'호남':['광주']}
@@ -158,14 +158,25 @@ def render(data,dest):
         if exceptions:
             precip='눈비' if any('snow_rain' in p for p in precips) or ('rain' in precips and 'snow' in precips) else '눈' if 'snow' in precips else '비'
             note=precip+' '+'·'.join(dict.fromkeys(exceptions))
-        # Keep the regional annotation beside the weather icons, editable independently.
+        # Center the weather group normally; anchor regional notes below the
+        # affected AM/PM symbol, even across the horizontal section boundary.
         nw=min(152,max(88,d.textlength(note,font=font(24))+16)) if note else 0
-        note_left=exception_periods=={0}
-        group(layer,states,cx+(nw/2 if note_left else -nw/2) if note else cx,122,maxwidth=cw-22-nw,size=82,tag=f'day{i}')
+        size=82; maxwidth=cw-22
+        group(layer,states,cx,122,maxwidth=maxwidth,size=size,tag=f'day{i}')
         bbox=layer.getbbox();b=io.BytesIO();layer.crop(bbox).save(b,format='PNG')
         groups.append(dict(id=f'day{i}',x=bbox[0],y=bbox[1],w=bbox[2]-bbox[0],h=bbox[3]-bbox[1],src=uri(b.getvalue())))
         if note:
-            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx-cw/2+10 if note_left else cx+cw/2-nw-10),y=101,w=float(nw),h=42))
+            ts=tokens(states)
+            widths=[size*(.38 if t['kind']=='arrow' else 1.86 if t['parentheses'] else 1) for t in ts]
+            gap=size*.06; total=sum(widths)+gap*(len(ts)-1)
+            scale=min(1,maxwidth/total);left=cx-total*scale/2
+            centers=[]
+            for t,w in zip(ts,widths):
+                if t['kind']!='arrow':centers.append(left+size*scale/2)
+                left+=(w+gap)*scale
+            anchor=centers[0] if 0 in exception_periods else centers[-1]
+            nx=max(cx-cw/2+4,min(anchor-nw/2,cx+cw/2-nw-4))
+            annotations.append(dict(id=f'local-{i}',text=note,x=float(nx),y=166,w=float(nw),h=36))
     # Reference layout: compact legend inside the graph; no title, footnote or summary in the raster.
     for x,color,s in [(750,'#f1d9d9','최고기온 평년범위'),(1049,'#d9e4f0','최저기온 평년범위')]:
         d.rectangle((x,209,x+40,225),fill=color);label(x+49,218,s,28,'#444444','lm')
@@ -194,7 +205,7 @@ def render(data,dest):
             label(cx,y+(-29 if k=='max' else 36),f'{v:.1f}',43,color if k=='max' else '#3daac2')
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
-    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':2,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
+    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':3,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
     for g in groups:
         sprite=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',')[1])));im.paste(sprite,(g['x'],g['y']),sprite)
     for t in annotations:
@@ -253,4 +264,5 @@ def main():
     render(data,dest)
     if args.publish:publish(dest,args.slot)
 if __name__=='__main__':main()
+
 
