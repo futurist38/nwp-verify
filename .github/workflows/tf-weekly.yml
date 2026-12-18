@@ -46,7 +46,7 @@ jobs:
           node --check site/inline-edit.js
           node --check site/energy-shared.js
   produce:
-    if: always() && needs.test.result == 'skipped' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && github.ref == 'refs/heads/main' && ((needs.test.result == 'skipped' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (needs.test.result == 'success' && github.event_name == 'push'))
     needs: test
     permissions:
       contents: write
@@ -60,6 +60,7 @@ jobs:
       PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
       TF_SLOT: ${{ inputs.slot }}
       TF_SCHEDULE: ${{ github.event.schedule }}
+      TF_EVENT: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,6 +72,18 @@ jobs:
           pip install Pillow numpy scipy
       - name: Produce only when requested KMA issue is available
         run: |
+          git config user.name nwp-bot
+          git config user.email actions@users.noreply.github.com
+          if [ "$TF_EVENT" = push ]; then
+            # One-time migration of the previously published layout, preserving forecast data.
+            git fetch --depth=1 origin site-data
+            TF_SLOT="$(git show FETCH_HEAD:energy_tf/index.json | python -c 'import json,sys; print(json.load(sys.stdin)["dates"][0])')"
+            revision="$(git show "FETCH_HEAD:energy_tf/$TF_SLOT/editor2.json" | python -c 'import json,sys; print(json.load(sys.stdin).get("revision",1))')"
+            if [ "$TF_SLOT" = 2026121814 ] && [ "$revision" = 1 ]; then
+              python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --rerender --publish
+            fi
+            exit 0
+          fi
           if [ -z "$TF_SLOT" ]; then
             case "$TF_SCHEDULE" in
               '12 5 * * 5') hour=14;;
@@ -83,3 +96,4 @@ jobs:
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
           python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+
