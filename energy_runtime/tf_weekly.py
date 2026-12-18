@@ -77,7 +77,7 @@ def render(data,dest):
     if not ASSETS.exists():
         with zipfile.ZipFile(ROOT/'energy_assets.zip') as z:z.extractall(ASSETS)
     rows=data['forecast']; norms=data['normals']; data['summary']=summary(rows)
-    im=Image.new('RGB',(1920,1080),'white');d=ImageDraw.Draw(im);labels=[];groups=[]
+    im=Image.new('RGB',(1920,1080),'white');d=ImageDraw.Draw(im);labels=[];groups=[];texts=[]
     def label(x,y,s,size=30,color='black',anchor='mm'):
         labels.append(dict(x=float(x),y=float(y),text=s,size=size,color=color,anchor=anchor,bold=True))
     def uri(raw):return 'data:image/png;base64,'+base64.b64encode(raw).decode()
@@ -90,17 +90,23 @@ def render(data,dest):
         date=dt.date.fromisoformat(r['date']);label(cx,170,f'{date.month}/{date.day}({DOW[date.weekday()]})',35,RED if (date.month,date.day) in [(12,25),(1,1),(3,1),(5,5),(6,6),(8,15),(10,3),(10,9)] else 'black')
         if i:d.line((x0+i*cw,150,x0+i*cw,449),fill='#bbbbbb',width=2)
         states=[]
-        exceptions=[]
+        exceptions=[];precips=set()
         for p in range(2):
             texts={c:r['cities'][c]['weather'][p] for c in CITIES}
             common=Counter(texts.values()).most_common(1)[0][0];states.append(state_from(common))
             for area,cs in AREAS.items():
-                if any(state_from(texts[c])['precip'] for c in cs) and not state_from(common)['precip']:exceptions.append(area)
+                if any(state_from(texts[c])['precip'] for c in cs) and not state_from(common)['precip']:
+                    exceptions.append(area)
+                    precips.update(state_from(texts[c])['precip'] for c in cs if state_from(texts[c])['precip'])
         layer=Image.new('RGBA',im.size)
         group(layer,states,cx,315,maxwidth=cw-22,size=112,tag=f'day{i}')
         bbox=layer.getbbox();b=io.BytesIO();layer.crop(bbox).save(b,format='PNG')
         groups.append(dict(id=f'day{i}',x=bbox[0],y=bbox[1],w=bbox[2]-bbox[0],h=bbox[3]-bbox[1],src=uri(b.getvalue())))
-        if exceptions:label(cx,410,'·'.join(dict.fromkeys(exceptions))+' 비·눈 가능',22,BLUE)
+        if exceptions:
+            precip='눈비' if 'snow_rain_a' in precips or ('rain' in precips and 'snow' in precips) else '눈' if 'snow' in precips else '비'
+            note=precip+' · '+'·'.join(dict.fromkeys(exceptions))
+            w=min(cw-18,max(100,d.textlength(note,font=font(25))+24))
+            texts.append(dict(id=f'local-{i}',text=note,x=float(cx-w/2),y=384,w=float(w),h=54))
     vals=[r[k] for r in rows for k in ('min','max')]+[n[k][v] for n in norms for k in ('min','max') for v in ('upper','lower')]
     vmin=min(vals)-2;vmax=max(vals)+2
     def yy(v):return 800-(v-vmin)/(vmax-vmin)*285
@@ -111,7 +117,7 @@ def render(data,dest):
         smoothline(im,[(xs[0]+g*cw,yy(v)) for g,v in zip(grid,curve)],color,6)
         for cx,v in zip(xs,values):
             y=yy(v);d.ellipse((cx-7,y-7,cx+7,y+7),fill=color);label(cx,y+(-30 if k=='max' else 30),f'{v:.1f}',34,color)
-    label(1750,477,'최고 / 최저 · 전국가중(℃)',22,'#444444','rm')
+    label(1790,477,'전국가중(℃) · 채색: 평년범위',22,'#444444','rm')
     # Summary text is editable, not baked into the background.
     for y,k,name in [(900,'temperature','(기온)'),(965,'weather','(개황)')]:
         label(90,y,name,31,'black','lm')
@@ -121,9 +127,14 @@ def render(data,dest):
         label(235,y,content,size,'black','lm')
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
-    editor={'groups':groups,'boundaries':[],'panels':[],'texts':[],'labels':labels,'background':'background2.webp','width':1920,'height':1080,'revision':1,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
+    editor={'groups':groups,'boundaries':[],'panels':[],'texts':texts,'labels':labels,'background':'background2.webp','width':1920,'height':1080,'revision':1,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
     for g in groups:
         sprite=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',')[1])));im.paste(sprite,(g['x'],g['y']),sprite)
+    for t in texts:
+        d.rectangle((t['x'],t['y'],t['x']+t['w'],t['y']+t['h']),fill='white',outline='black',width=3)
+        size=25
+        while size>15 and d.textlength(t['text'],font=font(size))>t['w']-12:size-=1
+        d.text((t['x']+t['w']/2,t['y']+t['h']/2),t['text'],font=font(size),fill='#0653b8',anchor='mm',stroke_width=1)
     for t in labels:d.text((t['x'],t['y']),t['text'],font=font(t['size']),fill=t['color'],anchor=t['anchor'],stroke_width=1)
     im.save(dest/'02.webp',lossless=True)
     (dest/'editor2.json').write_text(json.dumps(editor,ensure_ascii=False),encoding='utf-8')
