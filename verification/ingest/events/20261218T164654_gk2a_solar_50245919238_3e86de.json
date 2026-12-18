@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gk2a_solar",
+  "label": "GK2A 위성일사",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-18T16:36:54+09:00",
+  "ended_kst": "2026-12-18T16:46:54+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "findfont: Failed to find font weight bold for NanumGothic, now using 600.\n[SWRAD] 2026-12-17: 23시간 적산 → /home/runner/work/nwp-verify/nwp-verify/output/20261217/satsw/satsw_dsr_20261217.png\n/home/runner/work/nwp-verify/nwp-verify/gk2a_swrad_daily.py:61: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).\nt1 = min(t0 + dt.timedelta(hours=23), dt.datetime.utcnow())\n[GK2A] 202612172000 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612172000 실패(2/3): NetCDF 아님: b''\n[GK2A] 202612180300 실패(1/3): NetCDF 아님: b'{\\n  \"result\" : {\\n    \"status\" : 429,\\n    \"message\" : \"\\xed\\x98\\x84\\xec\\x9e\\xac'\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "50245919238",
+  "run_attempt": "1"
+}
