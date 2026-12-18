@@ -72,7 +72,7 @@ class ReportEditor {
  storageKey(){return `kpx-${tfMode?'tf':'energy'}-editor-v1-${this.day}-${this.original?.revision}`+(this.page===2?'-page2':'');}
  remember(){this.changed=true;this.history.push(clone(this.scene));if(this.history.length>40)this.history.shift();}
  async sprite(src){if(!this.sprites.has(src))this.sprites.set(src,await image(src));return this.sprites.get(src);}
- bounds(type='group'){if(type==='text')return {x:8,y:8,w:1904,h:1064};return tfMode?{x:190,y:225,w:1630,h:224}:this.page===2?{x:188,y:234,w:1648,h:210}:{x:0,y:90,w:1920,h:935};}
+ bounds(type='group'){if(type==='text')return {x:8,y:8,w:1904,h:(this.canvas?.height||1080)-16};if(tfMode&&this.original?.group_bounds)return {...this.original.group_bounds};return tfMode?{x:190,y:225,w:1630,h:224}:this.page===2?{x:188,y:234,w:1648,h:210}:{x:0,y:90,w:1920,h:935};}
  constrain(g,type='group'){const b=this.bounds(type);const scale=Math.min(1,b.w/g.w,b.h/g.h);g.w*=scale;g.h*=scale;g.x=Math.max(b.x,Math.min(b.x+b.w-g.w,g.x));g.y=Math.max(b.y,Math.min(b.y+b.h-g.h,g.y));}
  objects(type){return this.scene?.[type==='text'?'texts':type==='group'?'groups':'boundaries']||[];}
  selectedObject(){return ['group','text'].includes(this.selected?.type)?this.objects(this.selected.type)[this.selected.index]:null;}
@@ -123,7 +123,7 @@ class ReportEditor {
   for(const [,x,y] of this.selectionHandles()){c.fillRect(x-5*unit,y-5*unit,10*unit,10*unit);c.strokeRect(x-5*unit,y-5*unit,10*unit,10*unit);}
   c.restore();
  }
- point(e){const r=this.canvas.getBoundingClientRect();return [(e.clientX-r.left)*1920/r.width,(e.clientY-r.top)*1080/r.height];}
+ point(e){const r=this.canvas.getBoundingClientRect();return [(e.clientX-r.left)*1920/r.width,(e.clientY-r.top)*this.canvas.height/r.height];}
  pointerDown(e){
   if(!this.editing||!this.scene)return;
   const [x,y]=this.point(e),corner=this.handleAt(x,y,e.pointerType);this.drag=null;
@@ -208,7 +208,7 @@ class ReportEditor {
 
  draw(handles=this.editing){
   this.canvas.hidden=!this.editing&&!this.changed;el('page'+this.page).hidden=this.editing||this.changed;
-  const c=this.ctx;c.clearRect(0,0,1920,1080);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,1920,1080);for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawText(g);this.drawPanels();
+  const c=this.ctx;c.clearRect(0,0,this.canvas.width,this.canvas.height);if(!this.background||!this.scene)return;c.drawImage(this.background,0,0,this.canvas.width,this.canvas.height);for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawText(g);this.drawPanels();
   if(this.page===1)for(const b of this.scene.boundaries){const p=b.points;c.beginPath();c.moveTo(...p[0]);c.bezierCurveTo(...p[1],...p[2],...p[3]);c.strokeStyle=b.color;c.lineWidth=b.width;c.stroke();}
   c.save();if(this.page===2){const b=this.bounds();c.beginPath();c.rect(b.x,b.y,b.w,b.h);c.clip();}
   for(let i=0;i<this.scene.groups.length;i++){const g=this.scene.groups[i],im=this.sprites.get(g.src);if(im)c.drawImage(im,g.x,g.y,g.w,g.h);}c.restore();
@@ -224,7 +224,7 @@ class ReportEditor {
    if(!Array.isArray(data.groups)||!Array.isArray(data.boundaries)||!data.palette)throw Error('schema');
    data.palette={...data.palette,...editorSymbols};data.texts=Array.isArray(data.texts)?data.texts:[];
    const bg=await image(`${reportRoot}/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
-   this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;
+   this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;if(tfMode){this.canvas.width=data.width||1920;this.canvas.height=data.height||1080;el("page"+this.page).width=this.canvas.width;el("page"+this.page).height=this.canvas.height;}
    try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=migrateAnomalyScene(data,saved);this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
    this.scene.texts=(Array.isArray(this.scene.texts)?this.scene.texts:[]).filter(g=>g&&typeof g.text==='string'&&(g.kind==='anomaly'||g.text.trim())&&g.text.length<=(g.kind==='anomaly'?500:200)&&['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0);this.scene.texts.forEach(g=>this.constrain(g,'text'));
    this.scene.panels=this.scene.panels||clone(data.panels||[]);if(this.page===2){this.scene.boundaries=[];this.scene.panels=[];this.scene.groups.forEach(g=>this.constrain(g));}
@@ -235,8 +235,8 @@ class ReportEditor {
  }
  async download(edited=false){
   const day=this.day||el('date').value;
-  try{let output;if(edited&&this.scene){this.draw(false);output=document.createElement('canvas');output.width=1920;output.height=1080;output.getContext('2d').drawImage(this.canvas,0,0);}
-   else{const src=el('page'+this.page).src;output=document.createElement('canvas');output.width=1920;output.height=1080;output.getContext('2d').drawImage(await image(src),0,0,1920,1080);}
+  try{let output;if(edited&&this.scene){this.draw(false);output=document.createElement('canvas');output.width=this.canvas.width;output.height=this.canvas.height;output.getContext('2d').drawImage(this.canvas,0,0);}
+   else{const src=el('page'+this.page).src;output=document.createElement('canvas');const raster=await image(src);output.width=raster.naturalWidth||raster.width;output.height=raster.naturalHeight||raster.height;output.getContext('2d').drawImage(raster,0,0,output.width,output.height);}
    const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${tfMode?'KPX_TF':'KPX_weather'}_${day}_0${this.page}${edited?'_edited':''}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
   }catch{el('status').textContent='PNG 저장에 실패했습니다. 이미지를 모두 불러온 뒤 다시 시도해 주세요.';}finally{this.draw();}
  }
@@ -492,7 +492,7 @@ Object.assign(ReportEditor.prototype,{
 });
 function installEditorUX(){
  for(const ed of Object.values(editors)){
-  const originalEdit=ed.node('edit').onclick;ed.node('edit').onclick=()=>{originalEdit();activeEditor=ed;el('figure'+ed.page).classList.toggle('report-preview-only',!ed.editing);ed.node('palettePanel').hidden=!ed.editing;ed.node('imageSettings').hidden=!ed.editing;el('save'+ed.page).hidden=ed.editing;ed.node('edit').textContent=ed.editing?'편집 종료':ed.title();if(ed.editing)ed.canvas.focus({preventScroll:true});};
+  const originalEdit=ed.node('edit').onclick;ed.node('edit').onclick=()=>{originalEdit();activeEditor=ed;el('figure'+ed.page).classList.toggle('report-preview-only',!ed.editing);ed.node('palettePanel').hidden=!ed.editing;ed.node('imageSettings').hidden=tfMode||!ed.editing;el('save'+ed.page).hidden=ed.editing;ed.node('edit').textContent=ed.editing?'편집 종료':ed.title();if(ed.editing)ed.canvas.focus({preventScroll:true});};
   ed.node('remove').onclick=()=>ed.deleteObjects();ed.node('copyObjects').onclick=()=>ed.copyObjects();ed.node('pasteObjects').onclick=()=>ed.pasteObjects();
   ed.node('editorControls').addEventListener('pointerdown',()=>{activeEditor=ed;});
  }
@@ -592,6 +592,7 @@ function updatePublicationWarning(dates){
    `${parts.year}-${parts.month}-${parts.day} 07시 기준 에너지기상 보고서가 아직 발행되지 않았습니다. 최신 게시 자료는 ${format(dates[0])}입니다. 자동 재시도 결과를 확인해 주세요.`;
 }
 (async()=>{if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));await window.energyAccess?.ready;try{const r=await reportFetch(reportRoot+'/index.json',{cache:'no-store'});if(!r.ok)throw Error('index');index=await r.json();const dates=index.dates.filter(slotValid);if(!dates.length){el('status').textContent='최근 30일 이내 게시된 자료가 없습니다.';return;}for(const d of dates){const o=document.createElement('option');o.value=d;o.textContent=slotLabel(d);el('date').append(o);}el('date').disabled=false;await show();if(!tfMode)updatePublicationWarning(dates);}catch{el('status').textContent='자료 목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.';}})();
+
 
 
 
