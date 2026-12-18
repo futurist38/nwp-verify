@@ -216,11 +216,14 @@ def publish(dest,slot):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
     dest=Path(args.out)/args.slot
-    for attempt in range(5):
+    stamp=dt.datetime.strptime(args.slot,'%Y%m%d%H').replace(tzinfo=KST)
+    # Village issuance is normally exposed around +15 min; keep trying during the live window.
+    attempts=12 if dt.datetime.now(KST)<stamp+dt.timedelta(minutes=25) else 5
+    for attempt in range(attempts):
         try:data=collect(args.slot);break
         except (ValueError,OSError,KeyError,RuntimeError):
-            if attempt==4:raise
-            print(f'TF forecast incomplete; retry {attempt+1}/4',flush=True)
+            if attempt+1==attempts:raise
+            print(f'TF forecast incomplete; retry {attempt+1}/{attempts-1}',flush=True)
             time.sleep(45)
     render(data,dest)
     if args.publish:publish(dest,args.slot)
