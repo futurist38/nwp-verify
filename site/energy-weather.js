@@ -1,7 +1,11 @@
 'use strict';
+const tfMode=document.documentElement.dataset.report==='tf';
+const reportRoot=tfMode?'energy_tf':'energy';
+const slotValid=s=>tfMode?/^\d{10}$/.test(s):/^\d{8}$/.test(s);
 const reportFetch=(url,opts)=>window.ENERGY_PREVIEW?.data?.[url.split('?')[0]]?Promise.resolve({ok:true,json:async()=>clone(window.ENERGY_PREVIEW.data[url.split('?')[0]])}):fetch(url,opts);
 const el=id=>document.getElementById(id);
 const format=d=>`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;
+const slotLabel=d=>format(d)+(tfMode?' '+d.slice(8,10)+'시':'');
 const clone=o=>JSON.parse(JSON.stringify(o));
 // Preserve edits saved before anomaly boxes became independent objects.
 function migrateAnomalyScene(base,saved){
@@ -63,12 +67,12 @@ class ReportEditor {
   this.canvas.addEventListener('pointermove',e=>this.pointerMove(e));
   for(const event of ['pointerup','pointercancel','lostpointercapture'])this.canvas.addEventListener(event,()=>{this.drag=null;this.canvas.style.cursor=this.editing?'grab':'default';});
  }
- title(){return `${this.page}페이지 편집`;}
+ title(){return tfMode?'TF 이미지 편집':`${this.page}페이지 편집`;}
  clear(){this.sourceQueryTime='';this.sourceBatch=null;this.sourceQueryMessage='';this.queriedSources={};this.sourceRequests={};this.sourceStates={};this.finishInline?.(true);this.scene=null;this.original=null;this.background=null;this.selected=null;this.drag=null;this.history=[];this.editing=false;this.changed=false;this.day='';this.sprites.clear();this.node('editorControls').hidden=true;this.canvas.hidden=true;el('page'+this.page).hidden=false;this.node('edit').disabled=true;this.node('edit').textContent=this.title();this.node('textInput').value='';}
- storageKey(){return `kpx-energy-editor-v1-${this.day}-${this.original?.revision}`+(this.page===2?'-page2':'');}
+ storageKey(){return `kpx-${tfMode?'tf':'energy'}-editor-v1-${this.day}-${this.original?.revision}`+(this.page===2?'-page2':'');}
  remember(){this.changed=true;this.history.push(clone(this.scene));if(this.history.length>40)this.history.shift();}
  async sprite(src){if(!this.sprites.has(src))this.sprites.set(src,await image(src));return this.sprites.get(src);}
- bounds(type='group'){if(type==='text')return {x:8,y:8,w:1904,h:1064};return this.page===2?{x:188,y:234,w:1648,h:210}:{x:0,y:90,w:1920,h:935};}
+ bounds(type='group'){if(type==='text')return {x:8,y:8,w:1904,h:1064};return tfMode?{x:190,y:225,w:1630,h:224}:this.page===2?{x:188,y:234,w:1648,h:210}:{x:0,y:90,w:1920,h:935};}
  constrain(g,type='group'){const b=this.bounds(type);const scale=Math.min(1,b.w/g.w,b.h/g.h);g.w*=scale;g.h*=scale;g.x=Math.max(b.x,Math.min(b.x+b.w-g.w,g.x));g.y=Math.max(b.y,Math.min(b.y+b.h-g.h,g.y));}
  objects(type){return this.scene?.[type==='text'?'texts':type==='group'?'groups':'boundaries']||[];}
  selectedObject(){return ['group','text'].includes(this.selected?.type)?this.objects(this.selected.type)[this.selected.index]:null;}
@@ -216,10 +220,10 @@ class ReportEditor {
  async load(day,version,token){
   this.clear();this.day=day;
   try{
-   const r=await reportFetch(`energy/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
+   const r=await reportFetch(`${reportRoot}/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
    if(!Array.isArray(data.groups)||!Array.isArray(data.boundaries)||!data.palette)throw Error('schema');
    data.palette={...data.palette,...editorSymbols};data.texts=Array.isArray(data.texts)?data.texts:[];
-   const bg=await image(`energy/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
+   const bg=await image(`${reportRoot}/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
    this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;
    try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=migrateAnomalyScene(data,saved);this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
    this.scene.texts=(Array.isArray(this.scene.texts)?this.scene.texts:[]).filter(g=>g&&typeof g.text==='string'&&(g.kind==='anomaly'||g.text.trim())&&g.text.length<=(g.kind==='anomaly'?500:200)&&['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0);this.scene.texts.forEach(g=>this.constrain(g,'text'));
@@ -233,7 +237,7 @@ class ReportEditor {
   const day=this.day||el('date').value;
   try{let output;if(edited&&this.scene){this.draw(false);output=document.createElement('canvas');output.width=1920;output.height=1080;output.getContext('2d').drawImage(this.canvas,0,0);}
    else{const src=el('page'+this.page).src;output=document.createElement('canvas');output.width=1920;output.height=1080;output.getContext('2d').drawImage(await image(src),0,0,1920,1080);}
-   const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`KPX_weather_${day}_0${this.page}${edited?'_edited':''}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+   const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${tfMode?'KPX_TF':'KPX_weather'}_${day}_0${this.page}${edited?'_edited':''}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
   }catch{el('status').textContent='PNG 저장에 실패했습니다. 이미지를 모두 불러온 뒤 다시 시도해 주세요.';}finally{this.draw();}
  }
 }
@@ -454,7 +458,7 @@ Object.assign(ReportEditor.prototype,{
  async loadSourceChoices(day,version,token){
   this.extraSources=[];this.sourcesError='';this.sourcesLoading=true;this.buildSourceChoices();const original=this.original;
   try{
-   const response=await reportFetch(`energy/${day}/sources.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
+   const response=await reportFetch(`${reportRoot}/${day}/sources.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error('sources');const data=await response.json();
    if(data.day!==day||!Array.isArray(data.sources))throw Error('date');
    if(token!==loadToken||this.day!==day||original!==this.original)return;
@@ -503,9 +507,9 @@ function installEditorUX(){
  });
 }
 
-const editors={1:new ReportEditor(1),2:new ReportEditor(2)};
+const editors=tfMode?{2:new ReportEditor(2)}:{1:new ReportEditor(1),2:new ReportEditor(2)};
 installEditorUX();
-function refreshControls(){const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('refreshImages').hidden=!imageryEndpoint;el('refreshImages').disabled=refreshing||!editors[1].scene||el('date').value!==today;}
+function refreshControls(){if(tfMode){el('refreshImages').hidden=true;return;}const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('refreshImages').hidden=!imageryEndpoint;el('refreshImages').disabled=refreshing||!editors[1].scene||el('date').value!==today;}
 el('refreshImages').onclick=async()=>{
  const ed=editors[1];if(refreshing||!ed.scene||!imageryEndpoint||el('refreshImages').disabled)return;const token=loadToken;refreshing=true;refreshControls();el('status').textContent='기상청에서 최신 공개 위성·레이더 영상을 확인하고 있습니다…';
  try{
@@ -516,18 +520,19 @@ el('refreshImages').onclick=async()=>{
 // Read the archived report for the selected date, never substitute a newer forecast.
 async function loadCityForecast(day,version,token){
  const panel=el('cityForecast'),host=el('cityForecastTable'),meta=el('cityForecastMeta');
- panel.hidden=false;host.replaceChildren();el('cityForecastWeights').textContent='';meta.textContent='도시별 예보를 불러오고 있습니다…';
+ panel.hidden=false;if(tfMode)el('tfSummary').hidden=true;host.replaceChildren();el('cityForecastWeights').textContent='';meta.textContent='도시별 예보를 불러오고 있습니다…';
  const cell=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
  const num=value=>Number.isFinite(value)?value.toFixed(1):'—';
  try{
-  const r=await reportFetch(`energy/${day}/report.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
+  const r=await reportFetch(`${reportRoot}/${day}/report.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error('report');const data=await r.json();if(token!==loadToken)return;
   if(data.date!==format(day)||!Array.isArray(data.forecast))throw Error('date');
+  if(tfMode){el('tfTemperature').textContent='(기온) '+(data.summary?.temperature||'—');el('tfWeather').textContent='(개황) '+(data.summary?.weather||'—');el('tfSummary').hidden=false;}
   const cities=['서울','인천','수원','원주','대전','대구','광주','부산'];
   const rows=new Map((data.forecast_table||data.forecast).map(r=>[r.date,r]));
-  const dates=Array.from({length:10},(_,i)=>new Date(Date.parse(data.date+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
+  const dates=tfMode?data.forecast.map(row=>row.date):Array.from({length:10},(_,i)=>new Date(Date.parse(data.date+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
   const tables=[];
-  for(let offset=0;offset<10;offset+=5){
+  for(let offset=0;offset<dates.length;offset+=5){
    const days=dates.slice(offset,offset+5),table=document.createElement('table');
    table.setAttribute('aria-label',`${days[0]}부터 5일간 도시별 예보`);
    const cols=document.createElement('colgroup');
@@ -535,8 +540,8 @@ async function loadCityForecast(day,version,token){
    const head=document.createElement('thead'),top=document.createElement('tr'),middle=document.createElement('tr'),bottom=document.createElement('tr');
    for(const [name,cls] of [['도시','city-name']]){const th=cell('th',name,cls);th.rowSpan=3;th.scope='col';top.append(th);}
    days.forEach((date,i)=>{
-    const dow=new Date(date+'T00:00:00Z').getUTCDay(),th=cell('th',date.slice(5).replace('-','/')+' ('+'일월화수목금토'[dow]+')'+(offset+i===0?' · 오늘':' 전망'),'day-start');
-    if(dow===0||dow===6)th.classList.add('weekend');th.colSpan=4;th.scope='colgroup';top.append(th);
+    const dow=new Date(date+'T00:00:00Z').getUTCDay(),th=cell('th',date.slice(5).replace('-','/')+' ('+'일월화수목금토'[dow]+')'+(tfMode?'':offset+i===0?' · 오늘':' 전망'),'day-start');
+    if(dow===0||dow===6)th.classList.add('weekend');if(tfMode){const src=rows.get(date)?.cities?.[cities[0]];if(src)th.append(document.createTextNode(' · '+(src.source==='short'?'단기':'중기')+' '+(src.issue_pm||'').slice(8)+'시'));}th.colSpan=4;th.scope='colgroup';top.append(th);
     for(const [label,cls] of [['기온','day-start'],['개황','']]){const h=cell('th',label,cls);h.colSpan=2;h.scope='colgroup';middle.append(h);}
     ['최고','최저','오전','오후'].forEach((label,j)=>{const h=cell('th',label,j===0?'day-start':'');h.scope='col';bottom.append(h);});
    });head.append(top,middle,bottom);table.append(head);const body=document.createElement('tbody');
@@ -544,12 +549,12 @@ async function loadCityForecast(day,version,token){
     const tr=document.createElement('tr');
     const th=cell('th',city,'city-name');th.scope='row';tr.append(th);
     for(const date of days){const record=rows.get(date)?.cities?.[city];
-     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min),'temp-min'));
+     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min)+(tfMode&&record?.issue_am!==record?.issue_pm?' (05시)':''),'temp-min'));
      const daily=record?.weather_resolution==='day'||(!record?.weather_resolution&&record?.source==='mid'&&dates.indexOf(date)>=8);
      for(const period of (daily?[0]:[0,1])){
       const text=record?.weather?.[period]||'',td=cell('td',text||'—','weather-text');
       const kind=/비|눈|소나기/.test(text)?'precip':/흐/.test(text)?'overcast':/구름\s*많/.test(text)?'cloudy':'';if(kind)td.classList.add('weather-'+kind);
-      if(daily){td.colSpan=2;if(text)td.append(cell('span','종일','day-label'));}
+      if(daily){td.colSpan=2;if(text)td.append(cell('span','종일','day-label'));}else if(tfMode&&period===0&&record?.issue_am!==record?.issue_pm){td.append(cell('span','05시','day-label'));}
       tr.append(td);
      }
     }body.append(tr);
@@ -560,15 +565,15 @@ async function loadCityForecast(day,version,token){
   }
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
-  meta.textContent=`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
+  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
 async function show(){
- const token=++loadToken,day=el('date').value;if(!/^\d{8}$/.test(day))return;for(const ed of Object.values(editors))ed.clear();refreshControls();
- const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
- const version=encodeURIComponent(index.updated_kst||'two-page-icons-1');loadCityForecast(day,version,token);for(const n of [1,2]){el('page'+n).src=window.ENERGY_PREVIEW?.images?.[`energy/${day}/0${n}.webp`]||`energy/${day}/0${n}.webp?v=${version}`;el('save'+n).hidden=false;}el('report').hidden=false;el('print').disabled=false;
- await Promise.all(Object.values(editors).map(ed=>ed.load(day,version,token)));if(token===loadToken)await window.energyShared?.load();if(token===loadToken){refreshControls();for(const ed of Object.values(editors)){el('figure'+ed.page).classList.add('report-preview-only');ed.node('palettePanel').hidden=true;ed.node('imageSettings').hidden=true;}if(window.ENERGY_PREVIEW){el('status').textContent='검토용 시안 · 2026-11-04 저장 자료 · 편집 내용은 운영 페이지에 반영되지 않습니다.';editors[1].node('edit').click();}}
+ const token=++loadToken,day=el('date').value;if(!slotValid(day))return;for(const ed of Object.values(editors))ed.clear();refreshControls();
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=tfMode?`${slotLabel(day)} 예보 기준 TF 주간전망 · 금요일 다음 주 / 월요일 이번 주`:`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
+ const version=encodeURIComponent(index.updated_kst||'two-page-icons-1');loadCityForecast(day,version,token);for(const n of (tfMode?[2]:[1,2])){el('page'+n).src=window.ENERGY_PREVIEW?.images?.[`${reportRoot}/${day}/0${n}.webp`]||`${reportRoot}/${day}/0${n}.webp?v=${version}`;el('save'+n).hidden=false;}el('report').hidden=false;el('print').disabled=false;
+ await Promise.all(Object.values(editors).map(ed=>ed.load(day,version,token)));if(token===loadToken)await window.energyShared?.load();if(token===loadToken){refreshControls();for(const ed of Object.values(editors)){el('figure'+ed.page).classList.add('report-preview-only');ed.node('palettePanel').hidden=true;ed.node('imageSettings').hidden=true;}if(window.ENERGY_PREVIEW&&!tfMode){el('status').textContent='검토용 시안 · 2026-11-04 저장 자료 · 편집 내용은 운영 페이지에 반영되지 않습니다.';editors[1].node('edit').click();}}
 }
 el('date').addEventListener('change',show);el('print').onclick=()=>window.print();
 window.addEventListener('beforeprint',()=>Object.values(editors).forEach(ed=>ed.draw(false)));window.addEventListener('afterprint',()=>Object.values(editors).forEach(ed=>ed.draw()));
@@ -586,7 +591,7 @@ function updatePublicationWarning(dates){
  if(missing)alert.textContent=
    `${parts.year}-${parts.month}-${parts.day} 07시 기준 에너지기상 보고서가 아직 발행되지 않았습니다. 최신 게시 자료는 ${format(dates[0])}입니다. 자동 재시도 결과를 확인해 주세요.`;
 }
-(async()=>{if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));await window.energyAccess?.ready;try{const r=await reportFetch('energy/index.json',{cache:'no-store'});if(!r.ok)throw Error('index');index=await r.json();const dates=index.dates.filter(d=>/^\d{8}$/.test(d));if(!dates.length){el('status').textContent='최근 30일 이내 게시된 자료가 없습니다.';return;}for(const d of dates){const o=document.createElement('option');o.value=d;o.textContent=format(d);el('date').append(o);}el('date').disabled=false;await show();updatePublicationWarning(dates);}catch{el('status').textContent='자료 목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.';}})();
+(async()=>{if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));await window.energyAccess?.ready;try{const r=await reportFetch(reportRoot+'/index.json',{cache:'no-store'});if(!r.ok)throw Error('index');index=await r.json();const dates=index.dates.filter(slotValid);if(!dates.length){el('status').textContent='최근 30일 이내 게시된 자료가 없습니다.';return;}for(const d of dates){const o=document.createElement('option');o.value=d;o.textContent=slotLabel(d);el('date').append(o);}el('date').disabled=false;await show();if(!tfMode)updatePublicationWarning(dates);}catch{el('status').textContent='자료 목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.';}})();
 
 
 

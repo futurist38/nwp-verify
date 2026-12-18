@@ -42,7 +42,7 @@ function saveReportPDF(all=false){
  if(selected.some(ed=>!ed?.scene)){el('status').textContent='보고서를 모두 불러온 뒤 다시 저장해 주세요.';return;}
  try{
   const pages=selected.map(ed=>{ed.finishInline?.(true);ed.draw(false);return Uint8Array.from(atob(ed.canvas.toDataURL('image/jpeg',.98).split(',')[1]),c=>c.charCodeAt(0));});
-  const url=URL.createObjectURL(reportPDFPages(pages)),a=document.createElement('a');a.href=url;a.download=`KPX_weather_${selected[0].day}_${all?'01-02':'0'+selected[0].page}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  const url=URL.createObjectURL(reportPDFPages(pages)),a=document.createElement('a');a.href=url;a.download=`${tfMode?'KPX_TF':'KPX_weather'}_${selected[0].day}_${all?'01-02':'0'+selected[0].page}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
  }catch{el('status').textContent='PDF를 저장하지 못했습니다. 다시 시도해 주세요.';}finally{selected.forEach(ed=>ed.draw());}
 }
 el('pdf').onclick=()=>saveReportPDF(false);

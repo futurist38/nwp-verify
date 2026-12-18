@@ -48,18 +48,29 @@
    return Number.isFinite(until)&&until>this.now()?until:0;
   }
   async read(day,page){
+   if(root.document?.documentElement.dataset.report==='tf'){
+    if(!/^\d{10}$/.test(day)||page!==2)throw new SharedError('invalid_tf_slot',400);
+    const session=await this.authenticate(false);if(!session)throw new SharedError('edit_unlock_required',403);
+    const rows=await this.request('/rest/v1/energy_tf_edits?slot=eq.'+day+'&select=version,payload,updated_at',{token:session.access_token});
+    return rows?.[0]||{version:0,payload:null,updated_at:null};
+   }
    if(![1,2].includes(page))throw new SharedError('invalid_page',400);
    const rows=await this.request('/rest/v1/energy_edits?day=eq.'+this.day(day)+'&page=eq.'+page+'&select=version,payload,updated_at');
    if(!Array.isArray(rows))throw new SharedError('invalid_response',502);
    return rows[0]||{version:0,payload:null,updated_at:null};
   }
   async save(day,page,version,payload){
+   if(root.document?.documentElement.dataset.report==='tf'){
+    if(!/^\d{10}$/.test(day)||page!==2||!Number.isSafeInteger(version)||version<0||payload?.schema!==1)throw new SharedError('invalid_tf_edit',400);
+    const session=await this.authenticate();return this.request('/rest/v1/rpc/energy_tf_save_edit',{method:'POST',token:session.access_token,body:{p_slot:day,p_expected_version:version,p_payload:payload}});
+   }
    if(![1,2].includes(page)||!Number.isSafeInteger(version)||version<0||payload?.schema!==1)throw new SharedError('invalid_edit',400);
    const s=await this.authenticate();
    return this.request('/rest/v1/rpc/energy_save_edit',{method:'POST',token:s.access_token,body:{p_day:this.day(day),p_page:page,p_expected_version:version,p_payload:payload}});
   }
   async imagery(kind,time){const s=await this.authenticate();return this.request('/functions/v1/energy-imagery',{method:'POST',token:s.access_token,body:{kind,time},timeout:55000});}
   async upload(day,blob){
+   if(root.document?.documentElement.dataset.report==='tf')day=day.slice(0,8);
    this.day(day);const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[blob.type];
    if(!ext||!blob.size||blob.size>2097152)throw new SharedError('image_type_or_size',400);
    const s=await this.authenticate(),hash=await root.crypto.subtle.digest('SHA-256',await blob.arrayBuffer());

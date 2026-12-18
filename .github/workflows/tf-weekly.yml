@@ -1,0 +1,89 @@
+name: TF weekly weather
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: KST forecast issue YYYYMMDDHH (Friday 14 or Monday 05/08)
+        required: true
+        type: string
+  schedule:
+    - cron: '3 5 * * 5'
+    - cron: '3 20 * * 0'
+    - cron: '3 23 * * 0'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tf-weekly.yml
+  pull_request:
+    paths:
+      - energy_runtime/tf_weekly.py
+      - energy_runtime/test_tf_weekly.py
+      - site/energy-weather*
+      - site/inline-edit.js
+      - site/energy-shared.js
+      - .github/workflows/tf-weekly.yml
+permissions:
+  contents: read
+concurrency:
+  group: tf-weekly-${{ github.event_name }}-${{ github.event.schedule || github.event.inputs.slot || github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+          pip install Pillow numpy scipy
+          python -m unittest discover -s energy_runtime -p 'test_tf_weekly.py' -v
+          node --check site/energy-weather.js
+          node --check site/inline-edit.js
+          node --check site/energy-shared.js
+  produce:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      TZ: Asia/Seoul
+      KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+      ENERGY_FORECAST_ARCHIVE: ${{ github.workspace }}/verification
+      PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+      PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+      TF_SLOT: ${{ inputs.slot }}
+      TF_SCHEDULE: ${{ github.event.schedule }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+          pip install Pillow numpy scipy
+      - name: Produce only when requested KMA issue is available
+        run: |
+          if [ -z "$TF_SLOT" ]; then
+            case "$TF_SCHEDULE" in
+              '3 5 * * 5') hour=14;;
+              '3 20 * * 0') hour=05;;
+              '3 23 * * 0') hour=08;;
+              '') hour=;;
+              *) exit 1;;
+            esac
+            if [ -n "$hour" ]; then
+              TF_SLOT="$(date +%Y%m%d)$hour"
+            else
+              # First deployment: generate the most recent elapsed TF issue.
+              TF_SLOT="$(python -c 'from datetime import datetime,timedelta; from zoneinfo import ZoneInfo; n=datetime.now(ZoneInfo("Asia/Seoul")); print(max(d for i in range(8) for h in (5,8,14) if ((d:=(n-timedelta(days=i)).replace(hour=h,minute=0,second=0,microsecond=0)).weekday(),h) in ((0,5),(0,8),(4,14)) and d<=n).strftime("%Y%m%d%H"))')"
+            fi
+          fi
+          git config user.name nwp-bot
+          git config user.email actions@users.noreply.github.com
+          python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
