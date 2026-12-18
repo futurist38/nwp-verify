@@ -17,43 +17,92 @@ def target_dates(day):
 def short_data(issue):
     return parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
 
+# City's ASOS grid, matching the existing vilage_d1 collection.
+GRID={'서울':(60,127),'인천':(54,125),'수원':(60,120),'원주':(77,122),'대전':(67,100),'대구':(89,90),'광주':(58,74),'부산':(98,76)}
+def grid_periods(items):
+    out={}
+    for day in sorted({k[:8] for k in items['SKY']}):
+        date=dt.datetime.strptime(day,'%Y%m%d').date().isoformat()
+        for period,cat in [('am','TMN'),('pm','TMX')]:
+            keys=[k for k in items['SKY'] if k.startswith(day) and (int(k[-2:])<12)==(period=='am') and k in items['PTY']]
+            temps=[v for k,v in items[cat].items() if k.startswith(day) and -80<=v<=65]
+            if not keys or not temps:continue
+            sky=Counter(int(items['SKY'][k]) for k in keys).most_common(1)[0][0]
+            texts={1:'맑음',3:'구름많음',4:'흐림'}
+            if sky not in texts:continue
+            precip={int(items['PTY'][k]) for k in keys}
+            if not precip.issubset({0,1,2,3,4,5,6,7}):continue
+            rain=bool(precip&{1,2,4,5,6});snow=bool(precip&{2,3,4,6,7})
+            suffix=' 눈비' if rain and snow else ' 눈' if snow else ' 비' if rain else ''
+            out.setdefault(date,{})[period]={'temperature':temps[0],'weather':texts[sky]+suffix}
+    return out
+
+def grid_city(city,issue):
+    nx,ny=GRID[city];cats=('TMN','TMX','SKY','PTY');items={c:{} for c in cats};page=1;seen=0
+    while True:
+        data=json.loads(request('/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst',
+            {'pageNo':page,'numOfRows':1300,'dataType':'JSON','base_date':issue[:8],'base_time':issue[8:]+'00','nx':nx,'ny':ny}))['response']
+        if str(data['header']['resultCode'])!='00':raise ValueError(f'grid issue not available {issue} {city}')
+        body=data['body'];batch=body['items']['item']
+        for item in batch:
+            if item['baseDate']+item['baseTime'][:2]!=issue:raise ValueError('unexpected grid issue')
+            cat=item['category']
+            if cat in items:
+                try:items[cat][item['fcstDate']+item['fcstTime'][:2]]=float(item['fcstValue'])
+                except (TypeError,ValueError):pass
+        seen+=len(batch)
+        if seen>=int(body.get('totalCount',seen)):break
+        if not batch or page>=20:raise ValueError('incomplete grid response')
+        page+=1
+    if not items['SKY'] or not items['PTY']:raise ValueError('empty grid issue')
+    return city,grid_periods(items)
+
 def collect(slot):
     stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
     if (stamp.weekday(),stamp.hour) not in [(4,14),(0,5),(0,8)]:
         raise ValueError('not a supported TF issuance')
     dates=target_dates(stamp.date())
-    issued=latest_issue(stamp); mid_issue=issued.strftime('%Y%m%d%H')
-    short=short_data(slot)
-    if not all(short[c] for c in CITIES):raise ValueError('requested short issue not received')
+    issued=latest_issue(stamp);mid_issue=issued.strftime('%Y%m%d%H')
+    # 05/11 land forecasts and 08/14 village forecasts are different products.
+    land_issue=slot[:8]+('11' if stamp.hour==14 else '05')
+    land=short_data(land_issue)
+    if not all(land[c] for c in CITIES):raise ValueError(f'land issue {land_issue} incomplete')
+    grid={}
+    if stamp.hour in (8,14):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            grid=dict(pool.map(lambda city:grid_city(city,slot),CITIES))
+        print(f'Grid issue {slot} received for {len(grid)} cities',flush=True)
     mid=mid_temperatures(issued)
     with ThreadPoolExecutor(max_workers=4) as pool:
         weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
-    fallback=None;rows=[]
+    rows=[];used=set();earlier=None
     for date in dates:
-        ds=date.isoformat();lead=(date-issued.date()).days;use_short=(date-stamp.date()).days<=3
-        cities={}
+        ds=date.isoformat();lead=(date-issued.date()).days;use_short=(date-stamp.date()).days<=3;cities={}
         for c in CITIES:
             if use_short:
-                parts=short[c].get(ds,{})
-                values=[];texts=[];sources=[]
+                values=[];texts=[];sources=[];kinds=[]
                 for period in ('am','pm'):
-                    item=parts.get(period,{})
-                    source=slot
-                    # An 08 issue may omit the already elapsed morning; preserve 05 forecast explicitly.
-                    if (item.get('temperature') is None or not item.get('weather')) and stamp.hour==8 and date==stamp.date() and period=='am':
-                        if fallback is None:fallback=short_data(slot[:8]+'05')
-                        item=fallback[c].get(ds,{}).get(period,{});source=slot[:8]+'05'
-                    values.append(item.get('temperature'));texts.append(item.get('weather'));sources.append(source)
-                lo,hi=values;resolution='half_day'
+                    item=grid.get(c,{}).get(ds,{}).get(period,{})
+                    if item.get('temperature') is not None and item.get('weather'):
+                        source=slot;kind='grid'
+                    else:
+                        item=land[c].get(ds,{}).get(period,{});source=land_issue;kind='land'
+                        if stamp.hour==14 and (item.get('temperature') is None or not item.get('weather')):
+                            if earlier is None:earlier=short_data(slot[:8]+'05')
+                            item=earlier[c].get(ds,{}).get(period,{});source=slot[:8]+'05'
+                    values.append(item.get('temperature'));texts.append(item.get('weather'));sources.append(source);kinds.append(kind)
+                lo,hi=values;resolution='half_day';used.update(sources)
             else:
                 item=mid[c].get(ds,{});lo,hi=item.get('min'),item.get('max')
                 w=weather[REGIONS[c]];texts=[w.get(f'wf{lead}{p}',w.get(f'wf{lead}')) for p in ('Am','Pm')]
-                sources=[mid_issue,mid_issue];resolution='half_day' if all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day'
-            if lo is None or hi is None or not all(texts):raise ValueError(f'incomplete {c} {ds}')
-            cities[c]={'min':lo,'max':hi,'weather':texts,'source':'short' if use_short else 'mid','weather_resolution':resolution,'issue_am':sources[0],'issue_pm':sources[1]}
+                sources=[mid_issue,mid_issue];kinds=['mid','mid'];resolution='half_day' if all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day'
+            if lo is None or hi is None or not all(texts):raise ValueError(f'incomplete {c} {ds} ({sources})')
+            cities[c]={'min':lo,'max':hi,'weather':texts,'source':'short' if use_short else 'mid','weather_resolution':resolution,'issue_am':sources[0],'issue_pm':sources[1],'product_am':kinds[0],'product_pm':kinds[1]}
         rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
+    if stamp.hour==8 and slot not in used:raise ValueError('08 village issue has no usable TF values')
     normals=json.loads((ROOT/'energy_normals.json').read_text())
-    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':slot,'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True}
+    print('TF short issues: '+','.join(sorted(used)),flush=True)
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True}
 
 def summary(rows):
     low=[r['min'] for r in rows]; high=[r['max'] for r in rows]
@@ -169,8 +218,9 @@ def main():
     dest=Path(args.out)/args.slot
     for attempt in range(5):
         try:data=collect(args.slot);break
-        except (ValueError,OSError,KeyError):
+        except (ValueError,OSError,KeyError,RuntimeError):
             if attempt==4:raise
+            print(f'TF forecast incomplete; retry {attempt+1}/4',flush=True)
             time.sleep(45)
     render(data,dest)
     if args.publish:publish(dest,args.slot)

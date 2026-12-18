@@ -14,6 +14,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/tf-weekly.yml
+      - energy_runtime/tf_weekly.py
   pull_request:
     paths:
       - energy_runtime/tf_weekly.py

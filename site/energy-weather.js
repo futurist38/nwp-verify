@@ -541,7 +541,7 @@ async function loadCityForecast(day,version,token){
    for(const [name,cls] of [['도시','city-name']]){const th=cell('th',name,cls);th.rowSpan=3;th.scope='col';top.append(th);}
    days.forEach((date,i)=>{
     const dow=new Date(date+'T00:00:00Z').getUTCDay(),th=cell('th',date.slice(5).replace('-','/')+' ('+'일월화수목금토'[dow]+')'+(tfMode?'':offset+i===0?' · 오늘':' 전망'),'day-start');
-    if(dow===0||dow===6)th.classList.add('weekend');if(tfMode){const src=rows.get(date)?.cities?.[cities[0]];if(src)th.append(document.createTextNode(' · '+(src.source==='short'?'단기':'중기')+' '+(src.issue_pm||'').slice(8)+'시'));}th.colSpan=4;th.scope='colgroup';top.append(th);
+    if(dow===0||dow===6)th.classList.add('weekend');if(tfMode){const src=rows.get(date)?.cities?.[cities[0]];if(src)th.append(document.createTextNode(' · '+(src.product_pm==='grid'?'동네':src.product_pm==='land'?'육상':src.source==='short'?'단기':'중기')+' '+(src.issue_pm||'').slice(8)+'시'));}th.colSpan=4;th.scope='colgroup';top.append(th);
     for(const [label,cls] of [['기온','day-start'],['개황','']]){const h=cell('th',label,cls);h.colSpan=2;h.scope='colgroup';middle.append(h);}
     ['최고','최저','오전','오후'].forEach((label,j)=>{const h=cell('th',label,j===0?'day-start':'');h.scope='col';bottom.append(h);});
    });head.append(top,middle,bottom);table.append(head);const body=document.createElement('tbody');
@@ -549,12 +549,12 @@ async function loadCityForecast(day,version,token){
     const tr=document.createElement('tr');
     const th=cell('th',city,'city-name');th.scope='row';tr.append(th);
     for(const date of days){const record=rows.get(date)?.cities?.[city];
-     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min)+(tfMode&&record?.issue_am!==record?.issue_pm?' (05시)':''),'temp-min'));
+     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min)+(tfMode&&record?.issue_am!==record?.issue_pm?' ('+record.issue_am.slice(8)+'시)':''),'temp-min'));
      const daily=record?.weather_resolution==='day'||(!record?.weather_resolution&&record?.source==='mid'&&dates.indexOf(date)>=8);
      for(const period of (daily?[0]:[0,1])){
       const text=record?.weather?.[period]||'',td=cell('td',text||'—','weather-text');
       const kind=/비|눈|소나기/.test(text)?'precip':/흐/.test(text)?'overcast':/구름\s*많/.test(text)?'cloudy':'';if(kind)td.classList.add('weather-'+kind);
-      if(daily){td.colSpan=2;if(text)td.append(cell('span','종일','day-label'));}else if(tfMode&&period===0&&record?.issue_am!==record?.issue_pm){td.append(cell('span','05시','day-label'));}
+      if(daily){td.colSpan=2;if(text)td.append(cell('span','종일','day-label'));}else if(tfMode&&period===0&&record?.issue_am!==record?.issue_pm){td.append(cell('span',record.issue_am.slice(8)+'시','day-label'));}
       tr.append(td);
      }
     }body.append(tr);
@@ -565,7 +565,7 @@ async function loadCityForecast(day,version,token){
   }
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
-  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
+  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
