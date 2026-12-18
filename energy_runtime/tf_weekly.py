@@ -146,7 +146,7 @@ def publish(dest,slot):
             # Both Friday and Monday versions are immutable baselines keyed by exact issue.
             slots.add(slot);manifest={'dates':sorted((s for s in slots if s[:8]>=cutoff),reverse=True),'updated_kst':dt.datetime.now(KST).isoformat(),'automatic_generation':True}
             put('energy_tf/index.json',git('hash-object','-w','--stdin',input=json.dumps(manifest)))
-            for path in ('energy-weather-tf.html','energy-weather.html','energy-weather.js','inline-edit.js'):
+            for path in ('energy-weather-tf.html','energy-weather.html','energy-weather.js','inline-edit.js','energy-shared.js'):
                 put(path,git('hash-object','-w','site/'+path))
             tree=git('write-tree',env=env);commit=git('commit-tree',tree,'-m','TF weekly weather '+slot)
             if subprocess.run(['git','push',f'--force-with-lease=refs/heads/site-data:{base}','origin',commit+':refs/heads/site-data']).returncode==0:
