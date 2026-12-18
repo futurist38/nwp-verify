@@ -7,9 +7,9 @@ on:
         required: true
         type: string
   schedule:
-    - cron: '3 5 * * 5'
-    - cron: '3 20 * * 0'
-    - cron: '3 23 * * 0'
+    - cron: '12 5 * * 5'
+    - cron: '12 20 * * 0'
+    - cron: '12 23 * * 0'
   push:
     branches: [main]
     paths:
@@ -30,6 +30,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +46,7 @@ jobs:
           node --check site/inline-edit.js
           node --check site/energy-shared.js
   produce:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: always() && needs.test.result == 'skipped' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: test
     permissions:
       contents: write
@@ -72,18 +73,12 @@ jobs:
         run: |
           if [ -z "$TF_SLOT" ]; then
             case "$TF_SCHEDULE" in
-              '3 5 * * 5') hour=14;;
-              '3 20 * * 0') hour=05;;
-              '3 23 * * 0') hour=08;;
-              '') hour=;;
+              '12 5 * * 5') hour=14;;
+              '12 20 * * 0') hour=05;;
+              '12 23 * * 0') hour=08;;
               *) exit 1;;
             esac
-            if [ -n "$hour" ]; then
-              TF_SLOT="$(date +%Y%m%d)$hour"
-            else
-              # First deployment: generate the most recent elapsed TF issue.
-              TF_SLOT="$(python -c 'from datetime import datetime,timedelta; from zoneinfo import ZoneInfo; n=datetime.now(ZoneInfo("Asia/Seoul")); print(max(d for i in range(8) for h in (5,8,14) if ((d:=(n-timedelta(days=i)).replace(hour=h,minute=0,second=0,microsecond=0)).weekday(),h) in ((0,5),(0,8),(4,14)) and d<=n).strftime("%Y%m%d%H"))')"
-            fi
+            TF_SLOT="$(date +%Y%m%d)$hour"
           fi
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
