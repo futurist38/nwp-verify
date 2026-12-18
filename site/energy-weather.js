@@ -520,13 +520,14 @@ el('refreshImages').onclick=async()=>{
 // Read the archived report for the selected date, never substitute a newer forecast.
 async function loadCityForecast(day,version,token){
  const panel=el('cityForecast'),host=el('cityForecastTable'),meta=el('cityForecastMeta');
- panel.hidden=false;host.replaceChildren();el('cityForecastWeights').textContent='';meta.textContent='도시별 예보를 불러오고 있습니다…';
+ panel.hidden=false;if(tfMode)el('tfSummary').hidden=true;host.replaceChildren();el('cityForecastWeights').textContent='';meta.textContent='도시별 예보를 불러오고 있습니다…';
  const cell=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
  const num=value=>Number.isFinite(value)?value.toFixed(1):'—';
  try{
   const r=await reportFetch(`${reportRoot}/${day}/report.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error('report');const data=await r.json();if(token!==loadToken)return;
   if(data.date!==format(day)||!Array.isArray(data.forecast))throw Error('date');
+  if(tfMode){el('tfTemperature').textContent='(기온) '+(data.summary?.temperature||'—');el('tfWeather').textContent='(개황) '+(data.summary?.weather||'—');el('tfSummary').hidden=false;}
   const cities=['서울','인천','수원','원주','대전','대구','광주','부산'];
   const rows=new Map((data.forecast_table||data.forecast).map(r=>[r.date,r]));
   const dates=tfMode?data.forecast.map(row=>row.date):Array.from({length:10},(_,i)=>new Date(Date.parse(data.date+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
@@ -564,7 +565,7 @@ async function loadCityForecast(day,version,token){
   }
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
-  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
+  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
