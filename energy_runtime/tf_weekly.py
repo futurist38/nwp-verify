@@ -141,7 +141,7 @@ def render(data,dest):
     for i,(r,cx) in enumerate(zip(rows,xs)):
         date=dt.date.fromisoformat(r['date'])
         label(cx,32,f'{date.month}/{date.day}({DOW[date.weekday()]})',35,'#ff0000' if (date.month,date.day) in [(12,25),(1,1),(3,1),(5,5),(6,6),(8,15),(10,3),(10,9)] else '#111111')
-        states=[];exceptions=[];precips=set()
+        states=[];exceptions=[];precips=set();exception_periods=set()
         for p in range(2):
             texts={c:r['cities'][c]['weather'][p] for c in CITIES}
             parsed={c:state_from(t) for c,t in texts.items()}
@@ -152,7 +152,7 @@ def render(data,dest):
             states.append(common)
             for area,cs in AREAS.items():
                 if any(parsed[c]['precip'] for c in cs) and not common['precip']:
-                    exceptions.append(area);precips.update(parsed[c]['precip'] for c in cs if parsed[c]['precip'])
+                    exception_periods.add(p);exceptions.append(area);precips.update(parsed[c]['precip'] for c in cs if parsed[c]['precip'])
         layer=Image.new('RGBA',im.size)
         note=None
         if exceptions:
@@ -160,11 +160,12 @@ def render(data,dest):
             note=precip+' '+'·'.join(dict.fromkeys(exceptions))
         # Keep the regional annotation beside the weather icons, editable independently.
         nw=min(152,max(88,d.textlength(note,font=font(24))+16)) if note else 0
-        group(layer,states,cx-nw/2 if note else cx,122,maxwidth=cw-22-nw,size=82,tag=f'day{i}')
+        note_left=exception_periods=={0}
+        group(layer,states,cx+(nw/2 if note_left else -nw/2) if note else cx,122,maxwidth=cw-22-nw,size=82,tag=f'day{i}')
         bbox=layer.getbbox();b=io.BytesIO();layer.crop(bbox).save(b,format='PNG')
         groups.append(dict(id=f'day{i}',x=bbox[0],y=bbox[1],w=bbox[2]-bbox[0],h=bbox[3]-bbox[1],src=uri(b.getvalue())))
         if note:
-            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx+cw/2-nw-10),y=101,w=float(nw),h=42))
+            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx-cw/2+10 if note_left else cx+cw/2-nw-10),y=101,w=float(nw),h=42))
     # Reference layout: compact legend inside the graph; no title, footnote or summary in the raster.
     for x,color,s in [(750,'#f1d9d9','최고기온 평년범위'),(1049,'#d9e4f0','최저기온 평년범위')]:
         d.rectangle((x,209,x+40,225),fill=color);label(x+49,218,s,28,'#444444','lm')
