@@ -58,7 +58,7 @@ def collect(slot):
 def summary(rows):
     low=[r['min'] for r in rows]; high=[r['max'] for r in rows]
     delta=high[-1]-high[0]; trend='후반 낮기온 상승 예상' if delta>=2 else '후반 낮기온 하락 예상' if delta<=-2 else '낮기온 큰 변동 없을 전망'
-    temp=f'전국가중 최저 {min(low):.1f}~{max(low):.1f}℃, 최고 {min(high):.1f}~{max(high):.1f}℃, {trend}'
+    temp=f'최저 {min(low):.1f}~{max(low):.1f}℃, 최고 {min(high):.1f}~{max(high):.1f}℃, {trend}'
     wet=[]
     for r in rows:
         day=dt.date.fromisoformat(r['date']);areas=[]
@@ -68,6 +68,9 @@ def summary(rows):
     sky=Counter(state_from(t)['sky'] for r in rows for c in CITIES for t in r['cities'][c]['weather']).most_common(1)[0][0]
     main={'clear':'맑은 날씨 우세','sun_cloud_b':'구름많은 날씨 우세','cloudy':'흐린 날씨 우세'}[sky]
     weather=main+(' 예상, '+', '.join(wet)+' 비·눈 가능성' if wet else ' 예상, 8대도시 강수 예보 없음')
+    if len(weather)>50:
+        days='·'.join(x[0] for x in wet)
+        weather=f'{main} 예상, {days}요일 일부 지역 비·눈 가능성'
     return {'temperature':temp,'weather':weather}
 
 def render(data,dest):
@@ -136,7 +139,7 @@ def publish(dest,slot):
             slots={p.split('/')[1] for p in paths if len(p.split('/'))>2 and p.split('/')[1].isdigit()}
             for p in paths:
                 parts=p.split('/')
-                if len(parts)>2 and parts[1][:8]<cutoff:git('update-index','--force-remove',p,env=env)
+                if len(parts)>2 and parts[1].isdigit() and parts[1][:8]<cutoff:git('update-index','--force-remove',p,env=env)
             def put(path,sha):git('update-index','--add','--cacheinfo','100644',sha,path,env=env)
             for p in dest.iterdir():
                 if p.is_file():put('energy_tf/'+slot+'/'+p.name,git('hash-object','-w',str(p)))
