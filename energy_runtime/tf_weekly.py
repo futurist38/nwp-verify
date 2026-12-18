@@ -77,7 +77,7 @@ def render(data,dest):
     if not ASSETS.exists():
         with zipfile.ZipFile(ROOT/'energy_assets.zip') as z:z.extractall(ASSETS)
     rows=data['forecast']; norms=data['normals']; data['summary']=summary(rows)
-    im=Image.new('RGB',(1920,1080),'white');d=ImageDraw.Draw(im);labels=[];groups=[];texts=[]
+    im=Image.new('RGB',(1920,1080),'white');d=ImageDraw.Draw(im);labels=[];groups=[];annotations=[]
     def label(x,y,s,size=30,color='black',anchor='mm'):
         labels.append(dict(x=float(x),y=float(y),text=s,size=size,color=color,anchor=anchor,bold=True))
     def uri(raw):return 'data:image/png;base64,'+base64.b64encode(raw).decode()
@@ -106,7 +106,7 @@ def render(data,dest):
             precip='눈비' if 'snow_rain_a' in precips or ('rain' in precips and 'snow' in precips) else '눈' if 'snow' in precips else '비'
             note=precip+' · '+'·'.join(dict.fromkeys(exceptions))
             w=min(cw-18,max(100,d.textlength(note,font=font(25))+24))
-            texts.append(dict(id=f'local-{i}',text=note,x=float(cx-w/2),y=384,w=float(w),h=54))
+            annotations.append(dict(id=f'local-{i}',text=note,x=float(cx-w/2),y=384,w=float(w),h=54))
     vals=[r[k] for r in rows for k in ('min','max')]+[n[k][v] for n in norms for k in ('min','max') for v in ('upper','lower')]
     vmin=min(vals)-2;vmax=max(vals)+2
     def yy(v):return 800-(v-vmin)/(vmax-vmin)*285
@@ -127,10 +127,10 @@ def render(data,dest):
         label(235,y,content,size,'black','lm')
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
-    editor={'groups':groups,'boundaries':[],'panels':[],'texts':texts,'labels':labels,'background':'background2.webp','width':1920,'height':1080,'revision':1,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
+    editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':1920,'height':1080,'revision':1,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
     for g in groups:
         sprite=Image.open(io.BytesIO(base64.b64decode(g['src'].split(',')[1])));im.paste(sprite,(g['x'],g['y']),sprite)
-    for t in texts:
+    for t in annotations:
         d.rectangle((t['x'],t['y'],t['x']+t['w'],t['y']+t['h']),fill='white',outline='black',width=3)
         size=25
         while size>15 and d.textlength(t['text'],font=font(size))>t['w']-12:size-=1
