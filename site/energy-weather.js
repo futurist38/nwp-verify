@@ -1,5 +1,5 @@
 'use strict';
-const tfMode=document.documentElement.dataset.report==='tf';
+const tfMode=document.documentElement?.dataset?.report==='tf';
 const reportRoot=tfMode?'energy_tf':'energy';
 const slotValid=s=>tfMode?/^\d{10}$/.test(s):/^\d{8}$/.test(s);
 const reportFetch=(url,opts)=>window.ENERGY_PREVIEW?.data?.[url.split('?')[0]]?Promise.resolve({ok:true,json:async()=>clone(window.ENERGY_PREVIEW.data[url.split('?')[0]])}):fetch(url,opts);
