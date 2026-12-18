@@ -34,13 +34,15 @@ class WeeklyTest(unittest.TestCase):
             with Image.open(dest/'02.webp') as image:self.assertEqual(image.size,(1920,620))
             ed=json.loads((dest/'editor2.json').read_text())
             self.assertEqual(len(ed['groups']),5)
-            self.assertEqual(ed['revision'],3)
+            self.assertEqual(ed['revision'],4)
             for i,t in enumerate(ed['texts']):
                 g=ed['groups'][i]
                 self.assertGreaterEqual(t['y'],g['y']+g['h'])
                 self.assertGreater(t['y']+t['h'],182)
+                self.assertEqual(t['h'],42)
                 center=t['x']+t['w']/2
                 self.assertTrue(center<g['x']+g['w']/2 if i==0 else center>g['x']+g['w']/2)
 if __name__=='__main__':unittest.main()
+
 
 
