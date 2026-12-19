@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_fcstdiff",
+  "label": "기상청 예보변화",
+  "kind": "forecast",
+  "issue": null,
+  "started_kst": "2026-12-20T06:46:09+09:00",
+  "ended_kst": "2026-12-20T06:58:50+09:00",
+  "duration_s": 761.6,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[예보변화] 2026121917(어제 17시) → 2026122005(오늘 5시)\n[예보변화] 2026122005 STN245 수신 실패: 단기예보 수신 실패(2026122005 58,83): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261220&base_time=0500&nx=58&ny=83&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f3f965e63c0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[예보변화] 2026122005: 시간 상한 도달 — 남은 지점은 다음 실행에\n[예보변화] 2026122005: 재사용 0, 조회 79, 수신 78, 미완료 19지점, 760.73초\n[예보변화] 2026121917: 시간 상한 도달 — 남은 지점은 다음 실행에\n[예보변화] 2026121917: 재사용 0, 조회 0, 수신 0, 미완료 97지점, 0.00초\n[예보변화] 발표 자료 부족 — 중단",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "50540094250",
+  "run_attempt": "1"
+}
