@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim_upper",
+  "label": "KIM 상층",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-19T16:05:22+09:00",
+  "ended_kst": "2026-12-19T16:14:12+09:00",
+  "duration_s": 530.2,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[KIM-NC]  실패: hgt/850 hf=0: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=hgt&level=850&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121900&hf=0&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f51d8b66330>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=8)'))\n[KIM-NC]  실패: hgt/700 hf=0: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=hgt&level=700&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121900&hf=0&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f51d8b66b10>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=8)'))\n[KIM-NC]  실패: rh/700 hf=0: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=rh&level=700&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121900&hf=0&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f51d8b672c0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=8)'))\n[KIM-NC]  실패: v/500 hf=0: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=v&level=500&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121900&hf=0&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f51d8bb86b0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=8)'))\n[KIM-NC]  실패: u/925 hf=6: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_xy_txt2?group=KIMG&nwp=NE57&data=P&name=u&level=925&map=S&sub=1201%2C1321%2C1801%2C1741&tmfc=2026121900&hf=6&disp=A&help=1&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f51d8bb9160>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=8)'))\n[KIM-NC] 시간 상한 8.0분 — 남은 요청 취소\n[KIM-NC] 수신 101건 성공 / 15건 실패, 481초\n[KIM-NC] 수신 실패: 완결 관문 실패 — 상층 결손(≤48h) [0, 6, 12, 36, 42, 48], 상층 확보 3/13, 지상장 결손(≤72h) [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72], 지상장 확보 0/35 → 파일 미생성",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "50457047238",
+  "run_attempt": "1"
+}

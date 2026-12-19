@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-19T15:59:55+09:00",
+  "ended_kst": "2026-12-19T16:01:44+09:00",
+  "duration_s": 109.1,
+  "status": "failed",
+  "summary": "수신 작업 실패",
+  "detail": "[KIM-NC] 탐색 실패: 2026121900 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121818 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121812 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121906 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121900 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121818 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 탐색 실패: 2026121812 hf=120: t2m/0 hf=120: HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ01/cgi-bin/url/nph-kim_nc_x\n[KIM-NC] 수신 실패: KIM 최신 4개 런 hf=120 조회 실패 — 기존 격자 유지",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "50457047238",
+  "run_attempt": "1"
+}
