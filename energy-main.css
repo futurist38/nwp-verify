@@ -1,0 +1,695 @@
+/* 에너지기상 메인 탭(V2) — 외부 CDN 없이 플랫폼 자체 스타일로 동작 (회사 폐쇄망·PC 오프라인 호환) */
+#tabs .em-report-link {
+  align-self: center;
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #1f2937;
+  text-decoration: underline;
+  text-decoration-color: #cbd5e1;
+  text-underline-offset: 4px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+#tabs .em-report-link:hover {
+  background: #e9eef6;
+  text-decoration-color: #2a6fd6;
+  color: #1a5fb4;
+}
+#tabs .em-nav-sep {
+  width: 1px;
+  height: 20px;
+  background: #d0d7e2;
+  align-self: center;
+  margin: 0 3px;
+}
+
+#tab-energy {
+  font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", "NanumGothic", "Apple SD Gothic Neo", sans-serif;
+  color: #0f172a;
+}
+#tab-energy h2,
+#tab-energy h3 {
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: #0f172a;
+}
+
+.em-root {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.em-card {
+  background: #ffffff;
+  border: 1px solid #dfe5ef;
+  border-radius: 12px;
+  padding: 13px 15px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.em-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+}
+.em-toolbar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #475569;
+}
+.em-pill-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 세그먼트 버튼 그룹 공통 */
+.em-seg {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.em-seg button {
+  border: none;
+  border-left: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.em-seg button:first-child {
+  border-left: none;
+}
+.em-seg button:hover:not(:disabled):not(.on) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.em-seg button.on {
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 700;
+}
+.em-seg button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  background: #f8fafc;
+}
+
+/* ① 조건부 육상 기상특보 1줄 배너 (평시 display:none = 0px) */
+.em-warning-strip {
+  background: #ffffff;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  border-left: 4px solid #d97706;
+  border-radius: 11px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.em-warning-strip.severe {
+  border-color: rgba(37, 99, 235, 0.48);
+  border-left-color: #2563eb;
+}
+.em-warning-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.em-warning-left,
+.em-warning-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.em-badge-warn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 12px;
+  background: #d97706;
+  color: #ffffff;
+}
+.em-badge-warn.severe {
+  background: #2563eb;
+}
+.em-chip-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+.em-chip-cold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+.em-chip-hot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  background: rgba(225, 29, 72, 0.14);
+  color: #be123c;
+}
+.em-chip-pre {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1px dashed #94a3b8;
+}
+
+/* 1. 10일 예보 변화 캘린더 띠 */
+.em-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.em-sec-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.em-sec-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+.em-muted {
+  color: #64748b;
+  font-size: 12px;
+}
+.em-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.em-day-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (min-width: 860px) {
+  .em-day-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+.em-tile {
+  border-radius: 11px;
+  padding: 8px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s;
+  font-variant-numeric: tabular-nums;
+}
+.em-tile:hover {
+  border-color: #60a5fa;
+}
+.em-tile-selected {
+  border-color: #2563eb !important;
+  background: rgba(37, 99, 235, 0.07) !important;
+  box-shadow: 0 0 0 1.5px rgba(37, 99, 235, 0.35);
+}
+.em-tile-skywarn {
+  border-color: rgba(245, 158, 11, 0.88) !important;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.42);
+}
+.em-tile-skyclear {
+  border-color: rgba(16, 185, 129, 0.88) !important;
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.40);
+}
+.em-slot-worse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1.4px solid rgba(245, 158, 11, 0.85);
+  padding: 1px 2px;
+}
+.em-slot-better {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1.4px solid rgba(16, 185, 129, 0.85);
+  padding: 1px 2px;
+}
+.em-tile-date {
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.em-today-badge {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(13, 148, 136, 0.15);
+  color: #0f766e;
+  font-weight: 800;
+  font-size: 10px;
+}
+.em-tile-icons {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.em-tile-temp {
+  font-size: 11.8px;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.em-tile-delta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.em-badge-new {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+/* 2. 메인 7:5 비주얼 영역 */
+.em-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+}
+@media (min-width: 1060px) {
+  .em-main-grid {
+    grid-template-columns: minmax(0, 6.4fr) minmax(0, 5.6fr);
+  }
+}
+
+.em-stage-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.em-left-card {
+  justify-content: flex-start;
+}
+.em-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10b981;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.em-sw {
+  display: inline-block;
+  width: 11px;
+  height: 9px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  margin-right: 3px;
+}
+.em-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+.em-chart-box {
+  width: 100%;
+  overflow-x: auto;
+}
+.em-chart-svg {
+  width: 100%;
+  min-width: 580px;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+.em-footnote {
+  font-size: 11.8px;
+  color: #64748b;
+  line-height: 1.48;
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 지도 영역 */
+.em-nav-day-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.em-nav-day-btn:hover {
+  background: #f1f5f9;
+}
+.em-map-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.em-map-svg {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+.em-wind-map-svg {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+.em-wind-empty-overlay {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  padding: 15px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.em-region-wrap {
+  padding-top: 9px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.em-region-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (min-width: 560px) {
+  .em-region-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.em-region-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (min-width: 560px) {
+  .em-region-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.em-mini-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 9px;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  background: #ffffff;
+}
+.em-mini-card.rest {
+  background: #f8fafc;
+  color: #64748b;
+}
+.em-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.em-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 3. 하단 [총수요 · 태양광 · 풍력 · 종합] 4칸 요약 */
+.em-copy-btn {
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  cursor: pointer;
+}
+.em-copy-btn:hover {
+  background: #f1f5f9;
+}
+.em-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+@media (min-width: 640px) {
+  .em-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1180px) {
+  .em-summary-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.em-sum-card {
+  border: 1px solid #dfe5ef;
+  border-radius: 11px;
+  background: #ffffff;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.em-accent-blue { border-top: 4px solid #2563eb; }
+.em-accent-rose { border-top: 4px solid #e11d48; }
+.em-accent-amber { border-top: 4px solid #f59e0b; }
+.em-accent-emerald { border-top: 4px solid #10b981; }
+.em-accent-teal { border-top: 4px solid #0d9488; }
+.em-accent-slate { border-top: 4px solid #94a3b8; }
+
+.em-sum-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.em-sum-badge {
+  font-size: 11.8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.em-badge-primary { background: #2563eb; color: #ffffff; }
+.em-badge-neutral { background: #f1f5f9; color: #0f172a; }
+.em-badge-amber { background: rgba(245, 158, 11, 0.16); color: #92400e; border: 1px solid rgba(245, 158, 11, 0.35); }
+.em-badge-teal { background: rgba(13, 148, 136, 0.15); color: #115e59; border: 1px solid rgba(13, 148, 136, 0.32); }
+
+.em-sum-lead {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.48;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.em-sum-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.52;
+  margin: 0;
+}
+.em-sum-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.em-sum-dt {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.em-sum-dd {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  color: #0f172a;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.em-nw {
+  white-space: nowrap;
+}
+
+/* 상세 수치표 (style.css 전역 table 스타일 덮어쓰기) */
+.em-details {
+  margin-top: 10px;
+}
+.em-details summary {
+  font-size: 12px;
+  color: #64748b;
+  cursor: pointer;
+  user-select: none;
+}
+.em-details summary:hover {
+  color: #0f172a;
+}
+.em-tables-wrap {
+  overflow-x: auto;
+  padding-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#tab-energy table.em-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: normal;
+}
+#tab-energy table.em-table th,
+#tab-energy table.em-table td {
+  border: none;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 6px 8px;
+  text-align: left;
+  background: transparent;
+  position: static;
+  font-variant-numeric: tabular-nums;
+}
+#tab-energy table.em-table thead th {
+  color: #64748b;
+  font-weight: 700;
+}
+#tab-energy table.em-table tfoot td {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+/* 색상 유틸 */
+.em-blue { color: #2563eb; }
+.em-rose { color: #e11d48; }
+.em-amber { color: #d97706; }
+.em-emerald { color: #059669; }
+.em-teal { color: #0d9488; }
+.em-slate { color: #64748b; }
+
+/* 오늘 01~24시 상·하 패널 동기화 플로팅 툴팁 */
+.em-kmaf-tip {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.48;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  max-width: 320px;
+}

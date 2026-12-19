@@ -1,0 +1,2126 @@
+{
+  "date": "2026-12-09",
+  "publication_kst": "2026-12-09T07:00:00+09:00",
+  "forecast": [
+    {
+      "date": "2026-12-09",
+      "cities": {
+        "서울": {
+          "min": 6.2,
+          "max": 8.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 6.4,
+          "max": 7.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 7.5,
+          "max": 9.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 5.9,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비/눈",
+            "흐리고 비/눈"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 7.7,
+          "max": 8.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 8.6,
+          "max": 10.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 8.9,
+          "max": 11.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 10.5,
+          "max": 12.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 7.7,
+      "max": 9.2
+    },
+    {
+      "date": "2026-12-10",
+      "cities": {
+        "서울": {
+          "min": 3.0,
+          "max": 6.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 4.0,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 3.0,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 3.0,
+          "max": 6.0,
+          "weather": [
+            "흐리고 비/눈",
+            "흐리고 가끔 비/눈"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 5.0,
+          "max": 8.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 6.0,
+          "max": 10.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 7.0,
+          "max": 11.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 9.0,
+          "max": 12.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 5.0,
+      "max": 8.2
+    },
+    {
+      "date": "2026-12-11",
+      "cities": {
+        "서울": {
+          "min": 2.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 3.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 2.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 3.0,
+          "max": 9.0,
+          "weather": [
+            "흐리고 한때 비/눈",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 4.0,
+          "max": 9.0,
+          "weather": [
+            "흐림",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 5.0,
+          "max": 12.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 6.0,
+          "max": 10.0,
+          "weather": [
+            "구름많음",
+            "흐림"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 7.0,
+          "max": 13.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 3.8,
+      "max": 9.7
+    },
+    {
+      "date": "2026-12-12",
+      "cities": {
+        "서울": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 8.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 9.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 1.0,
+          "max": 12.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 1.0,
+          "max": 11.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 5.0,
+          "max": 14.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 1.2,
+      "max": 9.4
+    },
+    {
+      "date": "2026-12-13",
+      "cities": {
+        "서울": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 6.0,
+          "max": 14.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 1.6,
+      "max": 9.2
+    },
+    {
+      "date": "2026-12-14",
+      "cities": {
+        "서울": {
+          "min": -1.0,
+          "max": 5.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": -2.0,
+          "max": 4.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 2.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 6.0,
+          "max": 12.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 0.9,
+      "max": 7.2
+    },
+    {
+      "date": "2026-12-15",
+      "cities": {
+        "서울": {
+          "min": -3.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": -2.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -3.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -2.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": -2.0,
+          "max": 8.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 0.0,
+          "max": 10.0,
+          "weather": [
+            "맑음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 4.0,
+          "max": 10.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": -0.9,
+      "max": 7.9
+    },
+    {
+      "date": "2026-12-16",
+      "cities": {
+        "서울": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대구": {
+          "min": 1.0,
+          "max": 10.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "부산": {
+          "min": 5.0,
+          "max": 13.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        }
+      },
+      "min": 0.8,
+      "max": 8.9
+    },
+    {
+      "date": "2026-12-17",
+      "cities": {
+        "서울": {
+          "min": 1.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "인천": {
+          "min": 2.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "수원": {
+          "min": 2.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "원주": {
+          "min": 2.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대전": {
+          "min": 2.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대구": {
+          "min": 4.0,
+          "max": 10.0,
+          "weather": [
+            "흐리고 한때 비/눈",
+            "흐리고 한때 비/눈"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "광주": {
+          "min": 5.0,
+          "max": 10.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "부산": {
+          "min": 8.0,
+          "max": 12.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        }
+      },
+      "min": 3.2,
+      "max": 8.0
+    }
+  ],
+  "forecast_table": [
+    {
+      "date": "2026-12-09",
+      "cities": {
+        "서울": {
+          "min": 6.2,
+          "max": 8.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 6.4,
+          "max": 7.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 7.5,
+          "max": 9.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 5.9,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비/눈",
+            "흐리고 비/눈"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 7.7,
+          "max": 8.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 8.6,
+          "max": 10.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 8.9,
+          "max": 11.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 10.5,
+          "max": 12.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 7.7,
+      "max": 9.2
+    },
+    {
+      "date": "2026-12-10",
+      "cities": {
+        "서울": {
+          "min": 3.0,
+          "max": 6.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 4.0,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 3.0,
+          "max": 7.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 3.0,
+          "max": 6.0,
+          "weather": [
+            "흐리고 비/눈",
+            "흐리고 가끔 비/눈"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 5.0,
+          "max": 8.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 6.0,
+          "max": 10.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 7.0,
+          "max": 11.0,
+          "weather": [
+            "흐리고 비",
+            "흐리고 한때 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 9.0,
+          "max": 12.0,
+          "weather": [
+            "흐리고 가끔 비",
+            "흐리고 가끔 비"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 5.0,
+      "max": 8.2
+    },
+    {
+      "date": "2026-12-11",
+      "cities": {
+        "서울": {
+          "min": 2.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 3.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 2.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 3.0,
+          "max": 9.0,
+          "weather": [
+            "흐리고 한때 비/눈",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 4.0,
+          "max": 9.0,
+          "weather": [
+            "흐림",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 5.0,
+          "max": 12.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 6.0,
+          "max": 10.0,
+          "weather": [
+            "구름많음",
+            "흐림"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 7.0,
+          "max": 13.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 3.8,
+      "max": 9.7
+    },
+    {
+      "date": "2026-12-12",
+      "cities": {
+        "서울": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 8.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 9.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 1.0,
+          "max": 12.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 1.0,
+          "max": 11.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 5.0,
+          "max": 14.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "short",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 1.2,
+      "max": 9.4
+    },
+    {
+      "date": "2026-12-13",
+      "cities": {
+        "서울": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 6.0,
+          "max": 14.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 1.6,
+      "max": 9.2
+    },
+    {
+      "date": "2026-12-14",
+      "cities": {
+        "서울": {
+          "min": -1.0,
+          "max": 5.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": -2.0,
+          "max": 4.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 2.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 9.0,
+          "weather": [
+            "구름많음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 6.0,
+          "max": 12.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": 0.9,
+      "max": 7.2
+    },
+    {
+      "date": "2026-12-15",
+      "cities": {
+        "서울": {
+          "min": -3.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "인천": {
+          "min": -2.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "수원": {
+          "min": -3.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "원주": {
+          "min": -2.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대전": {
+          "min": -2.0,
+          "max": 8.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "대구": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "구름많음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "광주": {
+          "min": 0.0,
+          "max": 10.0,
+          "weather": [
+            "맑음",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        },
+        "부산": {
+          "min": 4.0,
+          "max": 10.0,
+          "weather": [
+            "맑음",
+            "구름많음"
+          ],
+          "source": "mid",
+          "weather_resolution": "half_day"
+        }
+      },
+      "min": -0.9,
+      "max": 7.9
+    },
+    {
+      "date": "2026-12-16",
+      "cities": {
+        "서울": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "인천": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 8.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대구": {
+          "min": 1.0,
+          "max": 10.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "광주": {
+          "min": 2.0,
+          "max": 11.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "부산": {
+          "min": 5.0,
+          "max": 13.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        }
+      },
+      "min": 0.8,
+      "max": 8.9
+    },
+    {
+      "date": "2026-12-17",
+      "cities": {
+        "서울": {
+          "min": 1.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "인천": {
+          "min": 2.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "수원": {
+          "min": 2.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "원주": {
+          "min": 2.0,
+          "max": 6.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대전": {
+          "min": 2.0,
+          "max": 7.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대구": {
+          "min": 4.0,
+          "max": 10.0,
+          "weather": [
+            "흐리고 한때 비/눈",
+            "흐리고 한때 비/눈"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "광주": {
+          "min": 5.0,
+          "max": 10.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "부산": {
+          "min": 8.0,
+          "max": 12.0,
+          "weather": [
+            "흐리고 한때 비",
+            "흐리고 한때 비"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        }
+      },
+      "min": 3.2,
+      "max": 8.0
+    },
+    {
+      "date": "2026-12-18",
+      "cities": {
+        "서울": {
+          "min": -1.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "인천": {
+          "min": -1.0,
+          "max": 5.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "수원": {
+          "min": -1.0,
+          "max": 6.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "원주": {
+          "min": -1.0,
+          "max": 5.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대전": {
+          "min": 0.0,
+          "max": 7.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "대구": {
+          "min": 2.0,
+          "max": 9.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "광주": {
+          "min": 3.0,
+          "max": 9.0,
+          "weather": [
+            "흐림",
+            "흐림"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        },
+        "부산": {
+          "min": 4.0,
+          "max": 11.0,
+          "weather": [
+            "맑음",
+            "맑음"
+          ],
+          "source": "mid",
+          "weather_resolution": "day"
+        }
+      },
+      "min": 0.7,
+      "max": 7.5
+    }
+  ],
+  "previous_weighted": {
+    "min": 8.0,
+    "max": 10.7
+  },
+  "previous_observations": {
+    "min": {
+      "서울": 6.5,
+      "인천": 5.6,
+      "원주": 7.1,
+      "수원": 7.9,
+      "대전": 8.7,
+      "대구": 9.4,
+      "광주": 9.3,
+      "부산": 10.5
+    },
+    "max": {
+      "서울": 7.7,
+      "인천": 6.9,
+      "원주": 8.5,
+      "수원": 8.7,
+      "대전": 12.8,
+      "대구": 13.3,
+      "광주": 14.9,
+      "부산": 15.5
+    }
+  },
+  "morning_observation_coverage": {
+    "서울": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "인천": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "수원": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "원주": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "대전": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "대구": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 2
+    },
+    "광주": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    },
+    "부산": {
+      "first": "202612090000",
+      "last": "202612090700",
+      "count": 421,
+      "expected": 421,
+      "missing": 0,
+      "longest_missing_minutes": 0,
+      "quality": "complete",
+      "retrievals": 0
+    }
+  },
+  "weights": {
+    "서울": 0.4376,
+    "인천": 0.0558,
+    "수원": 0.0448,
+    "원주": 0.0306,
+    "대전": 0.0633,
+    "대구": 0.0838,
+    "광주": 0.0647,
+    "부산": 0.2194
+  },
+  "short_issue_kst": "2026120905",
+  "mid_issue_kst": "2026120818",
+  "status": "automatic",
+  "automatic_generation": true,
+  "normals": [
+    {
+      "min": {
+        "mean": -1.2306176666666666,
+        "lower": -2.9215190703246066,
+        "upper": 0.46028373699127334,
+        "p10": -5.3529040000000006,
+        "p90": 3.698382000000001
+      },
+      "max": {
+        "mean": 6.921437666666666,
+        "lower": 4.994157814313727,
+        "upper": 8.848717519019605,
+        "p10": 1.1066670000000005,
+        "p90": 12.90775
+      }
+    },
+    {
+      "min": {
+        "mean": -0.9252276666666663,
+        "lower": -2.8155543401495082,
+        "upper": 0.9650990068161756,
+        "p10": -6.76858,
+        "p90": 4.885494000000003
+      },
+      "max": {
+        "mean": 7.596146333333336,
+        "lower": 5.761782102031477,
+        "upper": 9.430510564635195,
+        "p10": 2.8287650000000015,
+        "p90": 12.777563
+      }
+    },
+    {
+      "min": {
+        "mean": -1.2454479999999999,
+        "lower": -3.041460161032033,
+        "upper": 0.5505641610320331,
+        "p10": -6.891457999999999,
+        "p90": 4.368136
+      },
+      "max": {
+        "mean": 6.620098333333334,
+        "lower": 4.787687438175816,
+        "upper": 8.452509228490852,
+        "p10": 0.43801600000000024,
+        "p90": 11.637892
+      }
+    },
+    {
+      "min": {
+        "mean": -2.0123423333333332,
+        "lower": -3.7614792023025383,
+        "upper": -0.26320546436412817,
+        "p10": -7.997178,
+        "p90": 2.857213000000001
+      },
+      "max": {
+        "mean": 5.9440680000000015,
+        "lower": 4.153404068671199,
+        "upper": 7.734731931328804,
+        "p10": 0.8665980000000011,
+        "p90": 11.134784
+      }
+    },
+    {
+      "min": {
+        "mean": -2.1325616666666667,
+        "lower": -3.6269498875995128,
+        "upper": -0.6381734457338208,
+        "p10": -6.207514,
+        "p90": 2.1678700000000015
+      },
+      "max": {
+        "mean": 6.270842666666666,
+        "lower": 4.723279974626543,
+        "upper": 7.818405358706789,
+        "p10": 0.234759,
+        "p90": 10.150475000000002
+      }
+    },
+    {
+      "min": {
+        "mean": -2.339899666666667,
+        "lower": -3.9548651515429425,
+        "upper": -0.724934181790392,
+        "p10": -6.641786999999999,
+        "p90": 2.1757170000000006
+      },
+      "max": {
+        "mean": 5.590287666666667,
+        "lower": 3.9572530999895696,
+        "upper": 7.223322233343763,
+        "p10": 0.3712839999999999,
+        "p90": 10.679591
+      }
+    },
+    {
+      "min": {
+        "mean": -2.085322,
+        "lower": -3.9218316009445826,
+        "upper": -0.24881239905541763,
+        "p10": -7.309031,
+        "p90": 3.1816430000000007
+      },
+      "max": {
+        "mean": 5.673828666666667,
+        "lower": 3.6102152405243753,
+        "upper": 7.7374420928089584,
+        "p10": -0.03558199999999973,
+        "p90": 11.807547999999999
+      }
+    },
+    {
+      "min": {
+        "mean": -2.7585830000000002,
+        "lower": -4.602939138550031,
+        "upper": -0.9142268614499693,
+        "p10": -7.429927,
+        "p90": 3.070023
+      },
+      "max": {
+        "mean": 5.669711333333333,
+        "lower": 3.5701955709952693,
+        "upper": 7.769227095671397,
+        "p10": -1.2297390000000001,
+        "p90": 12.606369000000003
+      }
+    },
+    {
+      "min": {
+        "mean": -2.8509976666666668,
+        "lower": -4.706681330480161,
+        "upper": -0.9953140028531722,
+        "p10": -8.849355000000001,
+        "p90": 2.281709
+      },
+      "max": {
+        "mean": 5.162201333333333,
+        "lower": 3.219094362206519,
+        "upper": 7.105308304460147,
+        "p10": -0.76528,
+        "p90": 11.238787
+      }
+    }
+  ],
+  "icon_summary": [
+    {
+      "north": [
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": "가끔"
+        },
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": null
+        },
+        {
+          "sky": "cloudy",
+          "precip": "rain",
+          "frequency": "가끔"
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "sun_cloud_b",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "sun_cloud_b",
+          "precip": null,
+          "frequency": null
+        },
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        },
+        {
+          "sky": "sun_cloud_b",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "clear",
+          "precip": null,
+          "frequency": null
+        },
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ]
+    },
+    {
+      "north": [
+        {
+          "sky": "cloudy",
+          "precip": null,
+          "frequency": null
+        }
+      ],
+      "south": [
+        {
+          "sky": "cloudy",
+          "precip": "snow_rain_a",
+          "frequency": null
+        }
+      ]
+    }
+  ],
+  "weather_notes": [
+    "원주 상이 / 대구 상이 / 부산 상이",
+    "원주 상이 / 부산 상이 / 광주 상이",
+    "원주,대전 상이 / 인천 상이 / 광주 상이",
+    "원주 상이 / 광주 상이",
+    "",
+    "원주,대전 상이 / 원주 상이 / 광주 상이",
+    "원주 상이 / 대구 상이 / 부산 상이",
+    "",
+    "광주,부산 상이"
+  ],
+  "imagery": {
+    "satellite": {
+      "time": "2026-12-09T07:00:00+09:00",
+      "url": "https://www.weather.go.kr/w/repositary/image/sat/gk2a/KO/gk2a_ami_le1b_rgb-s-daynight_ko020lc_202612082200.png",
+      "available": true
+    },
+    "radar": {
+      "available": false,
+      "reason": "KMA HSR graphic unavailable at report cutoff"
+    }
+  },
+  "generated_kst": "2026-12-09T08:11:36+09:00",
+  "publication_label_format": "발표시점: YYYY. MM. DD.(요일) HH시 기준",
+  "retention_days": 30,
+  "show_provisional_label": false
+}
