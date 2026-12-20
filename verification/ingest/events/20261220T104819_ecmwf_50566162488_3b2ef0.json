@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "ecmwf",
+  "label": "ECMWF",
+  "kind": "model",
+  "issue": "2026121912",
+  "started_kst": "2026-12-20T10:41:57+09:00",
+  "ended_kst": "2026-12-20T10:48:19+09:00",
+  "duration_s": 382.4,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "50566162488",
+  "run_attempt": "1"
+}
