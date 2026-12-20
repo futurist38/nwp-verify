@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_short",
+  "label": "기상청 단기예보",
+  "kind": "forecast",
+  "issue": "2026122011",
+  "started_kst": "2026-12-21T01:33:44+09:00",
+  "ended_kst": "2026-12-21T01:41:44+09:00",
+  "duration_s": 480.1,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[단기예보] 2026122011 서울 수신 실패: 단기예보 수신 실패(2026122011 60,127): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261220&base_time=1100&nx=60&ny=127&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fd0f3a89c10>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[단기예보] 2026122011 인천 수신 실패: 단기예보 수신 실패(2026122011 54,125): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261220&base_time=1100&nx=54&ny=125&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fd0f3a8a180>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[ingest-status] 시간초과: 480초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "50650047334",
+  "run_attempt": "1"
+}
