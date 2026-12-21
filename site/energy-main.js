@@ -639,8 +639,8 @@
           <div id="emStagingBar" class="em-staging-bar" role="region" aria-label="Dev 미리보기 제어">
             <span class="em-staging-badge">TEST · Dev 미리보기</span>
             <div class="em-staging-grp">
-              <span class="em-staging-lab">둔켈플라우테</span>
-              <div class="em-seg" role="group" aria-label="둔켈플라우테 미리보기">
+              <span class="em-staging-lab">재생e 출력 저하 유의</span>
+              <div class="em-seg" role="group" aria-label="재생e 출력 저하 유의 미리보기">
                 <button type="button" class="em-devlr-btn on" data-devlr="real">실제</button>
                 <button type="button" class="em-devlr-btn" data-devlr="warn">육지 주의(2일+한파)</button>
                 <button type="button" class="em-devlr-btn" data-devlr="alert">육지 경보(3일+적설)</button>
@@ -896,7 +896,7 @@
             <div class="em-lowren-bar ${la.level}" role="status">
               <div class="em-lowren-main">
                 ${previewTag}
-                <span class="em-lowren-tag">${la.level === "alert" ? "3일+ 연속" : "2일 연속"}</span>
+                <span class="em-lowren-tag">재생e 출력 저하 유의</span>
                 <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
                 ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
                 <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
@@ -911,7 +911,7 @@
             <div class="em-lowren-bar jeju" role="status">
               <div class="em-lowren-main">
                 ${!res.landAlert ? previewTag : ""}
-                <span class="em-lowren-tag">제주 참고</span>
+                <span class="em-lowren-tag">재생e 출력 저하 유의 · 제주</span>
                 <strong>제주 일사·풍력 동시 저조 예상 ${ja.days}일 (${esc(ja.rangeLabel)})</strong>
                 <span class="em-lowren-sub">· 제주 저일사 + 서부·동부 10m 풍속 약세${finite(ja.avgWind) ? ` (평균 ${ja.avgWind.toFixed(1)}m/s)` : ""}</span>
               </div>
@@ -922,13 +922,13 @@
         if (state.showLowRenDetail) {
           parts.push(`
             <div class="em-lowren-detail">
-              <b>판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독은 표시하지 않음)</b>
+              <b>재생에너지 출력 저하 유의 판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독은 표시하지 않음)</b>
               <ul>
                 <li><b>육지(태양광)</b>: 수요 가중치가 아닌 태양광 설비 권역 가중치(광주 40 · 대전 20 · 대구 20 · 부산 10 · 수원 5 · 원주 5) 기준. NWP 09~15시 일사 투과율 ≤30%(2개 모델 이상 동의)를 우선 적용하고, 자료가 없으면 오전·오후 모두 흐림·비·눈인 가중 비율 ≥60%(구름많음 제외)로 판정합니다. 호남·충청 강설 다음날 최고 ≤1℃이면 적설 지속으로 봅니다.</li>
                 <li><b>수요·계절 조건</b>: 평일 1일 이상 포함. 동계 한파(&lt;P10) 또는 하계 폭염(최고 &gt;P90)·열대야(최저 &gt;P90 또는 ≥23℃)가 겹치면 2일부터 강조, 3일 이상 연속이면 경계(온화·비수기일로만 이뤄진 구간 제외).</li>
                 <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 동시에 이어질 때 별도 참고로 표시합니다.</li>
               </ul>
-              <div class="em-lowren-guard">기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영 · Dunkelflaute 참고</div>
+              <div class="em-lowren-guard">기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영</div>
             </div>
           `);
         }

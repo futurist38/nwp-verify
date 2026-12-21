@@ -636,10 +636,12 @@ test("조건부 1줄 알림 마운트: 평시 hidden=true(0px), 조건 충족 �
   assert.ok(!/data-daytile="2026-12-18" class="[^"]*lr-warn/.test(h.els.emDayStrip.innerHTML));
 
   strip.querySelectorAll("[data-lrdetail]")[0].onclick();
-  assert.match(strip.innerHTML, /기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영 · Dunkelflaute 참고/);
+  assert.match(strip.innerHTML, /재생e 출력 저하 유의/);
+  assert.match(strip.innerHTML, /기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영/);
+  assert.ok(!/Dunkelflaute/.test(strip.innerHTML));
 
   const txt = await h.copy();
-  assert.ok(!/연속 부진|Dunkelflaute|제주 일사|판정 기준/.test(txt));
+  assert.ok(!/연속 부진|출력 저하|제주 일사|판정 기준/.test(txt));
 });
 
 test("10일 차트 14.5px 볼드 halo 기온 라벨 · 지도 3개 탭 동일 viewBox(-114 14 1020 988) · 날씨 탭 위치 직접 아이콘(기온 숫자 없음)", async () => {
@@ -748,7 +750,7 @@ test("교차 리뷰 회귀 방지: 달력 날짜 D+0~D+4 고정, 복수 연속�
   assert.equal((ensHtml.match(/<polyline\b/g) || []).length, 0); // 12/17 결측을 가로질러 연결되지 않음
 });
 
-test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테이징에서만 둔켈플라우테·앙상블 버튼 작동 및 요약 복사 미혼입", async () => {
+test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테이징에서만 재생e 출력 저하 유의·앙상블 버튼 작동 및 요약 복사 미혼입", async () => {
   // 운영(.staging-pill 없음): 툴바 미렌더
   const prod = createHarness({staging: false});
   await prod.mount(makeSampleBundle(false));
