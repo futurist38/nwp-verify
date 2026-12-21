@@ -4,7 +4,7 @@ import tempfile
 import json
 from pathlib import Path
 from PIL import Image
-from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods
+from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods, recover_daily_05, WEIGHTS
 
 class WeeklyTest(unittest.TestCase):
     def test_friday_and_monday_same_week(self):
@@ -22,6 +22,18 @@ class WeeklyTest(unittest.TestCase):
         result=summary(rows)
         self.assertIn('영남',result['weather'])
         self.assertIn('-2.3',result['temperature'])
+    def test_recover_daily_05_marks_observed_minimum(self):
+        dates=target_dates(dt.date(2026,12,21));slot='2026122105'
+        rows=[{'date':d.isoformat(),'cities':{c:{'min':-3,'max':4,'weather':['맑음','구름많음'],'source':'short' if i<4 else 'mid','weather_resolution':'half_day'} for c in CITIES}} for i,d in enumerate(dates)]
+        n={'min':{'lower':-3,'upper':0},'max':{'lower':4,'upper':8}}
+        daily={'date':'2026-12-21','short_issue_kst':slot,'mid_issue_kst':'2026122018','automatic_generation':True,'weights':WEIGHTS,'forecast_table':rows,'normals':[n]*5,'morning_observation_coverage':{c:{'quality':'complete','count':421,'expected':421} for c in CITIES}}
+        data=recover_daily_05(slot,daily)
+        self.assertEqual(data['forecast'][0]['cities']['서울']['min_source'],'observation')
+        self.assertEqual(data['forecast'][1]['cities']['서울']['issue_am'],slot)
+        self.assertEqual(data['forecast'][4]['cities']['서울']['issue_pm'],'2026122018')
+        self.assertEqual(data['forecast'][0]['min'],-3)
+        daily['short_issue_kst']='2026122102'
+        with self.assertRaises(ValueError):recover_daily_05(slot,daily)
     @unittest.skipUnless(ASSETS.exists() or (ROOT/'energy_assets.zip').exists(),'assets not available')
     def test_render_five_days(self):
         dates=target_dates(dt.date(2026,12,18))
@@ -43,6 +55,7 @@ class WeeklyTest(unittest.TestCase):
                 center=t['x']+t['w']/2
                 self.assertTrue(center<g['x']+g['w']/2 if i==0 else center>g['x']+g['w']/2)
 if __name__=='__main__':unittest.main()
+
 
 
 
