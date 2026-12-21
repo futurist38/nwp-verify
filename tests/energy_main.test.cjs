@@ -268,7 +268,7 @@ test("index.html includes Open Graph and Twitter Card link-preview metadata poin
 });
 
 // ───────────── 공용 마운트 하네스 (신규 기능 테스트용) ─────────────
-function createHarness() {
+function createHarness({staging = false} = {}) {
   const els = {};
   class MockEl {
     constructor(id = "") {
@@ -314,7 +314,8 @@ function createHarness() {
   const document = {
     body: new MockEl("body"),
     getElementById: id => els[id] || (els[id] = new MockEl(id)),
-    createElement: () => new MockEl()
+    createElement: () => new MockEl(),
+    querySelector: sel => (staging && sel === ".staging-pill") ? new MockEl("stagingPill") : null
   };
   const copied = [];
   let activeBundle = null;
@@ -745,4 +746,42 @@ test("교차 리뷰 회귀 방지: 달력 날짜 D+0~D+4 고정, 복수 연속�
   const ensHtml = h.els.emMainChart.innerHTML;
   assert.match(ensHtml, />12\/17</);
   assert.equal((ensHtml.match(/<polyline\b/g) || []).length, 0); // 12/17 결측을 가로질러 연결되지 않음
+});
+
+test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테이징에서만 둔켈플라우테·앙상블 버튼 작동 및 요약 복사 미혼입", async () => {
+  // 운영(.staging-pill 없음): 툴바 미렌더
+  const prod = createHarness({staging: false});
+  await prod.mount(makeSampleBundle(false));
+  assert.ok(!/emStagingBar/.test(prod.host.innerHTML));
+
+  // Dev(.staging-pill 있음): 툴바 렌더 + 둔켈플라우테 3종 + 앙상블 미리보기
+  const dev = createHarness({staging: true});
+  await dev.mount(makeSampleBundle(false));
+  assert.match(dev.host.innerHTML, /emStagingBar/);
+  assert.equal(dev.els.emLowRenStrip.hidden, true);
+
+  dev.btn(".em-devlr-btn", "devlr", "both").onclick();
+  assert.equal(dev.els.emLowRenStrip.hidden, false);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /TEST 미리보기/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /광역 태양광 연속 부진/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /제주 일사·풍력 동시 저조/);
+  assert.match(dev.els.emDayStrip.innerHTML, /lr-warn/);
+  assert.match(dev.els.emDayStrip.innerHTML, /lr-jeju/);
+
+  dev.btn(".em-devlr-btn", "devlr", "alert").onclick();
+  assert.match(dev.els.emLowRenStrip.innerHTML, /적설 지속 유의/);
+  assert.match(dev.els.emDayStrip.innerHTML, /lr-land/);
+
+  dev.els.emDevEnsBtn.onclick();
+  assert.match(dev.els.emMainChart.innerHTML, /id="emEnsSvg"/);
+  assert.match(dev.els.emLeftLegend.innerHTML, /TEST 미리보기/);
+
+  // 실제 복원 시 다시 숨김 + 앙상블 대기 복원
+  dev.btn(".em-devlr-btn", "devlr", "real").onclick();
+  assert.equal(dev.els.emLowRenStrip.hidden, true);
+  dev.els.emDevEnsBtn.onclick();
+  assert.match(dev.els.emMainChart.innerHTML, /수신 대기 중입니다/);
+
+  const txt = await dev.copy();
+  assert.ok(!/TEST 미리보기|태양광 연속|앙상블/.test(txt));
 });

@@ -614,6 +614,7 @@
       // 우측 지도 초기 선택일: 내일(D+1) 우선, 없으면 첫 날짜
       const defaultDate = curDoc.rows[1]?.date || curDoc.rows[0].date;
 
+      const isStaging = Boolean(root.document?.querySelector?.(".staging-pill"));
       const state = {
         baseKey: defaultBase,
         leftView: "todayHourly",   // 'todayHourly' | 'tenDay' | 'ensemble'
@@ -623,7 +624,9 @@
         selectedDate: defaultDate,
         showNormPanel: true,
         showNormDetail: false,
-        showLowRenDetail: false
+        showLowRenDetail: false,
+        devLowRen: "real",         // staging 전용: 'real' | 'warn' | 'alert' | 'both'
+        devEns: false              // staging 전용: true 시 앙상블 미리보기
       };
 
       const obsHourTxt = bundle.hourly_kmaf?.lastObsHour
@@ -632,6 +635,25 @@
 
       host.innerHTML = `
         <div class="em-root">
+          ${isStaging ? `
+          <div id="emStagingBar" class="em-staging-bar" role="region" aria-label="Dev 미리보기 제어">
+            <span class="em-staging-badge">TEST · Dev 미리보기</span>
+            <div class="em-staging-grp">
+              <span class="em-staging-lab">둔켈플라우테</span>
+              <div class="em-seg" role="group" aria-label="둔켈플라우테 미리보기">
+                <button type="button" class="em-devlr-btn on" data-devlr="real">실제</button>
+                <button type="button" class="em-devlr-btn" data-devlr="warn">육지 주의(2일+한파)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="alert">육지 경보(3일+적설)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="both">육지+제주 복합</button>
+              </div>
+            </div>
+            <div class="em-staging-grp">
+              <span class="em-staging-lab">앙상블</span>
+              <button type="button" id="emDevEnsBtn" class="em-devens-btn" aria-pressed="false">ECMWF 50 미리보기</button>
+            </div>
+            <span class="em-staging-note">운영 배포 시 자동 비표시</span>
+          </div>
+          ` : ""}
           <div class="em-card em-toolbar">
             <div class="em-toolbar-meta">
               <span class="em-pill-meta">단기 ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
@@ -858,6 +880,7 @@
         box.hidden = false;
         const detailBtn = `<div class="em-lowren-actions"><button type="button" class="em-lowren-btn" data-lrdetail="1" aria-expanded="${state.showLowRenDetail}">${state.showLowRenDetail ? "기준 접기" : "ⓘ 판정 기준"}</button></div>`;
         const parts = [];
+        const previewTag = res.isPreview ? `<span class="em-staging-inline">TEST 미리보기</span>` : "";
         if (res.landAlert) {
           const la = res.landAlert;
           const extras = [];
@@ -872,6 +895,7 @@
           parts.push(`
             <div class="em-lowren-bar ${la.level}" role="status">
               <div class="em-lowren-main">
+                ${previewTag}
                 <span class="em-lowren-tag">${la.level === "alert" ? "3일+ 연속" : "2일 연속"}</span>
                 <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
                 ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
@@ -886,6 +910,7 @@
           parts.push(`
             <div class="em-lowren-bar jeju" role="status">
               <div class="em-lowren-main">
+                ${!res.landAlert ? previewTag : ""}
                 <span class="em-lowren-tag">제주 참고</span>
                 <strong>제주 일사·풍력 동시 저조 예상 ${ja.days}일 (${esc(ja.rangeLabel)})</strong>
                 <span class="em-lowren-sub">· 제주 저일사 + 서부·동부 10m 풍속 약세${finite(ja.avgWind) ? ` (평균 ${ja.avgWind.toFixed(1)}m/s)` : ""}</span>
@@ -2158,14 +2183,76 @@
       }
 
 
+      // ── 스테이징(Dev) 전용 미리보기 생성기 (운영에서는 isStaging=false로 호출되지 않음) ──
+      function buildDevLowRen(mode, rows) {
+        const pick = rows.slice(1, 4);
+        if (pick.length < 2) return {landAlert: null, jejuAlert: null, horizonDays: 0};
+        const rng = arr => `${arr[0].md}(${arr[0].dow})~${arr[arr.length - 1].md}(${arr[arr.length - 1].dow})`;
+        if (mode === "alert") {
+          const seg = pick.slice(0, Math.min(3, pick.length));
+          return {
+            isPreview: true, horizonDays: 5, jejuAlert: null,
+            landAlert: {
+              level: "alert", days: seg.length, dates: seg.map(r => r.date), rangeLabel: rng(seg),
+              basis: "nwp", demandTags: ["한파"], hasSnow: true, hasWeakWind: false,
+              transPcts: [18, 21, 27].slice(0, seg.length), modelsAgreeMin: 3
+            }
+          };
+        }
+        const seg2 = pick.slice(0, 2);
+        const landAlert = {
+          level: "warn", days: seg2.length, dates: seg2.map(r => r.date), rangeLabel: rng(seg2),
+          basis: "nwp", demandTags: ["한파"], hasSnow: false, hasWeakWind: false,
+          transPcts: [22, 26], modelsAgreeMin: 2
+        };
+        const jejuAlert = mode === "both"
+          ? {level: "jeju", days: seg2.length, dates: seg2.map(r => r.date), rangeLabel: rng(seg2), avgWind: 2.6}
+          : null;
+        return {isPreview: true, horizonDays: 5, landAlert, jejuAlert};
+      }
+
+      function buildDevEns(curRows) {
+        const baseToday = bundle.today || curRows[0]?.date || "2026-12-21";
+        const runYmd = String(baseToday).replace(/-/g, "") + "00";
+        const curByDate = new Map(curRows.filter(r => r && r.date).map(r => [r.date, r]));
+        const mkSeries = isSeoul => {
+          const out = {step: [], valid_kst: [], mean: [], sd: [], p10: [], p50: [], p90: [], min: [], max: []};
+          for (let d = 1; d <= 6; d++) {
+            const iso = addIsoDays(baseToday, d);
+            const r = curByDate.get(iso) || {};
+            const src = isSeoul ? (r.cities?.["서울"] || {}) : r;
+            const tMin = finite(src.min) ? src.min : (-2 + d * 0.4);
+            const tMax = finite(src.max) ? src.max : (6 + d * 0.5);
+            for (const [hh, baseT, off] of [[6, tMin + 0.4, 0], [15, tMax - 0.3, 0.15]]) {
+              const step = 24 * d + hh - 9;
+              if (step > 144) continue;
+              const sd = round1(0.45 + d * 0.34 + off + (isSeoul ? 0.12 : 0));
+              const p50 = round1(baseT + ((d % 2) ? 0.2 : -0.2));
+              out.step.push(step);
+              out.valid_kst.push(iso.replace(/-/g, "") + String(hh).padStart(2, "0"));
+              out.mean.push(round1(p50 + 0.05));
+              out.sd.push(sd);
+              out.p10.push(round1(p50 - 1.28 * sd));
+              out.p50.push(p50);
+              out.p90.push(round1(p50 + 1.28 * sd));
+              out.min.push(round1(p50 - 2.15 * sd));
+              out.max.push(round1(p50 + 2.25 * sd));
+            }
+          }
+          return out;
+        };
+        return {run: runYmd, n_members: ENS_N, isPreview: true, national: mkSeries(false), cities: {"서울": mkSeries(true)}};
+      }
+
       // ── #4 앙상블(ECMWF 50) 플룸 — 기존 #emMainChart(750×576)·#emLeftLegend·#emChartFootnote 공유 ──
       // 실제 bundle.ens 만 사용 — 없거나 해당 지역 유효 스텝이 0건이면 빈 상태 안내(가짜 데이터 생성 금지)
       function getEnsView() {
-        const ensData = (bundle.ens && typeof bundle.ens === "object") ? bundle.ens : null;
+        const curRows = bundle.reports?.[bundle.today_ymd]?.rows || [];
+        const realEns = (bundle.ens && typeof bundle.ens === "object") ? bundle.ens : null;
+        const ensData = (isStaging && state.devEns && !realEns) ? buildDevEns(curRows) : realEns;
         const isSeoul = state.chartScope === "seoul";
         const series = normalizeEnsSeries(isSeoul ? ensData?.cities?.["서울"] : ensData?.national);
         const byVk = new Map(series.map(e => [e.valid_kst, e.stats]));
-        const curRows = bundle.reports?.[bundle.today_ymd]?.rows || [];
         const curByDate = new Map(curRows.filter(r => r && r.date).map(r => [r.date, r]));
         const baseToday = bundle.today || curRows[0]?.date || null;
         // 달력 날짜 기준 D+1~D+6 고정 6열 축 생성 (보고서 행 누락 시 축 밀림·오연결 차단)
@@ -2192,7 +2279,7 @@
           return;
         }
         $id("emLeftLegend").innerHTML = `
-          <strong style="color:#0f172a">${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
+          <strong style="color:#0f172a">${ensData?.isPreview ? `<span class="em-staging-inline">TEST 미리보기</span> ` : ""}${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
             <span><b class="em-rose">━</b>/<b class="em-blue">━</b> P50 중앙값</span>
             <span><i class="em-sw" style="width:14px;height:10px;background:rgba(220,38,38,0.23)"></i><i class="em-sw" style="width:14px;height:10px;background:rgba(37,99,235,0.23)"></i>P10~P90 (80% 범위)</span>
@@ -2405,8 +2492,18 @@
         $id("emSummaryBasis").textContent = `${baseMeta.label} 대비 금일(${todayInfo.md}) 예보 변동 기준`;
 
         renderWarningBanner();
-        // 조건부 1줄 알림: D+0~D+4 실데이터(rows·bundle.solar_outlook)만으로 판정
-        const lowRen = evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today});
+        // 조건부 1줄 알림: 운영에서는 실데이터만 사용, Dev(staging)에서 버튼 선택 시 미리보기 표시
+        const lowRen = (isStaging && state.devLowRen !== "real")
+          ? buildDevLowRen(state.devLowRen, rows)
+          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today});
+        if (isStaging) {
+          host.querySelectorAll(".em-devlr-btn").forEach(b => b.classList.toggle("on", b.dataset.devlr === state.devLowRen));
+          const ensBtn = $id("emDevEnsBtn");
+          if (ensBtn) {
+            ensBtn.classList.toggle("on", state.devEns);
+            ensBtn.setAttribute("aria-pressed", String(state.devEns));
+          }
+        }
         renderDayStrip(rows, lowRen);
         renderLowRenStrip(lowRen);
         const selRow = rows.find(r => r.date === state.selectedDate) || rows[0];
@@ -2443,6 +2540,19 @@
       host.querySelectorAll(".em-mapmode-btn").forEach(b => {
         b.onclick = () => { state.mapMode = b.dataset.mapmode; renderAll(); };
       });
+      if (isStaging) {
+        host.querySelectorAll(".em-devlr-btn").forEach(b => {
+          b.onclick = () => { state.devLowRen = b.dataset.devlr; renderAll(); };
+        });
+        const devEnsBtn = $id("emDevEnsBtn");
+        if (devEnsBtn) {
+          devEnsBtn.onclick = () => {
+            state.devEns = !state.devEns;
+            if (state.devEns) state.leftView = "ensemble";
+            renderAll();
+          };
+        }
+      }
       renderAll();
     } catch (error) {
       host.innerHTML = `
