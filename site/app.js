@@ -74,6 +74,11 @@ document.querySelectorAll("#tabs button").forEach((b) => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
     b.classList.add("on");
     $("tab-" + b.dataset.tab).classList.add("on");
+    // 3D 기상장 β: 탭을 열 때만 초기화, 떠나면 렌더 루프·자동재생 정지
+    if (window.Weather3D) {
+      if (b.dataset.tab === "3d") window.Weather3D.activate(MF);
+      else window.Weather3D.deactivate();
+    }
   };
 });
 // ?tab=이름 으로 열면 그 탭을 바로 보여준다 (구 ?tab=today 북마크는 에너지기상 메인으로 연결)
@@ -87,6 +92,7 @@ document.querySelectorAll("#tabs button").forEach((b) => {
 // ── 방향키 탐색: 활성 탭의 이전/다음 버튼에 연결 ──
 const ARROW_BTN = { "tab-energy": ["emPrevDay", "emNextDay"],
                     "tab-charts": ["stepPrev", "stepNext"],
+                    "tab-3d": ["w3dPrev", "w3dNext"],
                     "tab-obs": ["obsPrev", "obsNext"],
                     "tab-nowcast": ["ncPrev", "ncNext"] };
 document.addEventListener("keydown", (ev) => {
@@ -1151,6 +1157,8 @@ function renderFresh() {
 // ── 초기화 ──
 (async function init() {
   MF = await fetchJSON("manifest.json?" + Date.now());
+  // ?tab=3d 로 먼저 열린 경우 manifest 도착 후 런 선택을 이어간다
+  if (window.Weather3D) window.Weather3D.setManifest(MF);
   renderFresh();
   const dates = Object.keys(MF.dates).sort().reverse();
   if (!dates.length) { document.body.innerHTML += "<p>아카이브가 비어 있습니다</p>"; return; }

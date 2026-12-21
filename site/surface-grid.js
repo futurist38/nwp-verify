@@ -57,7 +57,7 @@
   function descriptor(entry, panel, step) { return entry?.grids?.[panel]?.[String(step)] || null; }
 
   async function readFrame(meta) {
-    if (!/^grids\/\d{8}\/(ecmwf|gfs|kim)_\d{10}\/f\d{3}_(t2m|tcc|cloud3|dswrf|tp)_[0-9a-f]{12}\.f32\.gz$/.test(meta.path)) {
+    if (!/^grids\/\d{8}\/(ecmwf|gfs|kim)_\d{10}\/f\d{3}_(t2m|tcc|cloud3|dswrf|tp|wind10)_[0-9a-f]{12}\.f32\.gz$/.test(meta.path)) {
       throw new Error('격자 경로 오류');
     }
     if (cache.has(meta.path)) {
@@ -262,7 +262,7 @@
     }
   }
 
-  const api = {PANELS, descriptor, render, clear, preload: meta => { if (meta) readFrame(meta).catch(() => {}); },
+  const api = {PANELS, descriptor, render, clear, readFrame, preload: meta => { if (meta) readFrame(meta).catch(() => {}); },
     composite, bilinear, decode, paint, settings, projection};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.SurfaceGrid = api;
