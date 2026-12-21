@@ -9,6 +9,7 @@ on:
   schedule:
     - cron: '12 5 * * 5'
     - cron: '12 20 * * 0'
+    - cron: '20 22 * * 0' # Monday 07:20: ensure the 05 report from the validated daily report
     - cron: '12 23 * * 0'
   push:
     branches: [main]
@@ -78,10 +79,28 @@ jobs:
           if [ "$TF_EVENT" = push ]; then
             # One-time recovery of the missed 2026-12-21 05 report.
             git fetch --depth=1 origin site-data
+            if [ "$(date +%Y%m%d)" != 20261221 ]; then exit 0; fi
             TF_SLOT=2026122105
             if ! git cat-file -e "FETCH_HEAD:energy_tf/$TF_SLOT/report.json" 2>/dev/null; then
               python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --from-daily --publish
             fi
+            exit 0
+          fi
+          ensure_monday_05() {
+            fallback_day="${TF_SLOT:0:8}"
+            fallback="${fallback_day:-$(date +%Y%m%d)}05"
+            git fetch --depth=1 origin site-data
+            if git cat-file -e "FETCH_HEAD:energy_tf/$fallback/report.json" 2>/dev/null; then
+              echo "$fallback already published"
+            elif git cat-file -e "FETCH_HEAD:energy/${fallback:0:8}/report.json" 2>/dev/null; then
+              python energy_runtime/tf_weekly.py --slot "$fallback" --from-daily --publish
+            else
+              echo "Daily 05 forecast not yet available; fallback pending"
+              return 1
+            fi
+          }
+          if [ "$TF_EVENT" = schedule ] && [ "$TF_SCHEDULE" = '20 22 * * 0' ]; then
+            ensure_monday_05
             exit 0
           fi
           if [ -z "$TF_SLOT" ]; then
@@ -95,7 +114,11 @@ jobs:
           fi
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
+          if [ "${TF_SLOT:8:2}" = 08 ]; then
+            ensure_monday_05 || echo "05 fallback not available; proceed with 08 issuance"
+          fi
           python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+
 
 
 
