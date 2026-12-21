@@ -948,13 +948,13 @@
         box.hidden = false;
         const detailBtn = `<div class="em-lowren-actions"><button type="button" class="em-lowren-btn" data-lrdetail="1" aria-expanded="${state.showLowRenDetail}">${state.showLowRenDetail ? "기준 접기" : "ⓘ 판정 기준"}</button></div>`;
         const parts = [];
-        const previewTag = res.isPreview ? `<span class="em-staging-inline">TEST 미리보기</span>` : "";
+        const previewTag = res.isPreview ? `<span class="em-staging-inline" title="실제 캘린더 기온·날씨와 무관한 Dev 가상 시나리오">TEST 미리보기 · 가상 시나리오</span>` : "";
         if (res.landAlert) {
           const la = res.landAlert;
           const extras = [];
           if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
           if (la.hasSnow) extras.push("적설 지속 유의");
-          if (la.lightLoadNote) extras.push("경부하기·계획정비기 참고");
+          if (la.lightLoadNote) extras.push("경부하기·계획정비시 참고");
           if (la.hasWeakWind) extras.push("육지 약풍 동반");
           const basisTxt = la.basis === "nwp"
             ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
@@ -995,7 +995,7 @@
               <ul>
                 <li><b>육지(태양광)</b>: 수요 가중치가 아닌 태양광 설비 권역 가중치(광주 40 · 대전 20 · 대구 20 · 부산 10 · 수원 5 · 원주 5) 기준. NWP 09~15시 일사 투과율 ≤30%(2개 모델 이상 동의)를 우선 적용하고, 자료가 없으면 오전·오후 모두 흐림·비·눈인 가중 비율 ≥60%(구름많음 제외)로 판정합니다. 호남·충청 강설 다음날 최고 ≤1℃이면 적설 지속으로 봅니다.</li>
                 <li><b>기온·특보 기준</b>: D+0~D+1에 기상청 <b>한파·폭염·열대야 특보</b>(예비특보 제외, 수도권 포함 또는 5개 구역 이상 광역 발효)가 발효 중이면 특보명을 우선 표시합니다. 특보 미발효 시 또는 D+2~D+4 예보 구간은 자체 기온 기준(<b>이상저온</b> 10~4월 &lt;P10 &amp; 최저 ≤3℃ 또는 ≤−12℃, <b>이상고온</b> 5~10월 &gt;P90 &amp; 최고 ≥28℃ 또는 ≥33℃, <b>야간 고온</b> 6~9월 전국가중·서울 최저 ≥25℃)으로 판정합니다.</li>
-                <li><b>등급 (유의 / 경고)</b>: <b>유의</b>는 평일 특보·이상저온·이상고온·야간 고온 동반 2일, 동·하계 평상 3일+, 또는 경부하기(3~5·10~11월) 평일 2일 이상 포함 3일+(주말 제외·계획정비기 참고). <b>경고</b>는 3일 이상 연속에 평일 특보·이상저온·이상고온·야간 고온 또는 평일 적설 지속이 겹칠 때 표출합니다.</li>
+                <li><b>등급 (유의 / 경고)</b>: <b>유의</b>는 평일 특보·이상저온·이상고온·야간 고온 동반 2일, 동·하계 평상 3일+, 또는 경부하기(3~5·10~11월) 평일 2일 이상 포함 3일+(주말 제외·계획정비시 참고). <b>경고</b>는 3일 이상 연속에 평일 특보·이상저온·이상고온·야간 고온 또는 평일 적설 지속이 겹칠 때 표출합니다.</li>
                 <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 이어지면 유의, 3일 이상(동·하계 또는 이상기온 동반)이면 경고로 별도 표시합니다.</li>
               </ul>
               <div class="em-lowren-guard">기상 기반 자체 등급(전력거래소 공식 전력수급경보와 무관) · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영</div>

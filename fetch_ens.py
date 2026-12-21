@@ -52,13 +52,18 @@ def steps_for(run: dt.datetime) -> list[int]:
     return sorted(set(out))
 
 
-def fetch(source: str, run_time: int | None) -> str:
+def fetch(source: str, run_time: int | None, *, skip_existing: bool = False, out_dir: str = OUT_DIR) -> str | None:
     from ecmwf.opendata import Client
     c = Client(source=source, model="ifs", resol="0p25")
     req = {"type": "pf", "stream": "enfo", "param": ["2t"], "number": list(range(1, 51))}
     if run_time is not None:
         req["time"] = run_time
     latest = c.latest(**{**req, "step": [6]})
+    if skip_existing:
+        existing = os.path.join(out_dir, f"{latest:%Y%m%d%H}.json")
+        if os.path.isfile(existing) and os.path.getsize(existing) > 0:
+            print(f"[ENS] 이미 수집된 런 스킵: {existing}")
+            return None
     steps = steps_for(latest)
     req["step"] = steps
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -162,9 +167,12 @@ def main():
     p.add_argument("--source", default="azure", choices=["ecmwf", "azure", "aws"])
     p.add_argument("--time", type=int, default=None, choices=[0, 12])
     p.add_argument("--grib", default=None, help="이미 받은 GRIB 요약만")
+    p.add_argument("--skip-existing", action="store_true", help="최신 런 요약 JSON이 이미 있으면 다운로드 생략")
     args = p.parse_args()
     try:
-        path = args.grib or fetch(args.source, args.time)
+        path = args.grib or fetch(args.source, args.time, skip_existing=args.skip_existing)
+        if path is None:
+            return
         summ = summarize(path)
         os.makedirs(OUT_DIR, exist_ok=True)
         out = os.path.join(OUT_DIR, f"{summ['run']}.json")

@@ -832,7 +832,7 @@ test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테
   assert.match(dev.els.emLowRenStrip.innerHTML, /재생e 출력 저하 경고/);
 
   dev.btn(".em-devlr-btn", "devlr", "light").onclick();
-  assert.match(dev.els.emLowRenStrip.innerHTML, /경부하기·계획정비기 참고/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /경부하기·계획정비시 참고/);
   assert.match(dev.els.emLowRenStrip.innerHTML, /재생e 출력 저하 유의/);
 
   dev.els.emDevEnsBtn.onclick();

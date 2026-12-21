@@ -220,6 +220,17 @@ jobs:
       - name: 에너지기상 메인(풍력 9대 단지권 단기예보·서울 평년) 수집
         run: timeout 240 python energy_main.py --collect || echo "::warning::에너지기상 메인 풍력·평년 수집 지연 — 계속"
 
+      - name: ECMWF 50멤버 앙상블 수집 (00/12 UTC 공개 직후 · 기수집 런 즉시 스킵)
+        run: |
+          kst_h=$(TZ=Asia/Seoul date +%-H)
+          if [ "$kst_h" -ge 5 -a "$kst_h" -le 7 ] || [ "$kst_h" -ge 17 -a "$kst_h" -le 19 ]; then
+            /usr/bin/time -f "[timing] fetch_ens: %e s" timeout 300 python fetch_ens.py --source azure --skip-existing \
+              || timeout 300 python fetch_ens.py --source aws --skip-existing \
+              || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
+          else
+            echo "ENS 수집 시간대(05~07·17~19 KST) 외 — 건너뜀"
+          fi
+
       - name: 18시 중기 기온·개황 수신 및 발표별 비교
         run: |
           # Recheck the current issue on hourly runs until each product is complete.
@@ -287,4 +298,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens

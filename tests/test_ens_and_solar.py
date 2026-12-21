@@ -8,6 +8,7 @@ import unittest
 import numpy as np
 
 import energy_main as em
+import fetch_ens
 from fetch_ens import NATIONAL_WEIGHTS, STAT_KEYS, summarize_members_by_step
 
 
@@ -48,6 +49,33 @@ class EnsembleTest(unittest.TestCase):
                 data = summarize_members_by_step({21: list(members)}, self.run, cities)
                 self.assertTrue(all(data["national"][key] == [None] for key in STAT_KEYS))
                 self.assertEqual(set(data["cities"]), set(cities))
+
+    def test_fetch_skip_existing_avoids_retrieve(self):
+        import sys, types
+        called = []
+
+        class FakeClient:
+            def __init__(self, **_kw): pass
+            def latest(self, **_kw): return dt.datetime(2026, 6, 21, 0)
+            def retrieve(self, **_kw): called.append(True)
+
+        fake_mod = types.SimpleNamespace(Client=FakeClient)
+        prev_ecmwf = sys.modules.get("ecmwf")
+        prev_od = sys.modules.get("ecmwf.opendata")
+        sys.modules["ecmwf"] = types.SimpleNamespace(opendata=fake_mod)
+        sys.modules["ecmwf.opendata"] = fake_mod
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                existing = Path(tmp) / "2026062100.json"
+                existing.write_text('{"run":"2026062100"}', encoding="utf-8")
+                res = fetch_ens.fetch("azure", None, skip_existing=True, out_dir=tmp)
+                self.assertIsNone(res)
+                self.assertEqual(called, [])
+        finally:
+            if prev_ecmwf is None: sys.modules.pop("ecmwf", None)
+            else: sys.modules["ecmwf"] = prev_ecmwf
+            if prev_od is None: sys.modules.pop("ecmwf.opendata", None)
+            else: sys.modules["ecmwf.opendata"] = prev_od
 
 
 class SolarAndBundleTest(unittest.TestCase):
