@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "upper_global",
+  "label": "ECMWF/GFS 상층",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-21T17:16:24+09:00",
+  "ended_kst": "2026-12-21T17:36:24+09:00",
+  "duration_s": 1200.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "20261221000000-216h-oper-fc.grib2:   7%|▋         | 56.0k/811k [00:00<00:08, 88.4kB/s]\u001b[A\u001b[A\n20261221000000-204h-oper-fc.grib2:  31%|███▏      | 254k/811k [00:01<00:02, 259kB/s]\u001b[A\n20261221000000-216h-oper-fc.grib2:  11%|█         | 88.0k/811k [00:00<00:06, 122kB/s] \u001b[A\u001b[A\n20261221000000-204h-oper-fc.grib2:  39%|███▉      | 318k/811k [00:01<00:01, 300kB/s]\u001b[A\n20261221000000-216h-oper-fc.grib2:  15%|█▍        | 120k/811k [00:01<00:04, 146kB/s] \u001b[A\u001b[A\n20261221000000-204h-oper-fc.grib2:  47%|████▋     | 382k/811k [00:01<00:01, 330kB/s]\u001b[A\n20261221000000-216h-oper-fc.grib2:  23%|██▎       | 184k/811k [00:01<00:02, 223kB/s]\u001b[A\u001b[A\n[ingest-status] 시간초과: 1200초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "50754910477",
+  "run_attempt": "1"
+}
