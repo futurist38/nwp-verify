@@ -623,17 +623,36 @@ test("광역 태양광 연속 부진·제주 복합 저조: 유의/경고 등급
   assert.equal(rn.landAlert.level, "warn");
   assert.deepEqual(rn.landAlert.transPcts, [24, 28]);
 
-  // 하계 이상고온(≥33℃ / >P90) 2일 및 열대야(≥25℃) 2일
+  // 하계 이상고온(≥33℃ / >P90) 2일 및 야간 고온(≥25℃) 2일
   const summerNorm = {min: {mean: 22, lower: 21, upper: 23, p10: 19, p90: 25}, max: {mean: 30, lower: 29, upper: 31, p10: 27, p90: 33}};
   const rs = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 24, max: 34, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
   assert.equal(rs.landAlert.level, "warn");
   assert.deepEqual(rs.landAlert.demandTags, ["이상고온"]);
   const rt = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 25.5, max: 29, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
   assert.equal(rt.landAlert.level, "warn");
-  assert.deepEqual(rt.landAlert.demandTags, ["열대야(≥25℃)"]);
-  // 23.5℃는 기상청 열대야(25℃) 미만 → 2일 단독 미표출
+  assert.deepEqual(rt.landAlert.demandTags, ["야간 고온(≥25℃)"]);
+  // 23.5℃는 25℃ 미만 → 2일 단독 미표출
   const rt23 = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 23.5, max: 29, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
   assert.equal(rt23.landAlert, null);
+
+  // 기상청 광역 특보(D+0~D+1) OR 보강: 31℃(자체 기준 미만)라도 폭염·열대야특보 발효 시 특보명으로 표출
+  const rwHeat = evaluateLowRen(
+    mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 24, max: 31, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}),
+    {warnings: {active: true, items: [{cls: "hot", kind: "폭염주의보 발효", area: "서울·인천·경기 외 5곳", count: 8, detail: "서울특별시, 경기도"}, {cls: "hot", kind: "열대야주의보 발효", area: "서울·부산 외 4곳", count: 6, detail: "서울특별시"}]}}
+  );
+  assert.equal(rwHeat.landAlert.level, "warn");
+  assert.deepEqual(rwHeat.landAlert.demandTags, ["폭염특보", "열대야특보"]);
+  // 국지 특보(산지 1곳) 및 예비특보는 전국 알림 트리거 금지, D+2~D+3에는 특보 미적용
+  const rwLocal = evaluateLowRen(
+    mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 24, max: 31, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}),
+    {warnings: {active: true, items: [{cls: "hot", kind: "폭염주의보 발효", area: "강원산지", count: 1, detail: "강원산지"}, {cls: "pre", kind: "폭염예비특보 발표", area: "서울·경기 외 8곳", count: 10, detail: "서울특별시"}]}}
+  );
+  assert.equal(rwLocal.landAlert, null);
+  const rwLate = evaluateLowRen(
+    mkLowRenRows("2026-07-14", 10, k => (k === 2 || k === 3) ? {land: OVC, min: 24, max: 31, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}),
+    {warnings: {active: true, items: [{cls: "hot", kind: "폭염주의보 발효", area: "서울 외 5곳", count: 6, detail: "서울특별시"}]}}
+  );
+  assert.equal(rwLate.landAlert, null);
 
   // 제주 저일사 + 서부·동부 약풍 2일 유의 / 3일 동계 경고
   const rj = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => (k === 2 || k === 3) ? {jeju: OVC, jejuWind: {avg: 2.5, max: 4.5}} : {}));

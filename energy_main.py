@@ -72,7 +72,7 @@ DIR16 = (
     "남", "남남서", "남서", "서남서", "서", "서북서", "북서", "북북서",
 )
 
-ENERGY_WARNING_ORDER = ("태풍", "한파", "폭염", "대설", "강풍", "호우")
+ENERGY_WARNING_ORDER = ("태풍", "한파", "폭염", "열대야", "대설", "강풍", "호우")
 TERCILE_Z = 0.4307272992954576  # Φ⁻¹(2/3): 일평년 평균 ± 0.43σ
 
 
@@ -310,6 +310,12 @@ def _build_warning_impacts(areas_by_kind: dict[str, list[tuple[str, str]]]) -> s
             msg = "주간·석간 냉방 총수요 증가 유의"
         impacts.append(msg)
 
+    if "열대야" in areas_by_kind:
+        st = analyze(areas_by_kind["열대야"])
+        lbl = st["label"]
+        msg = f"{lbl} 중심 야간·심야 냉방수요 지속 유의" if lbl else "야간·심야 냉방수요 지속 유의"
+        impacts.append(msg)
+
     if "대설" in areas_by_kind:
         st = analyze(areas_by_kind["대설"])
         regs = st["regions"]
@@ -429,7 +435,7 @@ def format_warnings(raw_warnings: list[dict] | None, basis_time: str = "") -> di
                 has_severe = True
             lvl_word = "경보" if is_warn_high else ("주의보" if "주의" in lvl or lvl else "특보")
             kind_label = f"{wrn}{lvl_word} 발효"
-            cls = "cold" if wrn == "한파" else ("hot" if wrn == "폭염" else "active")
+            cls = "cold" if wrn == "한파" else ("hot" if wrn in ("폭염", "열대야") else "active")
 
         key = (wrn, is_pre, kind_label + "|" + cls)
         bucket = grouped.setdefault(key, [])

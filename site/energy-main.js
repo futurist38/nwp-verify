@@ -431,13 +431,30 @@
       const hotAnom = an.hotKinds.includes("max") && finite(row.cur?.max) && row.cur.max >= 28.0;
       if (hotAbs || hotAnom) return "이상고온";
     }
-    // 열대야(6~9월, 기상청 공식 기준 25℃ 정합 — 전국가중 또는 서울 최저 ≥25℃)
+    // 야간 고온(6~9월, 기상청 열대야 기준 25℃ 정합 — 전국가중 또는 서울 최저 ≥25℃)
     if (m >= 6 && m <= 9) {
       const natMin = row.cur?.min;
       const seoulMin = row.cur?.cities?.["서울"]?.min;
-      if ((finite(natMin) && natMin >= 25.0) || (finite(seoulMin) && seoulMin >= 25.0)) return "열대야(≥25℃)";
+      if ((finite(natMin) && natMin >= 25.0) || (finite(seoulMin) && seoulMin >= 25.0)) return "야간 고온(≥25℃)";
     }
     return null;
+  }
+  // 기상청 공식 한파·폭염·열대야 특보 추출 (예비특보 제외, 수도권 포함 또는 5개 구역 이상 광역 발효 한정)
+  function extractWideTempWarnings(warningsObj) {
+    if (!warningsObj || !warningsObj.active || !Array.isArray(warningsObj.items)) return [];
+    const tags = [];
+    for (const it of warningsObj.items) {
+      if (!it || it.cls === "pre") continue;
+      const kind = String(it.kind || "");
+      if (!kind || /예비/.test(kind)) continue;
+      const locTxt = `${it.area || ""} ${it.detail || ""}`;
+      const isWide = (Number(it.count) || 0) >= 5 || /(서울|인천|경기)/.test(locTxt);
+      if (!isWide) continue;
+      if (kind.startsWith("한파") && !tags.includes("한파특보")) tags.push("한파특보");
+      else if (kind.startsWith("폭염") && !tags.includes("폭염특보")) tags.push("폭염특보");
+      else if (kind.startsWith("열대야") && !tags.includes("열대야특보")) tags.push("열대야특보");
+    }
+    return tags;
   }
   function isMildDay(row) {
     const m = row.month;
@@ -511,6 +528,7 @@
       : [];
     const horizon = horizonDates.map(d => rowByDate.get(d) || null);
     const solarByDate = normalizeSolarOutlook(opts.solarByDate);
+    const wideWarnTags = extractWideTempWarnings(opts.warnings);
     const landFlags = [], jejuFlags = [], landMeta = [], jejuMeta = [];
     const landWindStns = WIND_STATIONS.filter(s => !s.startsWith("제주"));
 
@@ -555,12 +573,17 @@
         jw && je && finite(jw.avg) && finite(je.avg) && finite(jw.max) && finite(je.max)
         && jw.avg < 3.5 && je.avg < 3.5 && jw.max < 5.5 && je.max < 5.5
       );
-      const demandTag = isHighDemandDay(r);
+      // D+0~D+1은 기상청 광역 특보(한파·폭염·열대야) 발효 시 특보 우선, 미발효·D+2~4는 자체 기온 기준
+      const ownTag = isHighDemandDay(r);
+      const dayDemandTags = (idx <= 1 && wideWarnTags.length)
+        ? wideWarnTags.slice()
+        : (ownTag ? [ownTag] : []);
+      const demandTag = dayDemandTags[0] || null;
       const lightLoad = isLightLoadMonth(r.month);
       landFlags.push(landLow);
       jejuFlags.push(Boolean(jSolarLow && jWeakWind));
       landMeta.push({date: r.date, md: r.md, dow: r.dow, isWeekend: r.isWeekend,
-        demandTag, lightLoad, mild: isMildDay(r), basis, solarShare,
+        demandTag, demandTags: dayDemandTags, lightLoad, mild: isMildDay(r), basis, solarShare,
         transPct: ov?.transPct ?? null, modelsAgree: ov?.modelsAgree ?? null, snowNote, landWeakWind: weakLandCnt >= 5});
       jejuMeta.push({date: r.date, md: r.md, dow: r.dow, lightLoad, demandTag, wAvg: jw?.avg ?? null, eAvg: je?.avg ?? null});
     });
@@ -572,7 +595,12 @@
       const seg = landMeta.slice(ls.start, ls.end + 1);
       const weekdaySeg = seg.filter(x => !x.isWeekend);
       if (!weekdaySeg.length) continue; // 주말 전용 구간 제외
-      const demandTags = [...new Set(weekdaySeg.map(x => x.demandTag).filter(Boolean))];
+      const rawTags = [...new Set(weekdaySeg.flatMap(x => x.demandTags || []))];
+      const demandTags = rawTags.filter(t =>
+        !(t === "이상저온" && rawTags.includes("한파특보"))
+        && !(t === "이상고온" && rawTags.includes("폭염특보"))
+        && !(t === "야간 고온(≥25℃)" && rawTags.includes("열대야특보"))
+      );
       const hasWeekdaySnow = weekdaySeg.some(x => x.snowNote);
       const isAllLightLoad = seg.every(x => x.lightLoad);
       const hasNonMildPeak = seg.some(x => !x.lightLoad && !x.mild);
@@ -626,7 +654,7 @@
   }
 
   api._normApi = {NORM_GRADES, NORM_AXIS_PCT, NORM_AXIS_SEG, NORM_CLAMP, evaluateNormalPercentile};
-  api._lowRenApi = {SOLAR_WEIGHTS, LOW_REN_MAX_DAYS, evaluateLowRen, normalizeSolarOutlook, isHighDemandDay, isMildDay};
+  api._lowRenApi = {SOLAR_WEIGHTS, LOW_REN_MAX_DAYS, evaluateLowRen, normalizeSolarOutlook, isHighDemandDay, isMildDay, extractWideTempWarnings};
   api._ensApi = {ENS_N, summarizeEnsMembers, ensQuantile, normalizeValidKst, normalizeEnsSeries, formatEnsRun, ensLeadHours};
 
   api.mount = async function (manifest, preloadedBundle) {
@@ -964,8 +992,8 @@
               <b>재생에너지 출력 저하 유의·경고 판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독·주말 전용 미표출)</b>
               <ul>
                 <li><b>육지(태양광)</b>: 수요 가중치가 아닌 태양광 설비 권역 가중치(광주 40 · 대전 20 · 대구 20 · 부산 10 · 수원 5 · 원주 5) 기준. NWP 09~15시 일사 투과율 ≤30%(2개 모델 이상 동의)를 우선 적용하고, 자료가 없으면 오전·오후 모두 흐림·비·눈인 가중 비율 ≥60%(구름많음 제외)로 판정합니다. 호남·충청 강설 다음날 최고 ≤1℃이면 적설 지속으로 봅니다.</li>
-                <li><b>기온 기준 (기상청 특보·정의 정합, 일별 습도 미포함 기온 기준)</b>: <b>이상저온</b>은 10~4월 평년 &lt;P10 &amp; 최저 ≤3℃(또는 최저 ≤−12℃), <b>이상고온</b>은 5~10월 평년 &gt;P90 &amp; 최고 ≥28℃(또는 최고 ≥33℃), <b>열대야(≥25℃)</b>는 6~9월 전국가중 또는 서울 최저 ≥25℃로 판정합니다.</li>
-                <li><b>등급 (유의 / 경고)</b>: <b>유의</b>는 평일 이상저온·이상고온·열대야 동반 2일, 동·하계 평상 3일+, 또는 경부하기(3~5·10~11월) 평일 2일 이상 포함 3일+(주말 제외·계획정비기 참고). <b>경고</b>는 3일 이상 연속에 평일 이상저온·이상고온·열대야 또는 평일 적설 지속이 겹칠 때 표출합니다.</li>
+                <li><b>기온·특보 기준</b>: D+0~D+1에 기상청 <b>한파·폭염·열대야 특보</b>(예비특보 제외, 수도권 포함 또는 5개 구역 이상 광역 발효)가 발효 중이면 특보명을 우선 표시합니다. 특보 미발효 시 또는 D+2~D+4 예보 구간은 자체 기온 기준(<b>이상저온</b> 10~4월 &lt;P10 &amp; 최저 ≤3℃ 또는 ≤−12℃, <b>이상고온</b> 5~10월 &gt;P90 &amp; 최고 ≥28℃ 또는 ≥33℃, <b>야간 고온</b> 6~9월 전국가중·서울 최저 ≥25℃)으로 판정합니다.</li>
+                <li><b>등급 (유의 / 경고)</b>: <b>유의</b>는 평일 특보·이상저온·이상고온·야간 고온 동반 2일, 동·하계 평상 3일+, 또는 경부하기(3~5·10~11월) 평일 2일 이상 포함 3일+(주말 제외·계획정비기 참고). <b>경고</b>는 3일 이상 연속에 평일 특보·이상저온·이상고온·야간 고온 또는 평일 적설 지속이 겹칠 때 표출합니다.</li>
                 <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 이어지면 유의, 3일 이상(동·하계 또는 이상기온 동반)이면 경고로 별도 표시합니다.</li>
               </ul>
               <div class="em-lowren-guard">기상 기반 자체 등급(전력거래소 공식 전력수급경보와 무관) · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영</div>
@@ -2535,7 +2563,7 @@
         // 조건부 1줄 알림: 운영에서는 실데이터만 사용, Dev(staging)에서 버튼 선택 시 미리보기 표시
         const lowRen = (isStaging && state.devLowRen !== "real")
           ? buildDevLowRen(state.devLowRen, rows)
-          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today});
+          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings});
         if (isStaging) {
           host.querySelectorAll(".em-devlr-btn").forEach(b => b.classList.toggle("on", b.dataset.devlr === state.devLowRen));
           const ensBtn = $id("emDevEnsBtn");
