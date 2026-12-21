@@ -65,6 +65,7 @@ def collect(slot,daily=None):
     issued=latest_issue(stamp);mid_issue=issued.strftime('%Y%m%d%H')
     # 05/11 land forecasts and 08/14 village forecasts are different products.
     land_issue=slot[:8]+('11' if stamp.hour==14 else '05')
+    archived=None
     if stamp.weekday()==0 and daily is not None:
         # Exact 05 forecast already acquired by daily pipeline; reuse rather
         # than calling the same endpoint again. Observed minimum is tagged.
@@ -80,9 +81,13 @@ def collect(slot,daily=None):
         with ThreadPoolExecutor(max_workers=8) as pool:
             grid=dict(pool.map(lambda city:grid_city(city,slot),CITIES))
         print(f'Grid issue {slot} received for {len(grid)} cities',flush=True)
-    mid=mid_temperatures(issued)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
+    if archived is not None and archived["mid_issue_kst"]==mid_issue:
+        archived_mid={r["date"]:r["cities"] for r in archived["forecast"] if all(c["source"]=="mid" for c in r["cities"].values())}
+    else:
+        archived_mid={}
+        mid=mid_temperatures(issued)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
     rows=[];used=set();earlier=None
     for date in dates:
         ds=date.isoformat();lead=(date-issued.date()).days;use_short=(date-stamp.date()).days<=3;cities={}
@@ -101,6 +106,9 @@ def collect(slot,daily=None):
                     if period=='am' and item.get('min_source')=='observation':observed_min=True
                     values.append(item.get('temperature'));texts.append(item.get('weather'));sources.append(source);kinds.append(kind)
                 lo,hi=values;resolution='half_day';used.update(sources)
+            elif ds in archived_mid:
+                item=archived_mid[ds][c];lo,hi=item['min'],item['max'];texts=item['weather']
+                sources=[mid_issue,mid_issue];kinds=['mid','mid'];resolution=item.get('weather_resolution','half_day')
             else:
                 item=mid[c].get(ds,{});lo,hi=item.get('min'),item.get('max')
                 w=weather[REGIONS[c]];texts=[w.get(f'wf{lead}{p}',w.get(f'wf{lead}')) for p in ('Am','Pm')]
@@ -257,10 +265,13 @@ def render(data,dest):
     (dest/'editor2.json').write_text(json.dumps(editor,ensure_ascii=False),encoding='utf-8')
     (dest/'report.json').write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
 
-def publish(dest,slot):
+def publish(dest,slot,replace=False):
     def git(*args,env=None,input=None):return subprocess.check_output(['git',*args],env=env,input=input,text=True).strip()
     for _ in range(5):
         git('fetch','--depth=1','origin','site-data');base=git('rev-parse','FETCH_HEAD')
+        if not replace and subprocess.run(['git','cat-file','-e',f'{base}:energy_tf/{slot}/report.json'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:
+            print(f'TF {slot} already published; preserving immutable baseline and retrying mirror',flush=True)
+            subprocess.run([sys.executable,'tools/mirror_pages.py'],check=True);return
         with tempfile.TemporaryDirectory() as td:
             env=dict(os.environ,GIT_INDEX_FILE=td+'/index');git('read-tree',base,env=env)
             paths=git('ls-tree','-r','--name-only',base,'energy_tf').splitlines();cutoff=(dt.datetime.now(KST).date()-dt.timedelta(days=29)).strftime('%Y%m%d')
@@ -297,7 +308,7 @@ def main():
         data=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy_tf/{args.slot}/report.json'],text=True))
         if data.get('slot')!=args.slot:raise ValueError('stored report slot mismatch')
         render(data,dest)
-        if args.publish:publish(dest,args.slot)
+        if args.publish:publish(dest,args.slot,replace=True)
         return
     daily=None
     if stamp.weekday()==0:

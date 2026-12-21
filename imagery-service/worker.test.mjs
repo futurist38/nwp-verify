@@ -2,7 +2,7 @@ import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import worker,{satelliteUrl,pngData,parseTime} from './worker.mjs';
-import scheduler,{JOBS,latestVilageIssue} from '../scheduler/worker.js';
+import scheduler,{JOBS,latestVilageIssue,tfDueSlot,ensureTf} from '../scheduler/worker.js';
 const request=(path='/latest/radar',headers={Origin:'https://kpx-energy-met.github.io'})=>new Request('https://example.workers.dev'+path,{headers});
 const env={IMAGERY_LIMITER:{limit:async()=>({success:true})}};
 const bytes=new Uint8Array(24);bytes.set([137,80,78,71,13,10,26,10]);const view=new DataView(bytes.buffer);view.setUint32(16,678);view.setUint32(20,663);
@@ -197,3 +197,42 @@ test('fast vilage-d1 cron computes KST announcement slot and deduplicates :12 an
  assert.equal(requests.filter(u=>u.endsWith('/vilage-d1.yml/dispatches')).length,1);
 });
 
+
+test('TF slots reuse five cron triggers, use KST weekday and reject stale events',()=>{
+ const village='12,17 2,5,8,11,14,17,20,23 * * *', hourly='25 * * * *', daily='10 21,22,23 * * *';
+ for(const [date,cron,expected] of [
+  ['2026-12-21T05:12:00+09:00',village,'2026122105'],
+  ['2026-12-21T07:10:00+09:00',daily,'2026122105'],
+  ['2026-12-21T07:40:00+09:00','40 22 * * *','2026122105'],
+  ['2026-12-21T08:10:00+09:00',daily,'2026122108'],
+  ['2026-12-21T08:12:00+09:00',village,'2026122108'],
+  ['2026-12-21T08:17:00+09:00',village,'2026122108'],
+  ['2026-12-21T08:25:00+09:00',hourly,'2026122108'],
+  ['2026-12-21T10:25:00+09:00',hourly,'2026122108'],
+  ['2026-12-25T14:12:00+09:00',village,'2026122514'],
+  ['2026-12-25T14:25:00+09:00',hourly,'2026122514'],
+  ['2026-12-22T08:12:00+09:00',village,null]
+ ]){
+  const ts=Date.parse(date),event={cron,scheduledTime:ts};
+  assert.equal(tfDueSlot(event,ts),expected);
+  assert.equal(tfDueSlot(event,ts+31*60_000),null);
+ }
+});
+test('TF dispatch exact slot without waiting for the partial village archive; skip published or active',async()=>{
+ const ts=Date.parse('2026-12-21T08:12:00+09:00'),slot='2026122108';
+ const event={cron:'12,17 2,5,8,11,14,17,20,23 * * *',scheduledTime:ts};
+ let published=false,active=false,previous=false;
+ globalThis.fetch=async(url,options)=>{
+  const u=String(url);calls.push({url:u,options});
+  if(u.includes('/energy_tf/'))return published?Response.json({slot,automatic_generation:true,short_issue_kst:slot,forecast:Array(5).fill({})}):new Response(null,{status:404});
+  if(u.includes('/runs?'))return Response.json({workflow_runs:active||previous?[{status:'in_progress',display_title:'TF weekly '+(active?slot:'2026122105'),created_at:new Date().toISOString()}]:[]});
+  if(u.endsWith('/dispatches'))return new Response(null,{status:204});
+  throw Error('unexpected '+u);
+ };
+ const dispatches=()=>calls.filter(c=>c.url.endsWith('/dispatches'));
+ await ensureTf(event,{GH_TOKEN:'fake'},ts);
+ assert.deepEqual(JSON.parse(dispatches()[0].options.body),{ref:'main',inputs:{slot}});
+ calls=[];previous=true;await ensureTf(event,{GH_TOKEN:'fake'},ts);assert.equal(dispatches().length,1);
+ calls=[];active=true;await ensureTf(event,{GH_TOKEN:'fake'},ts);assert.equal(dispatches().length,0);
+ calls=[];active=false;published=true;await ensureTf(event,{GH_TOKEN:'fake'},ts);assert.equal(calls.length,1);
+});

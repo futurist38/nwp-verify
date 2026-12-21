@@ -1,4 +1,5 @@
 name: TF weekly weather
+run-name: TF weekly ${{ inputs.slot || github.event.schedule || github.event_name }}
 on:
   workflow_dispatch:
     inputs:
@@ -76,16 +77,6 @@ jobs:
         run: |
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
-          if [ "$TF_EVENT" = push ]; then
-            # One-time recovery of the missed 2026-12-21 05 report.
-            git fetch --depth=1 origin site-data
-            if [ "$(date +%Y%m%d)" != 20261221 ]; then exit 0; fi
-            TF_SLOT=2026122105
-            if ! git cat-file -e "FETCH_HEAD:energy_tf/$TF_SLOT/report.json" 2>/dev/null; then
-              python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --from-daily --publish
-            fi
-            exit 0
-          fi
           ensure_monday_05() {
             fallback_day="${TF_SLOT:0:8}"
             fallback="${fallback_day:-$(date +%Y%m%d)}05"
@@ -99,6 +90,16 @@ jobs:
               return 1
             fi
           }
+          if [ "$TF_EVENT" = push ]; then
+            # Immediate recovery on a Monday deployment, without waiting on schedule.
+            if [ "$(date +%u)" != 1 ]; then exit 0; fi
+            now_hour=$(date +%H); now_minute=$(date +%M)
+            if [ "$((10#$now_hour))" -lt 5 ]; then exit 0; fi
+            TF_SLOT="$(date +%Y%m%d)05"
+            ensure_monday_05 || true
+            if [ "$((10#$now_hour*60+10#$now_minute))" -lt 490 ]; then exit 0; fi
+            TF_SLOT="$(date +%Y%m%d)08"
+          fi
           if [ "$TF_EVENT" = schedule ] && [ "$TF_SCHEDULE" = '20 22 * * 0' ]; then
             ensure_monday_05
             exit 0
@@ -117,7 +118,17 @@ jobs:
           if [ "${TF_SLOT:8:2}" = 08 ]; then
             ensure_monday_05 || echo "05 fallback not available; proceed with 08 issuance"
           fi
-          python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+          git fetch --depth=1 origin site-data
+          if git cat-file -e "FETCH_HEAD:energy_tf/$TF_SLOT/report.json" 2>/dev/null; then
+            echo "$TF_SLOT already produced; ensure service mirror"
+            python tools/mirror_pages.py
+            exit 0
+          fi
+          if [ "${TF_SLOT:8:2}" = 05 ] && git cat-file -e "FETCH_HEAD:energy/${TF_SLOT:0:8}/report.json" 2>/dev/null; then
+            python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --from-daily --publish
+          else
+            python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+          fi
 
 
 
