@@ -823,8 +823,17 @@ test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테
   assert.match(dev.els.emDayStrip.innerHTML, /lr-jeju/);
 
   dev.btn(".em-devlr-btn", "devlr", "alert").onclick();
+  assert.match(dev.els.emLowRenStrip.innerHTML, /한파특보 동반/);
   assert.match(dev.els.emLowRenStrip.innerHTML, /적설 지속 유의/);
   assert.match(dev.els.emDayStrip.innerHTML, /lr-land/);
+
+  dev.btn(".em-devlr-btn", "devlr", "heat").onclick();
+  assert.match(dev.els.emLowRenStrip.innerHTML, /폭염특보·열대야특보 동반/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /재생e 출력 저하 경고/);
+
+  dev.btn(".em-devlr-btn", "devlr", "light").onclick();
+  assert.match(dev.els.emLowRenStrip.innerHTML, /경부하기·계획정비기 참고/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /재생e 출력 저하 유의/);
 
   dev.els.emDevEnsBtn.onclick();
   assert.match(dev.els.emMainChart.innerHTML, /id="emEnsSvg"/);

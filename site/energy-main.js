@@ -708,8 +708,10 @@
               <span class="em-staging-lab">재생e 출력 저하</span>
               <div class="em-seg" role="group" aria-label="재생e 출력 저하 미리보기">
                 <button type="button" class="em-devlr-btn on" data-devlr="real">실제</button>
-                <button type="button" class="em-devlr-btn" data-devlr="warn">육지 유의(2일+이상저온)</button>
-                <button type="button" class="em-devlr-btn" data-devlr="alert">육지 경고(3일+적설)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="warn">유의(이상저온)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="alert">경고(한파특보·적설)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="heat">하계(폭염·열대야특보)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="light">경부하기(평일 3일)</button>
                 <button type="button" class="em-devlr-btn" data-devlr="both">육지+제주 복합</button>
               </div>
             </div>
@@ -2256,25 +2258,46 @@
         const pick = rows.slice(1, 4);
         if (pick.length < 2) return {landAlert: null, jejuAlert: null, horizonDays: 0};
         const rng = arr => `${arr[0].md}(${arr[0].dow})~${arr[arr.length - 1].md}(${arr[arr.length - 1].dow})`;
+        const seg3 = pick.slice(0, Math.min(3, pick.length));
+        const seg2 = pick.slice(0, 2);
         if (mode === "alert") {
-          const seg = pick.slice(0, Math.min(3, pick.length));
           return {
             isPreview: true, horizonDays: 5, jejuAlert: null,
             landAlert: {
-              level: "alert", days: seg.length, dates: seg.map(r => r.date), rangeLabel: rng(seg),
-              basis: "nwp", demandTags: ["이상저온"], hasSnow: true, hasWeakWind: false, lightLoadNote: false,
-              transPcts: [18, 21, 27].slice(0, seg.length), modelsAgreeMin: 3
+              level: "alert", days: seg3.length, dates: seg3.map(r => r.date), rangeLabel: rng(seg3),
+              basis: "nwp", demandTags: ["한파특보"], hasSnow: true, hasWeakWind: false, lightLoadNote: false,
+              transPcts: [18, 21, 27].slice(0, seg3.length), modelsAgreeMin: 3
             }
           };
         }
-        const seg2 = pick.slice(0, 2);
+        if (mode === "heat") {
+          return {
+            isPreview: true, horizonDays: 5, jejuAlert: null,
+            landAlert: {
+              level: "alert", days: seg3.length, dates: seg3.map(r => r.date), rangeLabel: rng(seg3),
+              basis: "nwp", demandTags: ["폭염특보", "열대야특보"], hasSnow: false, hasWeakWind: false, lightLoadNote: false,
+              transPcts: [20, 24, 28].slice(0, seg3.length), modelsAgreeMin: 2
+            }
+          };
+        }
+        if (mode === "light") {
+          return {
+            isPreview: true, horizonDays: 5, jejuAlert: null,
+            landAlert: {
+              level: "warn", days: seg3.length, dates: seg3.map(r => r.date), rangeLabel: rng(seg3),
+              basis: "nwp", demandTags: [], hasSnow: false, hasWeakWind: false, lightLoadNote: true,
+              transPcts: [23, 25, 29].slice(0, seg3.length), modelsAgreeMin: 2
+            }
+          };
+        }
         const landAlert = {
           level: "warn", days: seg2.length, dates: seg2.map(r => r.date), rangeLabel: rng(seg2),
-          basis: "nwp", demandTags: ["이상저온"], hasSnow: false, hasWeakWind: false, lightLoadNote: false,
+          basis: "nwp", demandTags: mode === "both" ? ["야간 고온(≥25℃)"] : ["이상저온"],
+          hasSnow: false, hasWeakWind: false, lightLoadNote: false,
           transPcts: [22, 26], modelsAgreeMin: 2
         };
         const jejuAlert = mode === "both"
-          ? {level: "jeju", days: seg2.length, dates: seg2.map(r => r.date), rangeLabel: rng(seg2), avgWind: 2.6}
+          ? {level: "jeju-alert", days: seg3.length, dates: seg3.map(r => r.date), rangeLabel: rng(seg3), avgWind: 2.6}
           : null;
         return {isPreview: true, horizonDays: 5, landAlert, jejuAlert};
       }
