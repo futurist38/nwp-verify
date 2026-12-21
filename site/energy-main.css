@@ -755,11 +755,13 @@
 .em-lowren-bar.warn { background: #fffbeb; border: 1px solid #f59e0b; color: #78350f; }
 .em-lowren-bar.alert { background: #fff7ed; border: 1.5px solid #ea580c; color: #7c2d12; }
 .em-lowren-bar.jeju { background: #f0f9ff; border: 1px solid #0284c7; color: #0c4a6e; }
+.em-lowren-bar.jeju-alert { background: #e0f2fe; border: 1.5px solid #0369a1; color: #0c4a6e; }
 .em-lowren-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .em-lowren-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: -0.01em; }
 .em-lowren-bar.warn .em-lowren-tag { background: #f59e0b; color: #ffffff; }
 .em-lowren-bar.alert .em-lowren-tag { background: #ea580c; color: #ffffff; }
 .em-lowren-bar.jeju .em-lowren-tag { background: #0284c7; color: #ffffff; }
+.em-lowren-bar.jeju-alert .em-lowren-tag { background: #0369a1; color: #ffffff; }
 .em-lowren-sub { font-size: 12px; opacity: 0.9; }
 .em-lowren-actions { display: flex; align-items: center; gap: 6px; }
 .em-lowren-btn { border: 1px solid currentColor; background: rgba(255,255,255,0.72); color: inherit; border-radius: 7px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; }

@@ -395,11 +395,13 @@
     skyClass, summarizeSlotSky, anomalyFlags, buildComparison, deltaColor
   };
 
-  /* ── 광역 태양광 연속 부진 + 제주 일사·풍력 복합 저조 판정 (조건부 1줄 알림) ──
+  /* ── 재생e 출력 저하 유의·경고 판정 (조건부 1줄 알림) ──
      - 육지: 수요 가중치(WEIGHTS)와 별도인 태양광 설비 권역 가중치(SOLAR_WEIGHTS) 사용
      - D+0~D+4 정량 구간(5일) 한정 (D+5~D+9 중기 흐림 합산 금지)
-     - 1일 단독 미표출(평시 0px 숨김), 육지 2일+고수요(한파/폭염·열대야)+평일 또는 3일+ 강조
-     - 제주: 제주 저일사 AND 제주서부·동부 10m 풍속 약세 2일+ 연속 시 별도 표출 */
+     - 1일 단독·주말 전용 미표출(평시 0px 숨김)
+     - 유의(1단계): 2일+평일 이상저온/이상고온/열대야, 동하계 3일+, 경부하기 평일 2일+ 포함 3일+
+     - 경고(2단계): 3일+평일 이상저온/이상고온/열대야 또는 평일 적설 지속
+     - 제주: 제주 저일사 AND 제주서부·동부 10m 풍속 약세 2일+ 유의, 3일+(동하계/이상기온) 경고 */
   const SOLAR_WEIGHTS = {광주: 0.40, 대전: 0.20, 대구: 0.20, 부산: 0.10, 수원: 0.05, 원주: 0.05};
   const LOW_REN_MAX_DAYS = 5; // D+0~D+4 정량 구간 한정
 
@@ -411,25 +413,39 @@
   function hasSnowWx(wxPair) {
     return Array.isArray(wxPair) && wxPair.some(t => /눈/.test(t || ""));
   }
+  function isLightLoadMonth(m) {
+    return (m >= 3 && m <= 5) || m === 10 || m === 11; // 경부하기(3~5·10~11월)
+  }
   function isHighDemandDay(row) {
     const m = row.month;
     const an = row.curAnom || anomalyFlags(row.cur, row.norm);
-    const cold = an.coldKinds.length > 0;                                   // anomalyFlags 와 동일한 엄격 < P10
-    const hotMax = an.hotKinds.includes("max");                             // 엄격 > P90
-    const tropicalNight = finite(row.cur?.min) && row.cur.min >= 23.0;      // 열대야
-    const hotMinAnom = an.hotKinds.includes("min");                         // 최저 엄격 > P90
-    if (m === 12 || m === 1 || m === 2) return cold ? "한파(평년 <P10)" : null;
-    if (m >= 6 && m <= 9) return hotMax ? "폭염(평년 >P90)" : tropicalNight ? "열대야(최저 ≥23℃)" : hotMinAnom ? "최저 이상고온(>P90)" : null;
+    // 이상저온(10~4월, 기상청 한파 운영기간·3℃ 하한·−12℃ 절대기준 정합)
+    if (m >= 10 || m <= 4) {
+      const coldAnom = an.coldKinds.length > 0 && finite(row.cur?.min) && row.cur.min <= 3.0;
+      const coldAbs = finite(row.cur?.min) && row.cur.min <= -12.0;
+      if (coldAnom || coldAbs) return "이상저온";
+    }
+    // 이상고온(5~10월, 기상청 폭염주의보 33℃ 정합 — 습도 없는 일별 기온 기준)
+    if (m >= 5 && m <= 10) {
+      const hotAbs = finite(row.cur?.max) && row.cur.max >= 33.0;
+      const hotAnom = an.hotKinds.includes("max") && finite(row.cur?.max) && row.cur.max >= 28.0;
+      if (hotAbs || hotAnom) return "이상고온";
+    }
+    // 열대야(6~9월, 기상청 공식 기준 25℃ 정합 — 전국가중 또는 서울 최저 ≥25℃)
+    if (m >= 6 && m <= 9) {
+      const natMin = row.cur?.min;
+      const seoulMin = row.cur?.cities?.["서울"]?.min;
+      if ((finite(natMin) && natMin >= 25.0) || (finite(seoulMin) && seoulMin >= 25.0)) return "열대야(≥25℃)";
+    }
     return null;
   }
   function isMildDay(row) {
     const m = row.month;
+    if (isLightLoadMonth(m)) return true;
     // 동계(12~2월)인데 최저가 평년 상한보다 높은 날은 난방 부담 낮음
     if ((m === 12 || m === 1 || m === 2) && finite(row.cur?.min) && finite(row.norm?.min?.upper)) {
       return row.cur.min > row.norm.min.upper;
     }
-    // 춘·추계(3~5월, 10~11월)는 냉난방 비수기
-    if ((m >= 3 && m <= 5) || m === 10 || m === 11) return true;
     // 하계(6~9월)인데 선선한 날(최고 < 28℃ 이고 최저 < 22℃)은 냉방 부담 낮음
     if (m >= 6 && m <= 9 && finite(row.cur?.max) && finite(row.cur?.min)) {
       return row.cur.max < 28 && row.cur.min < 22;
@@ -539,33 +555,54 @@
         jw && je && finite(jw.avg) && finite(je.avg) && finite(jw.max) && finite(je.max)
         && jw.avg < 3.5 && je.avg < 3.5 && jw.max < 5.5 && je.max < 5.5
       );
+      const demandTag = isHighDemandDay(r);
+      const lightLoad = isLightLoadMonth(r.month);
       landFlags.push(landLow);
       jejuFlags.push(Boolean(jSolarLow && jWeakWind));
       landMeta.push({date: r.date, md: r.md, dow: r.dow, isWeekend: r.isWeekend,
-        demandTag: isHighDemandDay(r), mild: isMildDay(r), basis, solarShare,
+        demandTag, lightLoad, mild: isMildDay(r), basis, solarShare,
         transPct: ov?.transPct ?? null, modelsAgree: ov?.modelsAgree ?? null, snowNote, landWeakWind: weakLandCnt >= 5});
-      jejuMeta.push({date: r.date, md: r.md, dow: r.dow, wAvg: jw?.avg ?? null, eAvg: je?.avg ?? null});
+      jejuMeta.push({date: r.date, md: r.md, dow: r.dow, lightLoad, demandTag, wAvg: jw?.avg ?? null, eAvg: je?.avg ?? null});
     });
 
-    // 모든 연속 구간에 평일·수요 조건을 적용한 뒤 최우선 적격 구간 선택
+    // 모든 연속 구간에 평일·수요·경부하기 조건을 적용한 뒤 최우선 적격 구간 선택
     let landAlert = null;
     const landCandidates = [];
     for (const ls of allStreaks(landFlags, 2)) {
       const seg = landMeta.slice(ls.start, ls.end + 1);
-      const hasWeekday = seg.some(x => !x.isWeekend);
-      const demandTags = [...new Set(seg.map(x => x.demandTag).filter(Boolean))];
-      const hasNonMild = seg.some(x => !x.mild);
-      if (hasWeekday && (demandTags.length > 0 || (ls.len >= 3 && hasNonMild))) {
-        landCandidates.push({ls, seg, demandTags});
+      const weekdaySeg = seg.filter(x => !x.isWeekend);
+      if (!weekdaySeg.length) continue; // 주말 전용 구간 제외
+      const demandTags = [...new Set(weekdaySeg.map(x => x.demandTag).filter(Boolean))];
+      const hasWeekdaySnow = weekdaySeg.some(x => x.snowNote);
+      const isAllLightLoad = seg.every(x => x.lightLoad);
+      const hasNonMildPeak = seg.some(x => !x.lightLoad && !x.mild);
+      let level = null;
+      let lightLoadNote = false;
+      if (ls.len >= 3 && (demandTags.length > 0 || hasWeekdaySnow)) {
+        level = "alert"; // 경고: 3일+ & (평일 이상기온/열대야 또는 평일 적설 지속)
+      } else if (ls.len === 2 && demandTags.length > 0) {
+        level = "warn";  // 유의: 2일 & 평일 이상기온/열대야 (전 계절)
+      } else if (ls.len >= 3 && !isAllLightLoad && hasNonMildPeak) {
+        level = "warn";  // 유의: 동·하계 평상 3일+ (평일 포함)
+      } else if (ls.len >= 3 && isAllLightLoad && weekdaySeg.length >= 2) {
+        level = "warn";  // 유의: 경부하기 평일 2일+ 포함 3일+ (계획정비기 참고)
+        lightLoadNote = true;
       }
+      if (level) landCandidates.push({ls, seg, demandTags, level, hasWeekdaySnow, lightLoadNote});
     }
     if (landCandidates.length) {
-      landCandidates.sort((a, b) => (b.ls.len - a.ls.len) || ((b.demandTags.length > 0 ? 1 : 0) - (a.demandTags.length > 0 ? 1 : 0)) || (a.ls.start - b.ls.start));
-      const {ls, seg, demandTags} = landCandidates[0];
+      landCandidates.sort((a, b) =>
+        ((b.level === "alert" ? 1 : 0) - (a.level === "alert" ? 1 : 0))
+        || (b.ls.len - a.ls.len)
+        || ((b.demandTags.length > 0 ? 1 : 0) - (a.demandTags.length > 0 ? 1 : 0))
+        || (a.ls.start - b.ls.start)
+      );
+      const {ls, seg, demandTags, level, hasWeekdaySnow, lightLoadNote} = landCandidates[0];
       landAlert = {
-        level: ls.len >= 3 ? "alert" : "warn", days: ls.len, dates: seg.map(x => x.date),
+        level, days: ls.len, dates: seg.map(x => x.date),
         rangeLabel: `${seg[0].md}(${seg[0].dow})~${seg[seg.length - 1].md}(${seg[seg.length - 1].dow})`,
-        demandTags, hasSnow: seg.some(x => x.snowNote), hasWeakWind: seg.filter(x => x.landWeakWind).length >= 2,
+        demandTags, hasSnow: hasWeekdaySnow, lightLoadNote,
+        hasWeakWind: seg.filter(x => x.landWeakWind).length >= 2,
         basis: seg.every(x => x.basis === "nwp") ? "nwp" : seg.some(x => x.basis === "nwp") ? "mixed" : "wx",
         transPcts: seg.map(x => x.transPct).filter(finite),
         modelsAgreeMin: (() => { const a = seg.map(x => x.modelsAgree).filter(finite); return a.length ? Math.min(...a) : null; })()
@@ -578,8 +615,9 @@
       const js = jejuStreaks[0];
       const seg = jejuMeta.slice(js.start, js.end + 1);
       const avgs = seg.flatMap(x => [x.wAvg, x.eAvg]).filter(finite);
+      const jejuSevere = js.len >= 3 && (seg.some(x => !x.lightLoad) || seg.some(x => x.demandTag));
       jejuAlert = {
-        level: "jeju", days: js.len, dates: seg.map(x => x.date),
+        level: jejuSevere ? "jeju-alert" : "jeju", days: js.len, dates: seg.map(x => x.date),
         rangeLabel: `${seg[0].md}(${seg[0].dow})~${seg[seg.length - 1].md}(${seg[seg.length - 1].dow})`,
         avgWind: avgs.length ? round1(avgs.reduce((a, b) => a + b, 0) / avgs.length) : null
       };
@@ -639,11 +677,11 @@
           <div id="emStagingBar" class="em-staging-bar" role="region" aria-label="Dev 미리보기 제어">
             <span class="em-staging-badge">TEST · Dev 미리보기</span>
             <div class="em-staging-grp">
-              <span class="em-staging-lab">재생e 출력 저하 유의</span>
-              <div class="em-seg" role="group" aria-label="재생e 출력 저하 유의 미리보기">
+              <span class="em-staging-lab">재생e 출력 저하</span>
+              <div class="em-seg" role="group" aria-label="재생e 출력 저하 미리보기">
                 <button type="button" class="em-devlr-btn on" data-devlr="real">실제</button>
-                <button type="button" class="em-devlr-btn" data-devlr="warn">육지 주의(2일+한파)</button>
-                <button type="button" class="em-devlr-btn" data-devlr="alert">육지 경보(3일+적설)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="warn">육지 유의(2일+이상저온)</button>
+                <button type="button" class="em-devlr-btn" data-devlr="alert">육지 경고(3일+적설)</button>
                 <button type="button" class="em-devlr-btn" data-devlr="both">육지+제주 복합</button>
               </div>
             </div>
@@ -886,6 +924,7 @@
           const extras = [];
           if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
           if (la.hasSnow) extras.push("적설 지속 유의");
+          if (la.lightLoadNote) extras.push("경부하기·계획정비기 참고");
           if (la.hasWeakWind) extras.push("육지 약풍 동반");
           const basisTxt = la.basis === "nwp"
             ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
@@ -896,7 +935,7 @@
             <div class="em-lowren-bar ${la.level}" role="status">
               <div class="em-lowren-main">
                 ${previewTag}
-                <span class="em-lowren-tag">재생e 출력 저하 유의</span>
+                <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
                 <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
                 ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
                 <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
@@ -908,10 +947,10 @@
         if (res.jejuAlert) {
           const ja = res.jejuAlert;
           parts.push(`
-            <div class="em-lowren-bar jeju" role="status">
+            <div class="em-lowren-bar ${ja.level}" role="status">
               <div class="em-lowren-main">
                 ${!res.landAlert ? previewTag : ""}
-                <span class="em-lowren-tag">재생e 출력 저하 유의 · 제주</span>
+                <span class="em-lowren-tag">${ja.level === "jeju-alert" ? "재생e 출력 저하 경고 · 제주" : "재생e 출력 저하 유의 · 제주"}</span>
                 <strong>제주 일사·풍력 동시 저조 예상 ${ja.days}일 (${esc(ja.rangeLabel)})</strong>
                 <span class="em-lowren-sub">· 제주 저일사 + 서부·동부 10m 풍속 약세${finite(ja.avgWind) ? ` (평균 ${ja.avgWind.toFixed(1)}m/s)` : ""}</span>
               </div>
@@ -922,13 +961,14 @@
         if (state.showLowRenDetail) {
           parts.push(`
             <div class="em-lowren-detail">
-              <b>재생에너지 출력 저하 유의 판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독은 표시하지 않음)</b>
+              <b>재생에너지 출력 저하 유의·경고 판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독·주말 전용 미표출)</b>
               <ul>
                 <li><b>육지(태양광)</b>: 수요 가중치가 아닌 태양광 설비 권역 가중치(광주 40 · 대전 20 · 대구 20 · 부산 10 · 수원 5 · 원주 5) 기준. NWP 09~15시 일사 투과율 ≤30%(2개 모델 이상 동의)를 우선 적용하고, 자료가 없으면 오전·오후 모두 흐림·비·눈인 가중 비율 ≥60%(구름많음 제외)로 판정합니다. 호남·충청 강설 다음날 최고 ≤1℃이면 적설 지속으로 봅니다.</li>
-                <li><b>수요·계절 조건</b>: 평일 1일 이상 포함. 동계 한파(&lt;P10) 또는 하계 폭염(최고 &gt;P90)·열대야(최저 &gt;P90 또는 ≥23℃)가 겹치면 2일부터 강조, 3일 이상 연속이면 경계(온화·비수기일로만 이뤄진 구간 제외).</li>
-                <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 동시에 이어질 때 별도 참고로 표시합니다.</li>
+                <li><b>기온 기준 (기상청 특보·정의 정합, 일별 습도 미포함 기온 기준)</b>: <b>이상저온</b>은 10~4월 평년 &lt;P10 &amp; 최저 ≤3℃(또는 최저 ≤−12℃), <b>이상고온</b>은 5~10월 평년 &gt;P90 &amp; 최고 ≥28℃(또는 최고 ≥33℃), <b>열대야(≥25℃)</b>는 6~9월 전국가중 또는 서울 최저 ≥25℃로 판정합니다.</li>
+                <li><b>등급 (유의 / 경고)</b>: <b>유의</b>는 평일 이상저온·이상고온·열대야 동반 2일, 동·하계 평상 3일+, 또는 경부하기(3~5·10~11월) 평일 2일 이상 포함 3일+(주말 제외·계획정비기 참고). <b>경고</b>는 3일 이상 연속에 평일 이상저온·이상고온·열대야 또는 평일 적설 지속이 겹칠 때 표출합니다.</li>
+                <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 이어지면 유의, 3일 이상(동·하계 또는 이상기온 동반)이면 경고로 별도 표시합니다.</li>
               </ul>
-              <div class="em-lowren-guard">기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영</div>
+              <div class="em-lowren-guard">기상 기반 자체 등급(전력거래소 공식 전력수급경보와 무관) · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영</div>
             </div>
           `);
         }
@@ -2194,7 +2234,7 @@
             isPreview: true, horizonDays: 5, jejuAlert: null,
             landAlert: {
               level: "alert", days: seg.length, dates: seg.map(r => r.date), rangeLabel: rng(seg),
-              basis: "nwp", demandTags: ["한파"], hasSnow: true, hasWeakWind: false,
+              basis: "nwp", demandTags: ["이상저온"], hasSnow: true, hasWeakWind: false, lightLoadNote: false,
               transPcts: [18, 21, 27].slice(0, seg.length), modelsAgreeMin: 3
             }
           };
@@ -2202,7 +2242,7 @@
         const seg2 = pick.slice(0, 2);
         const landAlert = {
           level: "warn", days: seg2.length, dates: seg2.map(r => r.date), rangeLabel: rng(seg2),
-          basis: "nwp", demandTags: ["한파"], hasSnow: false, hasWeakWind: false,
+          basis: "nwp", demandTags: ["이상저온"], hasSnow: false, hasWeakWind: false, lightLoadNote: false,
           transPcts: [22, 26], modelsAgreeMin: 2
         };
         const jejuAlert = mode === "both"

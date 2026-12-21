@@ -547,25 +547,28 @@ function mkLowRenRows(startIso, n, spec) {
 }
 const OVC = ["흐림", "흐리고 비"];
 
-test("광역 태양광 연속 부진·제주 복합 저조: 미충족 시 미표출(1일·주말 전용·춘추계·서울만 흐림·온화 겨울·구름많음·D+5~9 미합산)", () => {
+test("광역 태양광 연속 부진·제주 복합 저조: 미충족 시 미표출(1일·주말 전용·경부하기 평일 1일·서울만 흐림·동계 고온·구름많음·D+5~9 미합산)", () => {
   const {evaluateLowRen, SOLAR_WEIGHTS} = em._lowRenApi;
   assert.deepEqual(SOLAR_WEIGHTS, {광주: 0.40, 대전: 0.20, 대구: 0.20, 부산: 0.10, 수원: 0.05, 원주: 0.05});
   const none = rows => { const r = evaluateLowRen(rows); assert.equal(r.landAlert, null); assert.equal(r.jejuAlert, null); };
   const COLD = -8.0; // < p10(-7.0)
 
-  // 1일 단독(한파 평일)
+  // 1일 단독(이상저온 평일)
   none(mkLowRenRows("2026-12-15", 10, k => k === 1 ? {land: OVC, min: COLD} : {min: COLD}));
   // 주말 전용 2일(12/19 토·12/20 일)
   none(mkLowRenRows("2026-12-17", 10, k => (k === 2 || k === 3) ? {land: OVC, min: COLD} : {}));
-  // 춘계 비수기 3일 연속
-  none(mkLowRenRows("2026-04-14", 10, k => k <= 2 ? {land: OVC, min: 8, max: 16, norm: {min: {mean: 7, lower: 5, upper: 9, p10: 2, p90: 12}, max: {mean: 17, lower: 15, upper: 19, p10: 12, p90: 22}}} : {}));
-  // 서울만 흐림(태양광 설비 가중치 0) 5일 한파
+  // 경부하기 2일(이상기온 없음) · 경부하기 주말 2일+평일 1일(3일이지만 평일 1일뿐) 미표출
+  const springNorm = {min: {mean: 7, lower: 5, upper: 9, p10: 2, p90: 12}, max: {mean: 17, lower: 15, upper: 19, p10: 12, p90: 22}};
+  none(mkLowRenRows("2026-04-14", 10, k => k <= 1 ? {land: OVC, min: 8, max: 16, norm: springNorm} : {min: 8, max: 16, norm: springNorm}));
+  // 2026-04-18(토), 04-19(일), 04-20(월) — 평일 1일뿐인 경부하기 3일은 미표출
+  none(mkLowRenRows("2026-04-18", 10, k => k <= 2 ? {land: OVC, min: 8, max: 16, norm: springNorm} : {min: 8, max: 16, norm: springNorm}));
+  // 서울만 흐림(태양광 설비 가중치 0) 5일 이상저온
   none(mkLowRenRows("2026-12-15", 10, () => ({seoul: OVC, min: COLD})));
-  // 온화 겨울 3일(최저 > 평년 상한, 한파 없음)
+  // 동계 최저 > 평년 상한(이상저온 없음) 3일
   none(mkLowRenRows("2026-12-15", 10, k => k <= 2 ? {land: OVC, min: 2.0, max: 9} : {}));
   // 구름많음은 저일사로 보지 않음
   none(mkLowRenRows("2026-12-15", 10, () => ({land: ["구름많음", "구름많음"], min: COLD})));
-  // D+5~D+9 흐림·한파는 합산하지 않음 (D+4 1일만 구간 내)
+  // D+5~D+9 흐림·이상저온은 합산하지 않음 (D+4 1일만 구간 내)
   none(mkLowRenRows("2026-12-15", 10, k => k >= 4 ? {land: OVC, min: COLD} : {}));
   // NWP 투과율이 있으면 wx 흐림보다 우선(투과율 40% → 미충족), 2모델 미만 동의도 미충족
   const rowsOvc = mkLowRenRows("2026-12-15", 10, k => (k === 1 || k === 2) ? {land: OVC, min: COLD} : {});
@@ -576,23 +579,43 @@ test("광역 태양광 연속 부진·제주 복합 저조: 미충족 시 미표
   none(mkLowRenRows("2026-12-15", 10, k => k === 2 ? {jeju: OVC, jejuWind: {avg: 2.5, max: 4.5}} : {}));
 });
 
-test("광역 태양광 연속 부진·제주 복합 저조: 육지 2일+한파(warn)·3일+적설(alert)·NWP 투과율 우선·제주 2일 표출", () => {
+test("광역 태양광 연속 부진·제주 복합 저조: 유의/경고 등급·경부하기 조건부·기상청 기준 정합(이상저온/이상고온/열대야 25℃)", () => {
   const {evaluateLowRen} = em._lowRenApi;
   const COLD = -8.0;
 
+  // 2일 + 평일 이상저온 → 유의(warn)
   const r2 = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => (k === 1 || k === 2) ? {land: OVC, min: COLD} : {}));
   assert.equal(r2.landAlert.level, "warn");
   assert.equal(r2.landAlert.days, 2);
   assert.deepEqual(r2.landAlert.dates, ["2026-12-16", "2026-12-17"]);
-  assert.deepEqual(r2.landAlert.demandTags, ["한파(평년 <P10)"]);
+  assert.deepEqual(r2.landAlert.demandTags, ["이상저온"]);
   assert.equal(r2.jejuAlert, null);
 
-  // 호남·충청 강설 2일 + 다음날 광주 최고 ≤ 1℃(맑음) → 적설 지속으로 3일 연속(alert)
+  // 동계 평상 3일(이상저온·적설 없음) → 유의(warn, 경고로 과상향 금지)
+  const r3mild = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => k <= 2 ? {land: OVC, min: -2, max: 5} : {}));
+  assert.equal(r3mild.landAlert.level, "warn");
+  assert.equal(r3mild.landAlert.days, 3);
+
+  // 호남·충청 강설 2일 + 다음날 광주 최고 ≤ 1℃(맑음) → 적설 지속으로 3일 연속 경고(alert)
   const r3 = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k =>
     k === 1 || k === 2 ? {land: ["눈", "눈"], min: -2, max: 2} : k === 3 ? {min: -3, max: 3, cityMax: {"광주": 0.5}} : {}));
   assert.equal(r3.landAlert.level, "alert");
   assert.equal(r3.landAlert.days, 3);
   assert.equal(r3.landAlert.hasSnow, true);
+
+  // 경부하기(4월) 평일 3일 연속(화·수·목) → 유의(warn) + 경부하기·계획정비기 참고
+  const springNorm = {min: {mean: 7, lower: 5, upper: 9, p10: 2, p90: 12}, max: {mean: 17, lower: 15, upper: 19, p10: 12, p90: 22}};
+  const rSpring3 = evaluateLowRen(mkLowRenRows("2026-04-14", 10, k => k <= 2 ? {land: OVC, min: 8, max: 16, norm: springNorm} : {min: 8, max: 16, norm: springNorm}));
+  assert.equal(rSpring3.landAlert.level, "warn");
+  assert.equal(rSpring3.landAlert.lightLoadNote, true);
+
+  // 경부하기 3월 꽃샘추위 이상저온(<P10 & ≤3℃) 2일 → 유의(warn), 3일 → 경고(alert)
+  const marNorm = {min: {mean: 2, lower: 0, upper: 4, p10: -2, p90: 6}, max: {mean: 12, lower: 10, upper: 14, p10: 7, p90: 17}};
+  const rMar2 = evaluateLowRen(mkLowRenRows("2026-03-10", 10, k => k <= 1 ? {land: OVC, min: -3, max: 6, norm: marNorm} : {min: 2, max: 12, norm: marNorm}));
+  assert.equal(rMar2.landAlert.level, "warn");
+  assert.deepEqual(rMar2.landAlert.demandTags, ["이상저온"]);
+  const rMar3 = evaluateLowRen(mkLowRenRows("2026-03-10", 10, k => k <= 2 ? {land: OVC, min: -3, max: 6, norm: marNorm} : {min: 2, max: 12, norm: marNorm}));
+  assert.equal(rMar3.landAlert.level, "alert");
 
   // NWP 투과율 ≤30% + 2모델 동의는 wx 맑음보다 우선
   const rn = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => (k === 1 || k === 2) ? {min: COLD} : {}),
@@ -600,17 +623,26 @@ test("광역 태양광 연속 부진·제주 복합 저조: 육지 2일+한파(w
   assert.equal(rn.landAlert.level, "warn");
   assert.deepEqual(rn.landAlert.transPcts, [24, 28]);
 
-  // 하계 폭염(최고 > P90) 2일
+  // 하계 이상고온(≥33℃ / >P90) 2일 및 열대야(≥25℃) 2일
   const summerNorm = {min: {mean: 22, lower: 21, upper: 23, p10: 19, p90: 25}, max: {mean: 30, lower: 29, upper: 31, p10: 27, p90: 33}};
   const rs = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 24, max: 34, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
   assert.equal(rs.landAlert.level, "warn");
-  assert.ok(rs.landAlert.demandTags[0].startsWith("폭염"));
+  assert.deepEqual(rs.landAlert.demandTags, ["이상고온"]);
+  const rt = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 25.5, max: 29, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
+  assert.equal(rt.landAlert.level, "warn");
+  assert.deepEqual(rt.landAlert.demandTags, ["열대야(≥25℃)"]);
+  // 23.5℃는 기상청 열대야(25℃) 미만 → 2일 단독 미표출
+  const rt23 = evaluateLowRen(mkLowRenRows("2026-07-14", 10, k => (k === 0 || k === 1) ? {land: OVC, min: 23.5, max: 29, norm: summerNorm} : {min: 22, max: 30, norm: summerNorm}));
+  assert.equal(rt23.landAlert, null);
 
-  // 제주 저일사 + 서부·동부 약풍 2일 연속
+  // 제주 저일사 + 서부·동부 약풍 2일 유의 / 3일 동계 경고
   const rj = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => (k === 2 || k === 3) ? {jeju: OVC, jejuWind: {avg: 2.5, max: 4.5}} : {}));
   assert.equal(rj.landAlert, null);
+  assert.equal(rj.jejuAlert.level, "jeju");
   assert.equal(rj.jejuAlert.days, 2);
   assert.equal(rj.jejuAlert.avgWind, 2.5);
+  const rj3 = evaluateLowRen(mkLowRenRows("2026-12-15", 10, k => k <= 2 ? {jeju: OVC, jejuWind: {avg: 2.5, max: 4.5}} : {}));
+  assert.equal(rj3.jejuAlert.level, "jeju-alert");
 });
 
 test("조건부 1줄 알림 마운트: 평시 hidden=true(0px), 조건 충족 시 표출·타일 연결 표시·판정 기준 가드레일, 요약 복사 미혼입", async () => {
@@ -630,15 +662,16 @@ test("조건부 1줄 알림 마운트: 평시 hidden=true(0px), 조건 충족 �
   const strip = h.els.emLowRenStrip;
   assert.equal(strip.hidden, false);
   assert.match(strip.innerHTML, /광역 태양광 연속 부진 2일 \(12\/16\(수\)~12\/17\(목\)\)/);
-  assert.match(strip.innerHTML, /한파\(평년 &lt;P10\) 동반/);
+  assert.match(strip.innerHTML, /이상저온 동반/);
   assert.match(h.els.emDayStrip.innerHTML, /data-daytile="2026-12-16" class="[^"]*lr-warn/);
   assert.match(h.els.emDayStrip.innerHTML, /data-daytile="2026-12-17" class="[^"]*lr-warn/);
   assert.ok(!/data-daytile="2026-12-18" class="[^"]*lr-warn/.test(h.els.emDayStrip.innerHTML));
 
   strip.querySelectorAll("[data-lrdetail]")[0].onclick();
   assert.match(strip.innerHTML, /재생e 출력 저하 유의/);
-  assert.match(strip.innerHTML, /기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영/);
-  assert.ok(!/Dunkelflaute/.test(strip.innerHTML));
+  assert.match(strip.innerHTML, /기상 기반 자체 등급\(전력거래소 공식 전력수급경보와 무관\)/);
+  assert.match(strip.innerHTML, /경부하기/);
+  assert.ok(!/비수기|Dunkelflaute/.test(strip.innerHTML));
 
   const txt = await h.copy();
   assert.ok(!/연속 부진|출력 저하|제주 일사|판정 기준/.test(txt));
