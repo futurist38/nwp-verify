@@ -122,6 +122,63 @@
     return {coldKinds, hotKinds, code:"normal", label:"평년범위"};
   }
 
+  const NORM_GRADES = {
+    1: {label: "매우 낮음(이상저온)", cls: "em-norm-g1", stripe: "#1d4ed8"},
+    2: {label: "평년보다 낮음", cls: "em-norm-g2", stripe: "#3b82f6"},
+    3: {label: "평년 비슷", cls: "em-norm-g3", stripe: "#94a3b8"},
+    4: {label: "평년보다 높음", cls: "em-norm-g4", stripe: "#f43f5e"},
+    5: {label: "매우 높음(이상고온)", cls: "em-norm-g5", stripe: "#be123c"}
+  };
+  const NORM_AXIS_PCT = [10, 100 / 3, 50, 200 / 3, 90];
+  const NORM_AXIS_SEG = [10, 100 / 3 - 10, 100 / 3, 100 / 3 - 10, 10];
+  const NORM_CLAMP = {2: [10, 30], 3: [35, 65], 4: [70, 90]};
+
+  function evaluateNormalPercentile(val, band, isoDate, isSeoul) {
+    if (!finite(val)) return {status: "missing", value: null, norm: band || null, grade: null, text: "예보값 없음"};
+    if (!band || ![band.p10, band.lower, band.mean, band.upper, band.p90].every(finite)) {
+      return {status: "hold", value: val, norm: band || null, grade: null, text: isSeoul ? "서울 평년 자료 없음 (비교 보류)" : "평년 자료 없음 (비교 보류)"};
+    }
+    const {p10, lower, mean, upper, p90} = band;
+    const mono = p10 < lower && lower < mean && mean < upper && upper < p90;
+    let grade = null;
+    if (val < p10) grade = 1;
+    else if (val > p90) grade = 5;
+    else if (val < lower) grade = 2;
+    else if (val <= upper) grade = 3;
+    else grade = 4;
+
+    const leap = typeof isoDate === "string" && isoDate.endsWith("-02-29");
+    if (leap) {
+      return {status: "ok", value: val, norm: band, grade, tail: grade === 1 || grade === 5, leap: true, pct: null, axisPos: null, text: "2/29 윤일 — 등급만 표시"};
+    }
+    if (!mono) {
+      if (!(p10 < p90)) return {status: "hold", value: val, norm: band, grade: null, text: "평년 기준점 이상 (비교 보류)"};
+      if (grade === 1 || grade === 5) {
+        const diff = round1(val - (grade === 1 ? p10 : p90));
+        return {status: "ok", value: val, norm: band, grade, tail: true, pct: null, axisPos: null,
+          text: grade === 1 ? `하위 10% 이내 (10% 경계 대비 ${fmtSigned(diff, "℃")})` : `상위 10% 이내 (90% 경계 대비 ${fmtSigned(diff, "℃")})`};
+      }
+      return {status: "ok", value: val, norm: band, grade, tail: false, pct: null, axisPos: null, text: "기준점 비단조 — 등급만 표시"};
+    }
+    if (grade === 1 || grade === 5) {
+      const edge = grade === 1 ? p10 : p90;
+      const diff = round1(val - edge);
+      const span = Math.max(0.5, grade === 1 ? (lower - p10) : (p90 - upper));
+      const axisPos = grade === 1
+        ? Math.max(2, 10 - Math.min(8, (p10 - val) / span * 8))
+        : Math.min(98, 90 + Math.min(8, (val - p90) / span * 8));
+      return {status: "ok", value: val, norm: band, grade, tail: true, edgeDiff: diff, pct: null, axisPos,
+        text: grade === 1 ? `하위 10% 이내 (10% 경계 대비 ${fmtSigned(diff, "℃")})` : `상위 10% 이내 (90% 경계 대비 ${fmtSigned(diff, "℃")})`};
+    }
+    const A = [p10, lower, mean, upper, p90];
+    let idx = 0;
+    while (idx < 3 && val > A[idx + 1]) idx++;
+    const raw = NORM_AXIS_PCT[idx] + ((val - A[idx]) / (A[idx + 1] - A[idx])) * (NORM_AXIS_PCT[idx + 1] - NORM_AXIS_PCT[idx]);
+    const [loP, hiP] = NORM_CLAMP[grade];
+    const pct = Math.min(hiP, Math.max(loP, Math.round((raw + 1e-9) / 5) * 5));
+    return {status: "ok", value: val, norm: band, grade, tail: false, pct, raw, axisPos: raw, text: `추정 약 ${pct}백분위 (참고)`};
+  }
+
   function deltaColor(d) {
     if (!finite(d) || Math.abs(d) < 0.25) return {hex:"#64748b", text:"em-slate"};
     if (d < 0) return {hex:"#2563eb", text:"em-blue"};
@@ -263,10 +320,271 @@
   const hlTeal = s => `<strong style="font-weight:800;color:#0d9488">${s}</strong>`;
   const hlBold = s => `<strong style="font-weight:700;color:#0f172a">${s}</strong>`;
 
+
+  /* ── #4 ECMWF ENS 50멤버 플룸 — 실제 bundle.ens(fetch_ens.py 요약)만 소비 ─────────────
+     스키마: {run:"YYYYMMDDHH"(UTC), n_members, national:{...}, cities:{도시:{step:[], valid_kst:["YYYYMMDDHH"], mean:[], sd:[], p10:[], p50:[], p90:[], min:[], max:[]}}}
+     또는 객체 배열 [{step, valid_kst, stats:{...}}] 도 수용. 결측(null)은 보간하지 않고 끊는다. */
+  const ENS_N = 50;
+  const ENS_STAT_KEYS = ["mean", "sd", "p10", "p50", "p90", "min", "max"];
+  function ensQuantile(sorted, p) {
+    const h = (sorted.length - 1) * p, lo = Math.floor(h), hi = Math.ceil(h);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (h - lo);
+  }
+  function summarizeEnsMembers(members) {
+    if (!Array.isArray(members) || members.length !== ENS_N || !members.every(finite)) return null;
+    const n = members.length, mean = members.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(members.reduce((a, v) => a + (v - mean) * (v - mean), 0) / n);   // ddof=0
+    const s = members.slice().sort((a, b) => a - b);
+    return {n, mean, sd, p10: ensQuantile(s, 0.1), p50: ensQuantile(s, 0.5), p90: ensQuantile(s, 0.9), min: s[0], max: s[n - 1]};
+  }
+  function normalizeValidKst(s) {
+    const str = String(s ?? "").trim();
+    if (/^\d{10}$/.test(str)) return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)} ${str.slice(8, 10)}:00`;
+    const m = str.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2})(?::(\d{2}))?/);
+    return m ? `${m[1]} ${m[2]}:${m[3] || "00"}` : str;
+  }
+  function formatEnsRun(run) {
+    const str = String(run ?? "").trim();
+    if (/^\d{10}$/.test(str)) return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)} ${str.slice(8, 10)}UTC`;
+    return str || "런 정보 없음";
+  }
+  function parseEnsRunUtc(run) {
+    const str = String(run ?? "").trim();
+    let m = str.match(/^(\d{4})(\d{2})(\d{2})(\d{2})$/);
+    if (!m) m = str.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2})/);
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4]) : null;
+  }
+  function ensLeadHours(run, dateStr, hhStr) {
+    const rMs = parseEnsRunUtc(run);
+    const dm = String(dateStr ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (rMs == null || !dm) return null;
+    const targetUtc = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], Number(hhStr)) - 9 * 3600e3;
+    return Math.round((targetUtc - rMs) / 3600e3);
+  }
+  function normalizeEnsSeries(raw) {
+    if (!raw) return [];
+    const pickStats = src => {
+      const vals = {};
+      for (const k of ENS_STAT_KEYS) vals[k] = src?.[k];
+      return Object.values(vals).every(finite) ? Object.assign({n: ENS_N}, vals) : null;
+    };
+    if (Array.isArray(raw)) {
+      return raw.map(e => {
+        if (!e || typeof e !== "object") return null;
+        const stats = (e.stats && typeof e.stats === "object") ? pickStats(e.stats) : pickStats(e);
+        return {step: e.step ?? null, valid_kst: normalizeValidKst(e.valid_kst), stats};
+      }).filter(Boolean);
+    }
+    if (typeof raw === "object" && Array.isArray(raw.valid_kst)) {
+      return raw.valid_kst.map((vkRaw, i) => {
+        const vals = {};
+        for (const k of ENS_STAT_KEYS) vals[k] = raw[k]?.[i];
+        return {step: Array.isArray(raw.step) ? (raw.step[i] ?? null) : null, valid_kst: normalizeValidKst(vkRaw), stats: pickStats(vals)};
+      });
+    }
+    return [];
+  }
+
   const api = {
     WEIGHTS, CITY_ORDER, WIND_STATIONS, WIND_CLUSTERS, WIND_STN_GEO, CITY_GEO, KR_PROVINCES,
     skyClass, summarizeSlotSky, anomalyFlags, buildComparison, deltaColor
   };
+
+  /* ── 광역 태양광 연속 부진 + 제주 일사·풍력 복합 저조 판정 (조건부 1줄 알림) ──
+     - 육지: 수요 가중치(WEIGHTS)와 별도인 태양광 설비 권역 가중치(SOLAR_WEIGHTS) 사용
+     - D+0~D+4 정량 구간(5일) 한정 (D+5~D+9 중기 흐림 합산 금지)
+     - 1일 단독 미표출(평시 0px 숨김), 육지 2일+고수요(한파/폭염·열대야)+평일 또는 3일+ 강조
+     - 제주: 제주 저일사 AND 제주서부·동부 10m 풍속 약세 2일+ 연속 시 별도 표출 */
+  const SOLAR_WEIGHTS = {광주: 0.40, 대전: 0.20, 대구: 0.20, 부산: 0.10, 수원: 0.05, 원주: 0.05};
+  const LOW_REN_MAX_DAYS = 5; // D+0~D+4 정량 구간 한정
+
+  function isOvercastWx(wxPair) {
+    if (!Array.isArray(wxPair) || !wxPair.length || (!wxPair[0] && !wxPair[1])) return false;
+    const am = skyClass(wxPair[0] || wxPair[1]), pm = skyClass(wxPair[1] || wxPair[0]);
+    return am.rank >= 2 && pm.rank >= 2; // '흐림/비/눈'만 인정('구름많음' 제외)
+  }
+  function hasSnowWx(wxPair) {
+    return Array.isArray(wxPair) && wxPair.some(t => /눈/.test(t || ""));
+  }
+  function isHighDemandDay(row) {
+    const m = row.month;
+    const an = row.curAnom || anomalyFlags(row.cur, row.norm);
+    const cold = an.coldKinds.length > 0;                                   // anomalyFlags 와 동일한 엄격 < P10
+    const hotMax = an.hotKinds.includes("max");                             // 엄격 > P90
+    const tropicalNight = finite(row.cur?.min) && row.cur.min >= 23.0;      // 열대야
+    const hotMinAnom = an.hotKinds.includes("min");                         // 최저 엄격 > P90
+    if (m === 12 || m === 1 || m === 2) return cold ? "한파(평년 <P10)" : null;
+    if (m >= 6 && m <= 9) return hotMax ? "폭염(평년 >P90)" : tropicalNight ? "열대야(최저 ≥23℃)" : hotMinAnom ? "최저 이상고온(>P90)" : null;
+    return null;
+  }
+  function isMildDay(row) {
+    const m = row.month;
+    // 동계(12~2월)인데 최저가 평년 상한보다 높은 날은 난방 부담 낮음
+    if ((m === 12 || m === 1 || m === 2) && finite(row.cur?.min) && finite(row.norm?.min?.upper)) {
+      return row.cur.min > row.norm.min.upper;
+    }
+    // 춘·추계(3~5월, 10~11월)는 냉난방 비수기
+    if ((m >= 3 && m <= 5) || m === 10 || m === 11) return true;
+    // 하계(6~9월)인데 선선한 날(최고 < 28℃ 이고 최저 < 22℃)은 냉방 부담 낮음
+    if (m >= 6 && m <= 9 && finite(row.cur?.max) && finite(row.cur?.min)) {
+      return row.cur.max < 28 && row.cur.min < 22;
+    }
+    return false;
+  }
+  function addIsoDays(iso, delta) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + delta));
+    return d.toISOString().slice(0, 10);
+  }
+  function allStreaks(flags, minLen = 2) {
+    const out = [];
+    let cur = null;
+    flags.forEach((ok, idx) => {
+      if (ok) {
+        if (!cur) cur = {start: idx, end: idx, len: 1};
+        else { cur.end = idx; cur.len++; }
+      } else if (cur) {
+        if (cur.len >= minLen) out.push(cur);
+        cur = null;
+      }
+    });
+    if (cur && cur.len >= minLen) out.push(cur);
+    return out;
+  }
+  // bundle.solar_outlook 정규화: 날짜 키 객체 / {days|by_date:{...}} / [{date,...}] 수용, snake_case 별칭 허용
+  function normalizeSolarOutlook(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    let src = raw;
+    if (!Array.isArray(raw) && raw.days && typeof raw.days === "object") src = raw.days;
+    else if (!Array.isArray(raw) && raw.by_date && typeof raw.by_date === "object") src = raw.by_date;
+    const entries = Array.isArray(src)
+      ? src.filter(e => e && typeof e.date === "string").map(e => [e.date, e])
+      : Object.entries(src).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object");
+    if (!entries.length) return null;
+    const out = {};
+    for (const [date, v] of entries) {
+      const pick = (...ks) => { for (const k of ks) if (v[k] !== undefined && v[k] !== null) return v[k]; return null; };
+      const transPct = pick("transPct", "trans_pct", "land_trans_pct");
+      const modelsAgree = pick("modelsAgree", "models_agree", "land_models_agree");
+      const jejuTrans = pick("jejuTransPct", "jeju_trans_pct");
+      const jejuAgree = pick("jejuModelsAgree", "jeju_models_agree");
+      let jejuLow = pick("jejuLow", "jeju_low");
+      if (jejuLow === null && finite(jejuTrans)) jejuLow = jejuTrans <= 30 && (!finite(jejuAgree) || jejuAgree >= 2);
+      out[date] = {
+        transPct: finite(transPct) ? transPct : null,
+        modelsAgree: finite(modelsAgree) ? modelsAgree : null,
+        jejuLow: jejuLow === null ? null : Boolean(jejuLow),
+        snowCover: Boolean(pick("snowCover", "snow_cover"))
+      };
+    }
+    return out;
+  }
+  function evaluateLowRen(rows, opts = {}) {
+    const rowList = Array.isArray(rows) ? rows : [];
+    const baseDate = opts.today || rowList[0]?.date || null;
+    const rowByDate = new Map(rowList.filter(r => r && r.date).map(r => [r.date, r]));
+    // 달력 날짜 기준 엄격한 D+0~D+4 5일 축 생성 (결측일에서 연속성 단절, D+5 이후 혼입 차단)
+    const horizonDates = baseDate
+      ? Array.from({length: LOW_REN_MAX_DAYS}, (_, k) => addIsoDays(baseDate, k)).filter(Boolean)
+      : [];
+    const horizon = horizonDates.map(d => rowByDate.get(d) || null);
+    const solarByDate = normalizeSolarOutlook(opts.solarByDate);
+    const landFlags = [], jejuFlags = [], landMeta = [], jejuMeta = [];
+    const landWindStns = WIND_STATIONS.filter(s => !s.startsWith("제주"));
+
+    horizon.forEach((r, idx) => {
+      if (!r) {
+        landFlags.push(false);
+        jejuFlags.push(false);
+        landMeta.push(null);
+        jejuMeta.push(null);
+        return;
+      }
+      const ov = solarByDate?.[r.date] || null;
+      const prev = idx > 0 ? horizon[idx - 1] : null;
+      // 동일 도시 기준 강설 다음날 최고 ≤ 1℃ → 적설 지속 유의(NWP·wx 공통 적용)
+      const gjSnowCold = Boolean(prev && hasSnowWx(prev.cur?.cities?.["광주"]?.wx) && finite(r.cur?.cities?.["광주"]?.max) && r.cur.cities["광주"].max <= 1.0);
+      const djSnowCold = Boolean(prev && hasSnowWx(prev.cur?.cities?.["대전"]?.wx) && finite(r.cur?.cities?.["대전"]?.max) && r.cur.cities["대전"].max <= 1.0);
+      const citySnowPersist = gjSnowCold || djSnowCold;
+
+      // 육지 저일사: NWP 투과율(≤30%, 2모델+ 동의) 우선, 없으면 태양광 설비 가중 흐림·강수 ≥ 60%
+      let landLow = false, solarShare = null, snowNote = Boolean(ov?.snowCover || citySnowPersist), basis = "wx";
+      if (ov && finite(ov.transPct)) {
+        basis = "nwp";
+        landLow = (ov.transPct <= 30 && finite(ov.modelsAgree) && ov.modelsAgree >= 2) || citySnowPersist;
+      } else {
+        solarShare = 0;
+        Object.entries(SOLAR_WEIGHTS).forEach(([city, w]) => {
+          if (isOvercastWx(r.cur?.cities?.[city]?.wx)) solarShare += w;
+        });
+        solarShare = Math.round(solarShare * 100) / 100;
+        landLow = solarShare >= 0.60 || citySnowPersist;
+      }
+      // 육지 약풍 동반 여부(보조 표기용, 판정 조건 아님)
+      const weakLandCnt = landWindStns.filter(s => {
+        const w = r.windCur?.[s];
+        return w && finite(w.avg) && finite(w.max) && w.avg < 3.0 && w.max < 5.0;
+      }).length;
+
+      // 제주 복합 저조: 제주 저일사 AND 제주서부·동부 10m 풍속 약세(평균 <3.5 & 최대 <5.5 m/s)
+      const jSolarLow = (ov && ov.jejuLow !== null) ? ov.jejuLow : isOvercastWx(r.cur?.cities?.["제주"]?.wx);
+      const jw = r.windCur?.["제주서부"], je = r.windCur?.["제주동부"];
+      const jWeakWind = Boolean(
+        jw && je && finite(jw.avg) && finite(je.avg) && finite(jw.max) && finite(je.max)
+        && jw.avg < 3.5 && je.avg < 3.5 && jw.max < 5.5 && je.max < 5.5
+      );
+      landFlags.push(landLow);
+      jejuFlags.push(Boolean(jSolarLow && jWeakWind));
+      landMeta.push({date: r.date, md: r.md, dow: r.dow, isWeekend: r.isWeekend,
+        demandTag: isHighDemandDay(r), mild: isMildDay(r), basis, solarShare,
+        transPct: ov?.transPct ?? null, modelsAgree: ov?.modelsAgree ?? null, snowNote, landWeakWind: weakLandCnt >= 5});
+      jejuMeta.push({date: r.date, md: r.md, dow: r.dow, wAvg: jw?.avg ?? null, eAvg: je?.avg ?? null});
+    });
+
+    // 모든 연속 구간에 평일·수요 조건을 적용한 뒤 최우선 적격 구간 선택
+    let landAlert = null;
+    const landCandidates = [];
+    for (const ls of allStreaks(landFlags, 2)) {
+      const seg = landMeta.slice(ls.start, ls.end + 1);
+      const hasWeekday = seg.some(x => !x.isWeekend);
+      const demandTags = [...new Set(seg.map(x => x.demandTag).filter(Boolean))];
+      const hasNonMild = seg.some(x => !x.mild);
+      if (hasWeekday && (demandTags.length > 0 || (ls.len >= 3 && hasNonMild))) {
+        landCandidates.push({ls, seg, demandTags});
+      }
+    }
+    if (landCandidates.length) {
+      landCandidates.sort((a, b) => (b.ls.len - a.ls.len) || ((b.demandTags.length > 0 ? 1 : 0) - (a.demandTags.length > 0 ? 1 : 0)) || (a.ls.start - b.ls.start));
+      const {ls, seg, demandTags} = landCandidates[0];
+      landAlert = {
+        level: ls.len >= 3 ? "alert" : "warn", days: ls.len, dates: seg.map(x => x.date),
+        rangeLabel: `${seg[0].md}(${seg[0].dow})~${seg[seg.length - 1].md}(${seg[seg.length - 1].dow})`,
+        demandTags, hasSnow: seg.some(x => x.snowNote), hasWeakWind: seg.filter(x => x.landWeakWind).length >= 2,
+        basis: seg.every(x => x.basis === "nwp") ? "nwp" : seg.some(x => x.basis === "nwp") ? "mixed" : "wx",
+        transPcts: seg.map(x => x.transPct).filter(finite),
+        modelsAgreeMin: (() => { const a = seg.map(x => x.modelsAgree).filter(finite); return a.length ? Math.min(...a) : null; })()
+      };
+    }
+
+    let jejuAlert = null;
+    const jejuStreaks = allStreaks(jejuFlags, 2).sort((a, b) => (b.len - a.len) || (a.start - b.start));
+    if (jejuStreaks.length) {
+      const js = jejuStreaks[0];
+      const seg = jejuMeta.slice(js.start, js.end + 1);
+      const avgs = seg.flatMap(x => [x.wAvg, x.eAvg]).filter(finite);
+      jejuAlert = {
+        level: "jeju", days: js.len, dates: seg.map(x => x.date),
+        rangeLabel: `${seg[0].md}(${seg[0].dow})~${seg[seg.length - 1].md}(${seg[seg.length - 1].dow})`,
+        avgWind: avgs.length ? round1(avgs.reduce((a, b) => a + b, 0) / avgs.length) : null
+      };
+    }
+    return {landAlert, jejuAlert, horizonDays: horizon.filter(Boolean).length};
+  }
+
+  api._normApi = {NORM_GRADES, NORM_AXIS_PCT, NORM_AXIS_SEG, NORM_CLAMP, evaluateNormalPercentile};
+  api._lowRenApi = {SOLAR_WEIGHTS, LOW_REN_MAX_DAYS, evaluateLowRen, normalizeSolarOutlook, isHighDemandDay, isMildDay};
+  api._ensApi = {ENS_N, summarizeEnsMembers, ensQuantile, normalizeValidKst, normalizeEnsSeries, formatEnsRun, ensLeadHours};
 
   api.mount = async function (manifest, preloadedBundle) {
     const host = root.document?.getElementById("energyMainApp");
@@ -293,11 +611,14 @@
 
       const state = {
         baseKey: defaultBase,
-        leftView: "todayHourly",   // 'todayHourly' | 'tenDay'
+        leftView: "todayHourly",   // 'todayHourly' | 'tenDay' | 'ensemble'
         kmafIssue: defaultIssue,
         chartScope: "national",    // 'national' | 'seoul'
         mapMode: "sky",            // 'sky' | 'temp' | 'wind'
-        selectedDate: defaultDate
+        selectedDate: defaultDate,
+        showNormPanel: true,
+        showNormDetail: false,
+        showLowRenDetail: false
       };
 
       const obsHourTxt = bundle.hourly_kmaf?.lastObsHour
@@ -311,11 +632,14 @@
               <span class="em-pill-meta">단기 ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
               <span class="em-pill-meta">${esc(obsHourTxt)}</span>
             </div>
-            <div class="em-seg" id="emPresetBar" role="group" aria-label="비교 기준일 선택">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <button type="button" id="emToggleNorm" class="em-norm-toggle on" aria-pressed="true">평년 백분위 표시</button>
+              <div class="em-seg" id="emPresetBar" role="group" aria-label="비교 기준일 선택">
               ${allPresets.map(p => {
                 const hasDoc = Boolean(bundle.reports?.[p.key]);
                 return `<button type="button" data-base="${esc(p.key)}" class="em-preset-btn" ${hasDoc ? "" : 'disabled title="해당 기준일 보관 자료 없음"'}>${esc(p.tag)} 대비</button>`;
               }).join("")}
+              </div>
             </div>
           </div>
 
@@ -335,6 +659,8 @@
               </div>
             </div>
             <div id="emDayStrip" class="em-day-grid"></div>
+            <div id="emLowRenStrip" class="em-lowren-wrap" hidden></div>
+            <div id="emNormalPanel" class="em-norm-panel"></div>
           </section>
 
           <section class="em-main-grid">
@@ -345,6 +671,7 @@
                   <button type="button" data-leftview="todayHourly" class="em-leftview-btn">
                     <i class="em-live-dot"></i><span>오늘(01~24시) 예보-관측</span><span id="emTodayTabDelta"></span>
                   </button>
+                  <button type="button" data-leftview="ensemble" aria-pressed="false" class="em-leftview-btn">앙상블(ECMWF 50)</button>
                 </div>
 
                 <div id="emTenDayControls" class="em-seg" role="group" aria-label="10일 그래프 지역 기준" hidden>
@@ -445,8 +772,11 @@
         `;
       }
 
-      function renderDayStrip(rows) {
+      function renderDayStrip(rows, lowRen) {
         const strip = $id("emDayStrip");
+        const lrLand = new Set(lowRen?.landAlert?.dates || []);
+        const lrJeju = new Set(lowRen?.jejuAlert?.dates || []);
+        const lrLandCls = lowRen?.landAlert?.level === "alert" ? "lr-land" : "lr-warn";
         strip.innerHTML = rows.map(r => {
           const sel = r.date === state.selectedDate;
           const isToday = r.date === bundle.today;
@@ -470,9 +800,10 @@
           const skyTip = `오전 ${r.prevAm ? `${r.prevAm.label}→` : ""}${r.curAm?.label || "—"} / 오후 ${r.prevPm ? `${r.prevPm.label}→` : ""}${r.curPm?.label || "—"}`;
           const minTxt = finite(r.cur.min) ? `${r.cur.min.toFixed(1)}℃` : "—";
           const maxTxt = finite(r.cur.max) ? `${r.cur.max.toFixed(1)}℃` : "—";
+          const lrCls = `${lrLand.has(r.date) ? ` ${lrLandCls}` : ""}${lrJeju.has(r.date) ? " lr-jeju" : ""}`;
 
           return `
-            <button type="button" data-daytile="${esc(r.date)}" class="em-tile ${sel ? "em-tile-selected" : ""} ${tileRing}">
+            <button type="button" data-daytile="${esc(r.date)}" class="em-tile ${sel ? "em-tile-selected" : ""} ${tileRing}${lrCls}">
               <div class="em-tile-date">
                 <span>${esc(r.md)}</span>
                 <span class="${r.isWeekend ? "em-rose" : "em-muted"}">${esc(r.dow)}</span>
@@ -487,6 +818,17 @@
                      <span class="em-muted" style="font-weight:400">/</span>
                      <span class="${cMax.text}">${!finite(r.dMax) ? "—" : Math.abs(r.dMax) < 0.2 ? "0" : fmtSigned(r.dMax, "")}</span>`}
               </div>
+              ${state.showNormPanel ? (() => {
+                const isS = state.chartScope === "seoul";
+                const tv = isS ? (r.cur.cities?.["서울"] || {}) : r.cur;
+                const tn = isS ? (bundle.seoul_normals?.[r.date] || null) : (r.norm || null);
+                const pMin = evaluateNormalPercentile(tv.min, tn?.min, r.date, isS);
+                const pMax = evaluateNormalPercentile(tv.max, tn?.max, r.date, isS);
+                const cL = pMin.status === "ok" ? NORM_GRADES[pMin.grade].stripe : "#cbd5e1";
+                const cR = pMax.status === "ok" ? NORM_GRADES[pMax.grade].stripe : "#cbd5e1";
+                const tTip = `평년 대비(${isS ? "서울" : "전국가중"}) 최저 ${pMin.status === "ok" ? NORM_GRADES[pMin.grade].label : "비교 보류"} / 최고 ${pMax.status === "ok" ? NORM_GRADES[pMax.grade].label : "비교 보류"}`;
+                return `<span class="em-tile-norm-bar" title="${esc(tTip)}"><i style="background:${cL}"></i><i style="background:${cR}"></i></span>`;
+              })() : ""}
             </button>
           `;
         }).join("");
@@ -494,10 +836,167 @@
         strip.querySelectorAll("[data-daytile]").forEach(b => {
           b.onclick = () => {
             state.selectedDate = b.dataset.daytile;
-            state.leftView = b.dataset.daytile === bundle.today ? "todayHourly" : "tenDay";
+            if (state.leftView !== "ensemble") state.leftView = b.dataset.daytile === bundle.today ? "todayHourly" : "tenDay";
             renderAll();
           };
         });
+      }
+
+      function renderLowRenStrip(res) {
+        const box = $id("emLowRenStrip");
+        if (!box) return;
+        if (!res || (!res.landAlert && !res.jejuAlert)) {
+          box.hidden = true;
+          box.innerHTML = "";
+          return;
+        }
+        box.hidden = false;
+        const detailBtn = `<div class="em-lowren-actions"><button type="button" class="em-lowren-btn" data-lrdetail="1" aria-expanded="${state.showLowRenDetail}">${state.showLowRenDetail ? "기준 접기" : "ⓘ 판정 기준"}</button></div>`;
+        const parts = [];
+        if (res.landAlert) {
+          const la = res.landAlert;
+          const extras = [];
+          if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
+          if (la.hasSnow) extras.push("적설 지속 유의");
+          if (la.hasWeakWind) extras.push("육지 약풍 동반");
+          const basisTxt = la.basis === "nwp"
+            ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
+            : la.basis === "mixed"
+              ? `NWP 일사(${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%) + 하늘상태(흐림·강수) 병합 판정`
+              : "태양광 설비권역(호남·충청·영남) 가중 흐림·강수 ≥60%";
+          parts.push(`
+            <div class="em-lowren-bar ${la.level}" role="status">
+              <div class="em-lowren-main">
+                <span class="em-lowren-tag">${la.level === "alert" ? "3일+ 연속" : "2일 연속"}</span>
+                <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
+                ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
+                <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
+              </div>
+              ${detailBtn}
+            </div>
+          `);
+        }
+        if (res.jejuAlert) {
+          const ja = res.jejuAlert;
+          parts.push(`
+            <div class="em-lowren-bar jeju" role="status">
+              <div class="em-lowren-main">
+                <span class="em-lowren-tag">제주 참고</span>
+                <strong>제주 일사·풍력 동시 저조 예상 ${ja.days}일 (${esc(ja.rangeLabel)})</strong>
+                <span class="em-lowren-sub">· 제주 저일사 + 서부·동부 10m 풍속 약세${finite(ja.avgWind) ? ` (평균 ${ja.avgWind.toFixed(1)}m/s)` : ""}</span>
+              </div>
+              ${!res.landAlert ? detailBtn : ""}
+            </div>
+          `);
+        }
+        if (state.showLowRenDetail) {
+          parts.push(`
+            <div class="em-lowren-detail">
+              <b>판정 기준 (D+0~D+4 정량 구간 한정 · 1일 단독은 표시하지 않음)</b>
+              <ul>
+                <li><b>육지(태양광)</b>: 수요 가중치가 아닌 태양광 설비 권역 가중치(광주 40 · 대전 20 · 대구 20 · 부산 10 · 수원 5 · 원주 5) 기준. NWP 09~15시 일사 투과율 ≤30%(2개 모델 이상 동의)를 우선 적용하고, 자료가 없으면 오전·오후 모두 흐림·비·눈인 가중 비율 ≥60%(구름많음 제외)로 판정합니다. 호남·충청 강설 다음날 최고 ≤1℃이면 적설 지속으로 봅니다.</li>
+                <li><b>수요·계절 조건</b>: 평일 1일 이상 포함. 동계 한파(&lt;P10) 또는 하계 폭염(최고 &gt;P90)·열대야(최저 &gt;P90 또는 ≥23℃)가 겹치면 2일부터 강조, 3일 이상 연속이면 경계(온화·비수기일로만 이뤄진 구간 제외).</li>
+                <li><b>제주(일사+풍력)</b>: 제주 저일사와 제주서부·동부 지상 10m 풍속(평균 &lt;3.5m/s, 최대 &lt;5.5m/s)이 2일 이상 동시에 이어질 때 별도 참고로 표시합니다.</li>
+              </ul>
+              <div class="em-lowren-guard">기상 기반 참고정보 · 실제 발전량·공급예비력·양수 저수량·HVDC 여유량 미반영 · Dunkelflaute 참고</div>
+            </div>
+          `);
+        }
+        box.innerHTML = parts.join("");
+        box.querySelectorAll("[data-lrdetail]").forEach(btn => {
+          btn.onclick = () => { state.showLowRenDetail = !state.showLowRenDetail; renderLowRenStrip(res); };
+        });
+      }
+
+      function renderNormalPanel(selRow) {
+        const panel = $id("emNormalPanel");
+        if (!panel) return;
+        panel.hidden = !state.showNormPanel;
+        if (!state.showNormPanel || !selRow) { panel.innerHTML = ""; return; }
+
+        const isSeoul = state.chartScope === "seoul";
+        const regionLabel = isSeoul ? "서울" : "전국가중";
+        const curT = isSeoul ? (selRow.cur.cities?.["서울"] || {}) : selRow.cur;
+        const normDay = isSeoul ? (bundle.seoul_normals?.[selRow.date] || null) : (selRow.norm || null);
+        const pMin = evaluateNormalPercentile(curT.min, normDay?.min, selRow.date, isSeoul);
+        const pMax = evaluateNormalPercentile(curT.max, normDay?.max, selRow.date, isSeoul);
+        const segCols = ["#bfdbfe", "#dbeafe", "#f1f5f9", "#ffe4e6", "#fecdd3"];
+
+        const renderRow = (kindLabel, info) => {
+          const valTxt = finite(info.value) ? `${info.value.toFixed(1)}℃` : "—";
+          const chip = info.status === "ok"
+            ? `<span class="em-norm-chip ${NORM_GRADES[info.grade].cls}">${NORM_GRADES[info.grade].label}</span>`
+            : `<span class="em-norm-chip em-norm-g0">비교 보류</span>`;
+          const n = info.norm;
+          const bar = NORM_AXIS_SEG.map((w, idx) => `<i style="width:${w}%;background:${segCols[idx]}"></i>`).join("");
+          const ticks = (n && [n.p10, n.lower, n.mean, n.upper, n.p90].every(finite))
+            ? [n.p10, n.lower, n.mean, n.upper, n.p90].map((v, idx) =>
+                `<span class="em-norm-tick ${idx === 2 ? "mid" : ""}" style="left:${NORM_AXIS_PCT[idx]}%" title="${["10%","하한(33%)","평균(50%)","상한(67%)","90%"][idx]}">${v.toFixed(1)}</span>`
+              ).join("")
+            : "";
+          const mark = (info.status === "ok" && finite(info.axisPos))
+            ? `<span class="em-norm-mark ${info.tail ? "tail" : ""}" style="left:${info.axisPos.toFixed(1)}%" title="예보 ${valTxt}"></span>`
+            : "";
+          return `
+            <div class="em-norm-row">
+              <div class="em-norm-row-top">
+                <div class="em-norm-lab">${kindLabel} <b>${valTxt}</b></div>
+                <div class="em-norm-res">${chip}<span>${esc(info.text)}</span></div>
+              </div>
+              <div class="em-norm-gauge" aria-hidden="true"><div class="em-norm-bar">${bar}</div>${mark}${ticks}</div>
+            </div>
+          `;
+        };
+
+        const isSeoulApprox = isSeoul && bundle.seoul_normals_source && bundle.seoul_normals_source !== "exact_1991_2020";
+        const issueBadge = selRow.cur.display_only_day_wx ? `중기 ${fmtIssueShort(curDoc.mid_issue)}` : `단기 ${fmtIssueShort(curDoc.short_issue)}`;
+        const fmtCell = v => finite(v) ? `${v.toFixed(1)}℃` : "—";
+
+        let detailHtml = "";
+        if (state.showNormDetail) {
+          detailHtml = `
+            <div class="em-norm-detail">
+              <div><b>${esc(selRow.md)}(${esc(selRow.dow)}) ${regionLabel} 30년 평년 기준점 (1991~2020)</b></div>
+              <table>
+                <thead><tr><th>구분</th><th>예보</th><th>p10 (10%)</th><th>하한 (~33%)</th><th>평균 (50%)</th><th>상한 (~67%)</th><th>p90 (90%)</th></tr></thead>
+                <tbody>
+                  <tr><td>최저</td><td>${fmtCell(curT.min)}</td><td>${fmtCell(normDay?.min?.p10)}</td><td>${fmtCell(normDay?.min?.lower)}</td><td>${fmtCell(normDay?.min?.mean)}</td><td>${fmtCell(normDay?.min?.upper)}</td><td>${fmtCell(normDay?.min?.p90)}</td></tr>
+                  <tr><td>최고</td><td>${fmtCell(curT.max)}</td><td>${fmtCell(normDay?.max?.p10)}</td><td>${fmtCell(normDay?.max?.lower)}</td><td>${fmtCell(normDay?.max?.mean)}</td><td>${fmtCell(normDay?.max?.upper)}</td><td>${fmtCell(normDay?.max?.p90)}</td></tr>
+                </tbody>
+              </table>
+              <div>· 등급 경계: <code>&lt;p10</code> 매우 낮음(이상저온) · <code>p10~하한</code> 평년보다 낮음 · <code>하한~상한</code> 평년 비슷 · <code>상한~p90</code> 평년보다 높음 · <code>&gt;p90</code> 매우 높음(이상고온).</div>
+              <div>· 보간 방식: 5개 기준점 사이 구간선형 보간 후 5% 단위 반올림(등급 경계와 모순 방지를 위해 각 등급 구간 내 보정). 10%·90% 바깥 꼬리 구간은 백분위를 외삽하지 않고 경계 대비 기온차(℃)만 표기합니다.</div>
+              <div style="color:#64748b;margin-top:2px">※ 고정 평년(1991~2020) 기준이므로 최근 기온 상승 추세에 따라 ‘높음’ 등급이 상대적으로 잦게 나타날 수 있습니다.</div>
+            </div>
+          `;
+        }
+
+        panel.innerHTML = `
+          <div class="em-norm-head">
+            <span class="em-norm-title">${esc(selRow.md)}(${esc(selRow.dow)}) 30년 평년 대비 기온 위치</span>
+            <span class="em-pill-meta">예보 기준 · ${esc(issueBadge)}</span>
+            <span class="em-norm-sp"></span>
+            <div class="em-seg" id="emNormScopeBar" role="group" aria-label="평년 백분위 지역 기준">
+              <button type="button" data-normscope="national" class="${!isSeoul ? "on" : ""}">전국가중</button>
+              <button type="button" data-normscope="seoul" class="${isSeoul ? "on" : ""}">서울</button>
+            </div>
+            <button type="button" id="emNormDetailBtn" class="em-norm-info-btn" aria-expanded="${state.showNormDetail}">ⓘ 산출 기준</button>
+          </div>
+          ${renderRow("최저", pMin)}
+          ${renderRow("최고", pMax)}
+          <p class="em-norm-foot">
+            1991~2020년 동일 날짜 30개년 기준(${regionLabel}) · 백분위는 5개 경계점 선형 보간 참고값(5% 단위)이며 예보 기준입니다.
+            ${isSeoulApprox ? `<span class="em-norm-warn">⚠ 서울 평년 출처(${esc(bundle.seoul_normals_source)}): 서울 일평년 평균 + 전국 변동폭 근사 적용</span>` : ""}
+            ${selRow.date.endsWith("-02-29") ? `<span class="em-norm-warn">⚠ 2월 29일은 윤년 표본이 적어 공식 등급만 표시합니다.</span>` : ""}
+          </p>
+          ${detailHtml}
+        `;
+
+        panel.querySelectorAll("[data-normscope]").forEach(b => {
+          b.onclick = () => { state.chartScope = b.dataset.normscope; renderAll(); };
+        });
+        const detBtn = $id("emNormDetailBtn");
+        if (detBtn) detBtn.onclick = () => { state.showNormDetail = !state.showNormDetail; renderNormalPanel(selRow); };
       }
 
       function renderTodayHourlyStage() {
@@ -847,6 +1346,18 @@
         drawCurve(r => r.curMax, "#c82838", false);
         drawCurve(r => r.curMin, "#1e63b5", false);
 
+        chartRows.forEach((r, i) => {
+          const x = cx(i);
+          if (finite(r.curMax)) {
+            const yMax = Math.max(T1 + 15, y1(r.curMax) - 10);
+            svg += `<text x="${x}" y="${yMax}" text-anchor="middle" font-size="14.5" font-weight="800" fill="#c82838" stroke="#ffffff" stroke-width="4" paint-order="stroke">${r.curMax.toFixed(1)}</text>`;
+          }
+          if (finite(r.curMin)) {
+            const yMin = Math.min(B1 - 3, y1(r.curMin) + 20);
+            svg += `<text x="${x}" y="${yMin}" text-anchor="middle" font-size="14.5" font-weight="800" fill="#1e63b5" stroke="#ffffff" stroke-width="4" paint-order="stroke">${r.curMin.toFixed(1)}</text>`;
+          }
+        });
+
         svg += `<line x1="${L}" x2="${W - R}" y1="${T2 - 6}" y2="${T2 - 6}" stroke="#0f172a" stroke-opacity="0.14"/>`;
         svg += `<text x="${L - 8}" y="${T2 + 16}" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">날씨</text>`;
         svg += `<text x="${L - 8}" y="${T2 + 32}" text-anchor="end" font-size="12" fill="#64748b">오전</text>`;
@@ -951,7 +1462,7 @@
             const provBlank = KR_PROVINCES.map(p => `<path d="${p.d}" fill="#0f172a" fill-opacity="0.05" stroke="#0f172a" stroke-opacity="0.35" stroke-width="1.5"/>`).join("");
             $id("emKoreaMapBox").innerHTML = `
               <div class="em-map-box">
-                <svg viewBox="-200 10 1164 998" class="em-wind-map-svg" style="opacity:0.35">${provBlank}</svg>
+                <svg viewBox="-114 14 1020 988" class="em-map-svg" style="opacity:0.35">${provBlank}</svg>
                 <div class="em-wind-empty-overlay">
                   <p style="font-size:13px;font-weight:800;margin:0 0 6px">${
                     isShortRangeDay && !windDays.length
@@ -1004,8 +1515,8 @@
             const isPrimary = Boolean(g.primary);
             const col = (finite(dMaxW) && dMaxW >= 0.8) || curW.max >= 6.5 ? "#0d9488" : "#64748b";
 
-            const bx = g.bx;
-            const cw = 316, ch = 148, lx = bx - cw/2, ty = g.by - ch/2;
+            const bx = g.bx > 600 ? 768 : g.bx < 100 ? 18 : g.bx;
+            const cw = 260, ch = 138, lx = bx - cw/2, ty = g.by - ch/2;
             const endX = Math.max(lx, Math.min(lx + cw, g.px));
             const endY = Math.max(ty, Math.min(ty + ch, g.py));
 
@@ -1022,19 +1533,19 @@
             cards += `
               <g filter="url(#emCardShadow)">
                 <title>${esc(c)} (${g.mw}MW · 전국 ${g.share})\n주요 단지: ${esc(g.farms)}\n관측·예보 지점: ASOS ${esc(g.stn)} (${esc(g.note)})</title>
-                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="16" fill="#ffffff" stroke="${col}" stroke-width="${isPrimary ? 3.2 : 2.4}"/>
-                <g transform="translate(${lx + 11}, ${ty + 11}) scale(1.38)">${windArrowGroup(curW.deg, col)}</g>
-                <text x="${lx + 57}" y="${ty + 40}" font-size="${c.length >= 5 ? 26.5 : 28.5}" font-weight="800" fill="#0f172a">${esc(c)}</text>
-                <rect x="${lx + cw - 102}" y="${ty + 12}" width="90" height="36" rx="8" fill="${chipBg}"/>
-                <text x="${lx + cw - 57}" y="${ty + 37}" text-anchor="middle" font-size="22.5" font-weight="800" fill="#fff">${chipTxt}</text>
-                <text x="${lx + 16}" y="${ty + 88}" font-size="25.5" font-weight="800" fill="#0f172a">${g.mw}MW · 예보 ${curW.max.toFixed(1)}m/s</text>
-                <text x="${lx + 16}" y="${ty + 125}" font-size="23.5" font-weight="600" fill="#475569">${esc(subLine)}</text>
+                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="14" fill="#ffffff" stroke="${col}" stroke-width="${isPrimary ? 3.0 : 2.2}"/>
+                <g transform="translate(${lx + 9}, ${ty + 10}) scale(1.22)">${windArrowGroup(curW.deg, col)}</g>
+                <text x="${lx + 48}" y="${ty + 37}" font-size="${c.length >= 5 ? 21.5 : 23.5}" font-weight="800" fill="#0f172a">${esc(c)}</text>
+                <rect x="${lx + cw - 82}" y="${ty + 11}" width="74" height="32" rx="7" fill="${chipBg}"/>
+                <text x="${lx + cw - 45}" y="${ty + 33}" text-anchor="middle" font-size="18.5" font-weight="800" fill="#fff">${chipTxt}</text>
+                <text x="${lx + 13}" y="${ty + 82}" font-size="21.5" font-weight="800" fill="#0f172a">${g.mw}MW · 예보 ${curW.max.toFixed(1)}m/s</text>
+                <text x="${lx + 13}" y="${ty + 117}" font-size="19.5" font-weight="600" fill="#475569">${esc(subLine)}</text>
               </g>
             `;
           });
 
           $id("emKoreaMapBox").innerHTML = `
-            <svg viewBox="-200 10 1164 998" class="em-wind-map-svg" role="img" aria-label="전력거래소 발전설비현황 기준 풍력발전단지 설비용량 및 인근 지점 풍속·풍향 변화 지도">
+            <svg viewBox="-114 14 1020 988" class="em-map-svg" role="img" aria-label="전력거래소 발전설비현황 기준 풍력발전단지 설비용량 및 인근 지점 풍속·풍향 변화 지도">
               <defs><filter id="emCardShadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.09"/></filter></defs>
               ${provPaths}${leaders}${dots}${cards}
             </svg>
@@ -1127,6 +1638,11 @@
           provPaths += `<path d="${p.d}" fill="${fill}" fill-opacity="${fillOp}" stroke="#0f172a" stroke-opacity="0.42" stroke-width="1.6" stroke-linejoin="round"><title>${esc(p.name)}</title></path>`;
         });
 
+        const SKY_PIN = {
+          서울: {x: 294, y: 158, link: true},
+          인천: {x: 136, y: 246, link: true},
+          수원: {x: 298, y: 318, link: true}
+        };
         let leaders = "", dots = "", cards = "";
         mapCities.forEach(c => {
           const info = cityDelta[c];
@@ -1142,14 +1658,6 @@
             ? (!finite(dMean) || Math.abs(dMean) < 0.35 ? "#64748b" : dMean < 0 ? "#2563eb" : "#e11d48")
             : (topRank === 3 ? "#2563eb" : topRank >= 1 ? "#d97706" : "#10b981");
 
-          const cw = 256, ch = 136, lx = g.bx - cw/2, ty = g.by - ch/2;
-          const endX = Math.max(lx, Math.min(lx + cw, g.px));
-          const endY = Math.max(ty, Math.min(ty + ch, g.py));
-
-          leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${dotColor}" stroke-width="2.4" stroke-opacity="0.65" ${isRef ? 'stroke-dasharray="5 4"' : ""}/>`;
-          dots += `<circle cx="${g.px}" cy="${g.py}" r="${g.r}" fill="${dotColor}" fill-opacity="0.22" stroke="${dotColor}" stroke-width="2.6" ${isRef ? 'stroke-dasharray="4 3"' : ""}/>`;
-          dots += `<circle cx="${g.px}" cy="${g.py}" r="5.4" fill="${dotColor}"/>`;
-
           const fmtChip = v => !finite(v) ? "신규" : Math.abs(v) < 0.2 ? "유지" : `${v < 0 ? "▼" : "▲"}${fmtSigned(v, "℃")}`;
           const chipFill = v => !finite(v) || Math.abs(v) < 0.2 ? "#64748b" : v < 0 ? "#2563eb" : "#e11d48";
           const skyChangeNote = mixedCitySky ? " (오전·오후 하늘 변동 상반)" : skyWorse ? " (이전 대비 흐림·강수 증가)" : skyBetter ? " (이전 대비 맑아짐)" : "";
@@ -1158,6 +1666,14 @@
           const tipText = `${c}${isRef ? "(참조)" : ""} · 최저 ${minDisp}℃ / 최고 ${maxDisp}℃ · 오전 ${amSky.label} / 오후 ${pmSky.label}${skyChangeNote}`;
 
           if (state.mapMode === "temp") {
+            const cw = 256, ch = 136, lx = g.bx - cw/2, ty = g.by - ch/2;
+            const endX = Math.max(lx, Math.min(lx + cw, g.px));
+            const endY = Math.max(ty, Math.min(ty + ch, g.py));
+
+            leaders += `<line x1="${g.px}" y1="${g.py}" x2="${endX}" y2="${endY}" stroke="${dotColor}" stroke-width="2.4" stroke-opacity="0.65" ${isRef ? 'stroke-dasharray="5 4"' : ""}/>`;
+            dots += `<circle cx="${g.px}" cy="${g.py}" r="${g.r}" fill="${dotColor}" fill-opacity="0.22" stroke="${dotColor}" stroke-width="2.6" ${isRef ? 'stroke-dasharray="4 3"' : ""}/>`;
+            dots += `<circle cx="${g.px}" cy="${g.py}" r="5.4" fill="${dotColor}"/>`;
+
             const headerIcons = sameSky
               ? `<g transform="translate(${lx + cw - 62}, ${ty + 3}) scale(1.34)">${wxSvgGroup(pmSky.code)}</g>`
               : `<g transform="translate(${lx + cw - 114}, ${ty + 6}) scale(1.16)">${wxSvgGroup(amSky.code)}</g>
@@ -1179,44 +1695,46 @@
               </g>
             `;
           } else {
-            let skyBody = "";
-            if (sameSky) {
-              const lblW = pmSky.label.length * 25;
-              const pairW = 68 + 12 + lblW;
-              const sx = Math.max(lx + 14, lx + (cw - pairW) / 2);
-              skyBody = `
-                <g transform="translate(${sx}, ${ty + 52}) scale(1.9)">${wxSvgGroup(pmSky.code)}</g>
-                <text x="${sx + 78}" y="${ty + 97}" font-size="26" font-weight="800" fill="#0f172a">${esc(pmSky.label)}</text>
-              `;
-            } else {
-              const cx1 = lx + 64, cx2 = lx + 192;
-              const slotFrame = (cxCenter, worse, better) =>
-                worse ? `<rect x="${cxCenter - 52}" y="${ty + 48}" width="104" height="80" rx="10" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-width="1.8"/>`
-                : better ? `<rect x="${cxCenter - 52}" y="${ty + 48}" width="104" height="80" rx="10" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-width="1.8"/>`
-                : "";
-              skyBody = `
-                ${mixedCitySky ? slotFrame(cx1, amWorse, amBetter) : ""}
-                <g transform="translate(${cx1 - 27}, ${ty + 47}) scale(1.5)">${wxSvgGroup(amSky.code)}</g>
-                <text x="${cx1}" y="${ty + 122}" text-anchor="middle" font-size="20.5" font-weight="700" fill="#1e293b">${esc(amSky.label)}</text>
-                <text x="${lx + cw/2}" y="${ty + 86}" text-anchor="middle" font-size="20" font-weight="800" fill="#94a3b8">▸</text>
-                ${mixedCitySky ? slotFrame(cx2, pmWorse, pmBetter) : ""}
-                <g transform="translate(${cx2 - 27}, ${ty + 47}) scale(1.5)">${wxSvgGroup(pmSky.code)}</g>
-                <text x="${cx2}" y="${ty + 122}" text-anchor="middle" font-size="20.5" font-weight="700" fill="#1e293b">${esc(pmSky.label)}</text>
-              `;
+            const pin = SKY_PIN[c] || {x: g.px, y: g.py, link: false};
+            const cardStroke = (!mixedCitySky && skyWorse) ? "#f59e0b" : (!mixedCitySky && skyBetter) ? "#10b981" : "#94a3b8";
+            const cardStrokeW = (!mixedCitySky && (skyWorse || skyBetter)) ? 4.0 : 2.5;
+
+            if (pin.link) {
+              leaders += `<line x1="${g.px}" y1="${g.py}" x2="${pin.x}" y2="${pin.y}" stroke="${cardStroke}" stroke-width="2.6" stroke-opacity="0.72"/>`;
+              dots += `<circle cx="${g.px}" cy="${g.py}" r="5.6" fill="${dotColor}" stroke="#ffffff" stroke-width="2"/>`;
             }
 
-            const cardStroke = (!mixedCitySky && skyWorse) ? "#f59e0b" : (!mixedCitySky && skyBetter) ? "#10b981" : "#94a3b8";
-            const cardStrokeW = (!mixedCitySky && (skyWorse || skyBetter)) ? 3.6 : 2.2;
-            cards += `
-              <g filter="url(#emCardShadow)">
-                <title>${esc(tipText)}</title>
-                <rect x="${lx}" y="${ty}" width="${cw}" height="${ch}" rx="14" fill="#ffffff" stroke="${cardStroke}" stroke-width="${cardStrokeW}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
-                <text x="${lx + 14}" y="${ty + 33}" font-size="27" font-weight="800" fill="#0f172a">${esc(c)}</text>
-                <text x="${lx + cw - 13}" y="${ty + 32}" text-anchor="end" font-size="21" font-weight="700" fill="#475569">${minDisp}℃/${maxDisp}℃</text>
-                <line x1="${lx + 12}" y1="${ty + 43}" x2="${lx + cw - 12}" y2="${ty + 43}" stroke="#e2e8f0" stroke-width="1.2"/>
-                ${skyBody}
-              </g>
-            `;
+            if (sameSky) {
+              const rCircle = 42;
+              cards += `
+                <g filter="url(#emCardShadow)">
+                  <title>${esc(tipText)}</title>
+                  <circle cx="${pin.x}" cy="${pin.y}" r="${rCircle}" fill="#ffffff" fill-opacity="0.96" stroke="${cardStroke}" stroke-width="${cardStrokeW}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
+                  <g transform="translate(${pin.x - 33}, ${pin.y - 33}) scale(1.84)">${wxSvgGroup(pmSky.code)}</g>
+                  <rect x="${pin.x - 36}" y="${pin.y + rCircle - 8}" width="72" height="31" rx="15.5" fill="#0f172a" fill-opacity="0.88"/>
+                  <text x="${pin.x}" y="${pin.y + rCircle + 15}" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">${esc(c)}</text>
+                </g>
+              `;
+            } else {
+              const pw = 140, ph = 70, px0 = pin.x - pw / 2, py0 = pin.y - ph / 2;
+              const slotBg = (cxMid, worse, better) =>
+                worse ? `<rect x="${cxMid - 28}" y="${py0 + 5}" width="56" height="60" rx="12" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="1.8"/>`
+                : better ? `<rect x="${cxMid - 28}" y="${py0 + 5}" width="56" height="60" rx="12" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="1.8"/>`
+                : "";
+              cards += `
+                <g filter="url(#emCardShadow)">
+                  <title>${esc(tipText)}</title>
+                  <rect x="${px0}" y="${py0}" width="${pw}" height="${ph}" rx="35" fill="#ffffff" fill-opacity="0.96" stroke="${cardStroke}" stroke-width="${cardStrokeW}" ${isRef ? 'stroke-dasharray="6 4"' : ""}/>
+                  ${mixedCitySky ? slotBg(pin.x - 32, amWorse, amBetter) : ""}
+                  <g transform="translate(${pin.x - 59}, ${pin.y - 27}) scale(1.5)">${wxSvgGroup(amSky.code)}</g>
+                  <text x="${pin.x}" y="${pin.y + 7}" text-anchor="middle" font-size="19" font-weight="800" fill="#94a3b8">▸</text>
+                  ${mixedCitySky ? slotBg(pin.x + 32, pmWorse, pmBetter) : ""}
+                  <g transform="translate(${pin.x + 5}, ${pin.y - 27}) scale(1.5)">${wxSvgGroup(pmSky.code)}</g>
+                  <rect x="${pin.x - 36}" y="${py0 + ph - 7}" width="72" height="31" rx="15.5" fill="#0f172a" fill-opacity="0.88"/>
+                  <text x="${pin.x}" y="${py0 + ph + 16}" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">${esc(c)}</text>
+                </g>
+              `;
+            }
           }
         });
 
@@ -1466,6 +1984,16 @@
             : "당일 정시 ASOS 관측 누적 중"]
         ];
 
+        if (state.showNormPanel && selRow) {
+          const isS = state.chartScope === "seoul";
+          const curT = isS ? (selRow.cur.cities?.["서울"] || {}) : selRow.cur;
+          const nd = isS ? (bundle.seoul_normals?.[selRow.date] || null) : (selRow.norm || null);
+          const pMin = evaluateNormalPercentile(curT.min, nd?.min, selRow.date, isS);
+          const pMax = evaluateNormalPercentile(curT.max, nd?.max, selRow.date, isS);
+          const lblMin = pMin.status === "ok" ? NORM_GRADES[pMin.grade].label : "비교 보류";
+          const lblMax = pMax.status === "ok" ? NORM_GRADES[pMax.grade].label : "비교 보류";
+          demRows = [...demRows, ["평년 대비", `${hlBold(`${selRow.md}(${selRow.dow})`)} ${isS ? "서울" : "전국가중"} 최저 ${hlBold(lblMin)} · 최고 ${hlBold(lblMax)}`]];
+        }
         const cards = [
           {title:"총수요", badge:demBadge, head:demHead, rows:demRows},
           {title:"태양광", badge:solBadge, head:solHead, rows:solRows},
@@ -1608,6 +2136,180 @@
         `;
       }
 
+
+      // ── #4 앙상블(ECMWF 50) 플룸 — 기존 #emMainChart(750×576)·#emLeftLegend·#emChartFootnote 공유 ──
+      // 실제 bundle.ens 만 사용 — 없거나 해당 지역 유효 스텝이 0건이면 빈 상태 안내(가짜 데이터 생성 금지)
+      function getEnsView() {
+        const ensData = (bundle.ens && typeof bundle.ens === "object") ? bundle.ens : null;
+        const isSeoul = state.chartScope === "seoul";
+        const series = normalizeEnsSeries(isSeoul ? ensData?.cities?.["서울"] : ensData?.national);
+        const byVk = new Map(series.map(e => [e.valid_kst, e.stats]));
+        const curRows = bundle.reports?.[bundle.today_ymd]?.rows || [];
+        const curByDate = new Map(curRows.filter(r => r && r.date).map(r => [r.date, r]));
+        const baseToday = bundle.today || curRows[0]?.date || null;
+        // 달력 날짜 기준 D+1~D+6 고정 6열 축 생성 (보고서 행 누락 시 축 밀림·오연결 차단)
+        const days = [1, 2, 3, 4, 5, 6].map((dd, d) => {
+          const date = baseToday ? addIsoDays(baseToday, dd) : (curRows[dd]?.date || null);
+          const r = (date && curByDate.get(date)) || {};
+          const info = date ? fmtDate(date) : {md: "—", dow: "", isWeekend: false};
+          const ref = isSeoul ? (r.cities?.["서울"] || {}) : r;
+          const pick = hh => (date ? byVk.get(`${date} ${hh}`) : null) || null;
+          const lead06 = ensLeadHours(ensData?.run, date, "06");
+          const lead15 = ensLeadHours(ensData?.run, date, "15");
+          return {d, date, md: info.md, dow: info.dow, isWeekend: info.isWeekend,
+            refMin: finite(ref.min) ? ref.min : null, refMax: finite(ref.max) ? ref.max : null,
+            s06: pick("06:00"), s15: pick("15:00"), lead06, lead15};
+        });
+        const hasData = days.some(x => x.s06 || x.s15);
+        return {ensData, isSeoul, series, days, hasData};
+      }
+      function renderEnsembleLegend() {
+        const {ensData, isSeoul, hasData} = getEnsView();
+        if (!hasData) {
+          $id("emLeftLegend").innerHTML = `<strong style="color:#0f172a">${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS 50멤버</strong>`;
+          $id("emChartFootnote").textContent = "ECMWF ENS 50멤버 06시·15시 기온 분포(P10~P90·최소~최대)는 일일 NWP 작업에서 수신되는 대로 표시됩니다. 멤버 분포 범위이며 예보 신뢰구간이 아닙니다.";
+          return;
+        }
+        $id("emLeftLegend").innerHTML = `
+          <strong style="color:#0f172a">${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+            <span><b class="em-rose">━</b>/<b class="em-blue">━</b> P50 중앙값</span>
+            <span><i class="em-sw" style="width:14px;height:10px;background:rgba(220,38,38,0.23)"></i><i class="em-sw" style="width:14px;height:10px;background:rgba(37,99,235,0.23)"></i>P10~P90 (80% 범위)</span>
+            <span><i class="em-sw" style="width:14px;height:10px;background:rgba(220,38,38,0.08);border:1px solid rgba(220,38,38,0.25)"></i><i class="em-sw" style="width:14px;height:10px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.25)"></i>최소~최대</span>
+            <span><b style="color:#0f172a">◇</b> 기상청 일최저·일최고(참고)</span>
+            <span><i class="em-sw" style="width:8px;height:12px;background:#2563eb"></i><i class="em-sw" style="width:8px;height:12px;background:#dc2626"></i>σ 스프레드</span>
+          </div>
+        `;
+        $id("emChartFootnote").textContent = "ECMWF ENS 50멤버의 06시·15시 정시 기온 분포입니다. 진한 면은 P10~P90(중앙 80%), 옅은 면은 멤버 최솟값~최댓값으로, 멤버 분포 범위이며 예보 신뢰구간이 아닙니다. ◇는 기상청 일최저·일최고 예보(참고)로 해당 시각 기온과 정의가 다르며, 결측 시각은 선·면을 잇지 않습니다.";
+      }
+
+      function renderEnsembleChart() {
+        const {ensData, isSeoul, days, hasData} = getEnsView();
+        if (!hasData) {
+          $id("emMainChart").innerHTML = `
+            <div class="em-ens-empty" role="status">
+              <strong>ECMWF 50멤버 앙상블 자료를 수신 대기 중입니다</strong>
+              <span>일일 NWP 작업(06:10·10:40 KST)에서 자동 반영됩니다${ensData ? ` · ${isSeoul ? "서울" : "전국가중"} 유효 자료 0건` : ""}</span>
+            </div>
+          `;
+          return;
+        }
+        const W = 750, H = 576, L = 52, R = 18, PW = W - L - R;
+        const P1 = [30, 207], P2 = [246, 423], P3 = [463, 536];
+        const X = d => L + (d + 0.5) * PW / 6;
+        const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
+        const tv = days.flatMap(x => [x.s06?.min, x.s06?.max, x.s15?.min, x.s15?.max, x.refMin, x.refMax]).filter(finite);
+        const lo = Math.floor((tv.length ? Math.min(...tv) : -5) - 1), hi = Math.ceil((tv.length ? Math.max(...tv) : 10) + 1);
+        const mkY = ([t, b]) => v => b - (v - lo) / (hi - lo) * (b - t);
+        const Y1 = mkY(P1), Y2 = mkY(P2);
+        const sdMaxRaw = Math.max(0.5, ...days.flatMap(x => [x.s06?.sd, x.s15?.sd]).filter(finite));
+        const sdTop = Math.ceil(sdMaxRaw * 1.3 * 2) / 2;
+        const Y3 = v => P3[1] - v / sdTop * (P3[1] - P3[0]);
+        const tickStep = (hi - lo) > 16 ? 4 : (hi - lo) > 8 ? 2 : 1;
+
+        let svg = `<svg id="emEnsSvg" viewBox="0 0 ${W} ${H}" class="em-chart-svg" role="img" aria-label="${isSeoul ? "서울" : "전국가중"} ECMWF 앙상블 50멤버 06시·15시 기온 플룸과 표준편차">`;
+        const panelAxis = (P, Y, title, color) => {
+          let g = `<text x="${L}" y="${P[0] - 9}" font-size="12.5" font-weight="800" fill="${color}">${title}</text>`;
+          g += `<rect x="${L}" y="${P[0]}" width="${PW}" height="${P[1] - P[0]}" fill="none" stroke="#e2e8f0"/>`;
+          for (let v = Math.ceil(lo / tickStep) * tickStep; v <= hi; v += tickStep) {
+            g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${v === 0 ? "#94a3b8" : "#f1f5f9"}" stroke-width="1"/>`;
+            g += `<text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${v}℃</text>`;
+          }
+          return g;
+        };
+        // 연속 구간(결측에서 끊김)만 면/선으로 연결
+        const runs = key => {
+          const out = []; let cur = [];
+          days.forEach(x => { if (x[key]) cur.push(x); else if (cur.length) { out.push(cur); cur = []; } });
+          if (cur.length) out.push(cur);
+          return out;
+        };
+        const band = (key, Y, a, b, fill) => runs(key).map(seg => {
+          if (seg.length === 1) { const x = seg[0]; return `<rect x="${(X(x.d) - 7).toFixed(1)}" y="${Y(x[key][b]).toFixed(1)}" width="14" height="${(Y(x[key][a]) - Y(x[key][b])).toFixed(1)}" fill="${fill}"/>`; }
+          const top = seg.map(x => `${X(x.d).toFixed(1)},${Y(x[key][b]).toFixed(1)}`);
+          const bot = seg.slice().reverse().map(x => `${X(x.d).toFixed(1)},${Y(x[key][a]).toFixed(1)}`);
+          return `<polygon points="${top.concat(bot).join(" ")}" fill="${fill}"/>`;
+        }).join("");
+        const median = (key, Y, color, labelDy) => runs(key).map(seg => {
+          let g = seg.length > 1 ? `<polyline points="${seg.map(x => `${X(x.d).toFixed(1)},${Y(x[key].p50).toFixed(1)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>` : "";
+          seg.forEach(x => {
+            const cx = X(x.d).toFixed(1), cy = Y(x[key].p50);
+            g += `<circle cx="${cx}" cy="${cy.toFixed(1)}" r="3.6" fill="${color}" stroke="#fff" stroke-width="1.2"/>`;
+            g += `<text x="${cx}" y="${(cy + labelDy).toFixed(1)}" text-anchor="middle" font-size="14.5" font-weight="800" fill="${color}" stroke="#ffffff" stroke-width="3.6" paint-order="stroke" stroke-linejoin="round">${f1(x[key].p50)}</text>`;
+          });
+          return g;
+        }).join("");
+        const diamonds = (refKey, Y) => days.filter(x => finite(x[refKey])).map(x => {
+          const cx = X(x.d) + 22, cy = Y(x[refKey]);
+          return `<path d="M${cx.toFixed(1)} ${(cy - 6).toFixed(1)}L${(cx + 6).toFixed(1)} ${cy.toFixed(1)}L${cx.toFixed(1)} ${(cy + 6).toFixed(1)}L${(cx - 6).toFixed(1)} ${cy.toFixed(1)}Z" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>`;
+        }).join("");
+        const missReason = lead => (finite(lead) && lead > 144) ? "(144h 초과)" : "(자료 없음)";
+        const missingMark = (key, leadKey, P) => days.filter(x => x.date && !x[key]).map(x =>
+          `<text x="${X(x.d).toFixed(1)}" y="${((P[0] + P[1]) / 2).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#94a3b8">결측</text>` +
+          `<text x="${X(x.d).toFixed(1)}" y="${((P[0] + P[1]) / 2 + 15).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="#94a3b8">${missReason(x[leadKey])}</text>`).join("");
+
+        svg += panelAxis(P1, Y1, "15 KST 기온 플룸 (오후)", "#dc2626");
+        svg += band("s15", Y1, "min", "max", "rgba(220,38,38,0.08)") + band("s15", Y1, "p10", "p90", "rgba(220,38,38,0.23)");
+        svg += diamonds("refMax", Y1) + median("s15", Y1, "#dc2626", -10) + missingMark("s15", "lead15", P1);
+        svg += panelAxis(P2, Y2, "06 KST 기온 플룸 (아침)", "#2563eb");
+        svg += band("s06", Y2, "min", "max", "rgba(37,99,235,0.08)") + band("s06", Y2, "p10", "p90", "rgba(37,99,235,0.23)");
+        svg += diamonds("refMin", Y2) + median("s06", Y2, "#2563eb", 20) + missingMark("s06", "lead06", P2);
+
+        // 하단 σ 막대 (공용 0 기준)
+        svg += `<text x="${L}" y="${P3[0] - 9}" font-size="12.5" font-weight="800" fill="#334155">σ 스프레드 (멤버 표준편차, ℃) · 좌 06시 / 우 15시</text>`;
+        svg += `<line x1="${L}" x2="${W - R}" y1="${P3[1]}" y2="${P3[1]}" stroke="#94a3b8"/>`;
+        for (let v = 0; v <= sdTop + 1e-9; v += sdTop > 2 ? 1 : 0.5) {
+          svg += `<line x1="${L}" x2="${W - R}" y1="${Y3(v).toFixed(1)}" y2="${Y3(v).toFixed(1)}" stroke="#f1f5f9"/>`;
+          svg += `<text x="${L - 6}" y="${(Y3(v) + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#64748b">${v.toFixed(1)}</text>`;
+        }
+        days.forEach(x => {
+          [[x.s06, -11, "#2563eb"], [x.s15, 11, "#dc2626"]].forEach(([s, off, col]) => {
+            if (!s || !finite(s.sd)) return;                // 결측 시각은 막대 생략
+            const bx = X(x.d) + off - 8, by = Y3(s.sd);
+            svg += `<rect data-enssd="${off < 0 ? "06" : "15"}" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="16" height="${(P3[1] - by).toFixed(1)}" fill="${col}" rx="2"/>`;
+            svg += `<text x="${(bx + 8).toFixed(1)}" y="${(by - 3).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${col}">${s.sd.toFixed(1)}</text>`;
+          });
+        });
+        days.forEach(x => {
+          svg += `<text x="${X(x.d).toFixed(1)}" y="${P3[1] + 18}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">${esc(x.md)}</text>`;
+          svg += `<text x="${X(x.d).toFixed(1)}" y="${P3[1] + 33}" text-anchor="middle" font-size="11.5" fill="${x.isWeekend ? "#e11d48" : "#64748b"}">(${esc(x.dow)}) D+${x.d + 1}</text>`;
+        });
+        svg += `<line id="emEnsCross" x1="0" x2="0" y1="${P1[0]}" y2="${P3[1]}" stroke="#0f172a" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>`;
+        days.forEach(x => { svg += `<rect data-ensday="${x.d}" x="${(L + x.d * PW / 6).toFixed(1)}" y="${P1[0]}" width="${(PW / 6).toFixed(1)}" height="${P3[1] - P1[0]}" fill="transparent"/>`; });
+        svg += `</svg>`;
+        const chartHost = $id("emMainChart");
+        chartHost.innerHTML = svg;
+
+        let tip = $id("emKmafTip");
+        if (!tip && root.document.body?.appendChild) {
+          tip = root.document.createElement("div");
+          tip.id = "emKmafTip"; tip.className = "em-kmaf-tip"; tip.style.display = "none";
+          root.document.body.appendChild(tip);
+        }
+        const cross = $id("emEnsCross");
+        const line = (lab, s, lead, ref, refLab) => !s
+          ? `<div><b>${lab}</b> 결측 ${finite(lead) && lead > 144 ? "(ENS 144h 한계 초과)" : "(자료 없음)"}${finite(ref) ? ` · ◇ ${refLab} ${ref}℃` : ""}</div>`
+          : `<div><b>${lab}</b> P50 <b>${f1(s.p50)}℃</b> · P10~P90 ${f1(s.p10)}~${f1(s.p90)} · 범위 ${f1(s.min)}~${f1(s.max)} · σ ${s.sd.toFixed(2)}${finite(ref) ? `<br><span style="opacity:0.82">◇ 기상청 ${refLab} ${ref}℃ (참고·정의 다름)</span>` : ""}</div>`;
+        const show = (el, cx, cy) => {
+          const x = days[Number(el.dataset.ensday)];
+          if (!x || !tip) return;
+          cross?.setAttribute("x1", X(x.d).toFixed(1)); cross?.setAttribute("x2", X(x.d).toFixed(1)); cross?.setAttribute("opacity", "0.6");
+          tip.innerHTML = `<div style="border-bottom:1px solid rgba(148,163,184,0.28);padding-bottom:3px;margin-bottom:4px"><b>${esc(x.md)}(${esc(x.dow)})</b> · ${isSeoul ? "서울" : "전국가중"} ENS 50</div>`
+            + line("06시", x.s06, x.lead06, x.refMin, "일최저")
+            + `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed rgba(148,163,184,0.24)">${line("15시", x.s15, x.lead15, x.refMax, "일최고")}</div>`;
+          tip.style.display = "block";
+          const vw = root.innerWidth || 1280;
+          tip.style.left = Math.min(Math.max(8, cx + 15), vw - 330) + "px";
+          tip.style.top = Math.max(8, cy - 96) + "px";
+        };
+        const hide = () => { if (tip) tip.style.display = "none"; cross?.setAttribute("opacity", "0"); };
+        chartHost.querySelectorAll("[data-ensday]").forEach(el => {
+          el.onmousemove = ev => show(el, ev.clientX, ev.clientY);
+          el.onmouseleave = hide;
+          el.onclick = ev => show(el, ev.clientX, ev.clientY);
+        });
+      }
+
       function renderAll() {
         const rows = buildComparison(bundle, state.baseKey);
         if (!rows.length) return;
@@ -1619,6 +2321,7 @@
 
         host.querySelectorAll(".em-preset-btn").forEach(b => b.classList.toggle("on", b.dataset.base === state.baseKey));
         host.querySelectorAll(".em-leftview-btn").forEach(b => b.classList.toggle("on", b.dataset.leftview === state.leftView));
+        host.querySelectorAll(".em-leftview-btn").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.leftview === state.leftView)));
         host.querySelectorAll(".em-scope-btn").forEach(b => b.classList.toggle("on", b.dataset.chartscope === state.chartScope));
         host.querySelectorAll(".em-kissue-btn").forEach(b => b.classList.toggle("on", b.dataset.kissue === state.kmafIssue));
         host.querySelectorAll(".em-mapmode-btn").forEach(b => b.classList.toggle("on", b.dataset.mapmode === state.mapMode));
@@ -1659,6 +2362,8 @@
           `;
           $id("emChartFootnote").innerHTML =
             `전국가중·서울 공통 기온축(01~24시) · 실선=ASOS 정시 실측(${hd.lastObsHour ? hd.lastObsHour + "시까지" : "수신 대기"}), 파선=단기예보 · <b class="em-rose">붉은 면=예보&gt;실측(실황 낮음)</b>, <b class="em-blue">푸른 면=예보&lt;실측(실황 높음)</b> · 배경 위=예보 하늘, 아래=실측 전운량 · 하늘색=ASOS 강수 보고 시각(전국은 강수 관측 도시 가중치 합 35% 이상)`;
+        } else if (state.leftView === "ensemble") {
+          renderEnsembleLegend();
         } else {
           $id("emLeftLegend").innerHTML = `
             <strong style="color:#0f172a">${isSeoul ? "서울 기온 · 날씨 · 예보 기온 변화폭" : "전국가중기온 · 날씨 · 예보 기온 변화폭"}</strong>
@@ -1679,10 +2384,21 @@
         $id("emSummaryBasis").textContent = `${baseMeta.label} 대비 금일(${todayInfo.md}) 예보 변동 기준`;
 
         renderWarningBanner();
-        renderDayStrip(rows);
+        // 조건부 1줄 알림: D+0~D+4 실데이터(rows·bundle.solar_outlook)만으로 판정
+        const lowRen = evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today});
+        renderDayStrip(rows, lowRen);
+        renderLowRenStrip(lowRen);
         const selRow = rows.find(r => r.date === state.selectedDate) || rows[0];
+        renderNormalPanel(selRow);
+        const normTg = $id("emToggleNorm");
+        if (normTg) {
+          normTg.classList.toggle("on", state.showNormPanel);
+          normTg.setAttribute("aria-pressed", String(state.showNormPanel));
+          normTg.onclick = () => { state.showNormPanel = !state.showNormPanel; renderAll(); };
+        }
         renderKoreaMap(selRow, rows);
         if (isHourly) renderTodayHourlyStage();
+        else if (state.leftView === "ensemble") renderEnsembleChart();
         else renderMainVisualChart(rows);
         renderFourSummary(rows, selRow, baseMeta);
 
@@ -1706,7 +2422,6 @@
       host.querySelectorAll(".em-mapmode-btn").forEach(b => {
         b.onclick = () => { state.mapMode = b.dataset.mapmode; renderAll(); };
       });
-
       renderAll();
     } catch (error) {
       host.innerHTML = `
@@ -1717,7 +2432,7 @@
         </div>
       `;
       const rb = root.document.getElementById("emRetryBtn");
-      if (rb) rb.onclick = () => api.mount(manifest);
+      if (rb) rb.onclick = () => api.mount(manifest, preloadedBundle);
     } finally {
       host.setAttribute("aria-busy", "false");
     }

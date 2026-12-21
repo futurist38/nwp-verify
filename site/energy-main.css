@@ -693,3 +693,89 @@
   border: 1px solid rgba(148, 163, 184, 0.3);
   max-width: 320px;
 }
+
+/* ── 평년 백분위 · 조건부 1줄 알림 · 앙상블 ── */
+/* 평년 백분위 (실제 energy-main.css 양식 확장) */
+.em-tile { position: relative; overflow: hidden; }
+.em-tile-norm-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; display: flex; }
+.em-tile-norm-bar i { flex: 1; display: block; }
+.em-norm-panel[hidden] { display: none; }
+.em-norm-panel { margin-top: 11px; padding-top: 11px; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 10px; }
+.em-norm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.em-norm-title { font-size: 14.5px; font-weight: 800; color: #0f172a; }
+.em-norm-sp { flex: 1 1 auto; }
+.em-norm-info-btn { border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 7px; padding: 4px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.em-norm-info-btn[aria-expanded="true"] { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.em-norm-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 4px; }
+.em-norm-row + .em-norm-row { border-top: 1px dashed #e2e8f0; padding-top: 10px; }
+.em-norm-row-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.em-norm-lab { font-size: 14px; font-weight: 700; color: #475569; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.em-norm-lab b { color: #0f172a; font-size: 16px; font-weight: 800; margin-left: 4px; }
+.em-norm-res { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; font-weight: 700; color: #1e293b; font-variant-numeric: tabular-nums; }
+.em-norm-gauge { position: relative; width: 100%; padding: 5px 0 20px; }
+.em-norm-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; border: 1px solid #cbd5e1; }
+.em-norm-bar i { display: block; align-self: stretch; }
+.em-norm-bar i + i { border-left: 1.5px solid rgba(255,255,255,0.92); }
+.em-norm-mark { position: absolute; top: 0; width: 0; height: 24px; border-left: 3px solid #0f172a; transform: translateX(-1.5px); }
+.em-norm-mark::after { content: ""; position: absolute; top: -5px; left: -6.5px; border: 5.5px solid transparent; border-top-color: #0f172a; }
+.em-norm-mark.tail { border-left-style: dotted; }
+.em-norm-tick { position: absolute; top: 22px; transform: translateX(-50%); font-size: 11.5px; font-weight: 600; color: #475569; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.em-norm-tick.mid { color: #64748b; }
+.em-norm-chip { display: inline-flex; padding: 2px 9px; border-radius: 6px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.em-norm-g1 { background: #1d4ed8; color: #ffffff; }
+.em-norm-g2 { background: #dbeafe; color: #1e40af; }
+.em-norm-g3 { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+.em-norm-g4 { background: #ffe4e6; color: #be123c; }
+.em-norm-g5 { background: #e11d48; color: #ffffff; }
+.em-norm-g0 { background: #f8fafc; color: #64748b; border: 1px dashed #94a3b8; }
+.em-norm-foot { font-size: 12px; color: #64748b; line-height: 1.55; margin: 2px 0 0; }
+.em-norm-warn { color: #b45309; font-weight: 700; display: block; margin-top: 2px; }
+.em-norm-detail { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; font-size: 11.5px; color: #334155; line-height: 1.55; }
+.em-norm-detail table { width: 100%; border-collapse: collapse; margin: 5px 0 7px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.em-norm-detail th, .em-norm-detail td { border: 1px solid #e2e8f0; padding: 3px 6px; text-align: right; background: #ffffff; }
+.em-norm-detail th { background: #f1f5f9; font-weight: 700; color: #475569; }
+.em-norm-detail th:first-child, .em-norm-detail td:first-child { text-align: left; }
+.em-norm-toggle { border: 1px solid #cbd5e1; background: #ffffff; color: #475569; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.em-norm-toggle.on { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+
+
+/* 조건부 1줄 알림 스트립 (평시 hidden → 0px) */
+.em-lowren-wrap { margin: 8px 0 2px; display: flex; flex-direction: column; gap: 6px; }
+.em-lowren-wrap[hidden] { display: none; }
+.em-lowren-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.45; }
+.em-lowren-bar.warn { background: #fffbeb; border: 1px solid #f59e0b; color: #78350f; }
+.em-lowren-bar.alert { background: #fff7ed; border: 1.5px solid #ea580c; color: #7c2d12; }
+.em-lowren-bar.jeju { background: #f0f9ff; border: 1px solid #0284c7; color: #0c4a6e; }
+.em-lowren-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.em-lowren-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: -0.01em; }
+.em-lowren-bar.warn .em-lowren-tag { background: #f59e0b; color: #ffffff; }
+.em-lowren-bar.alert .em-lowren-tag { background: #ea580c; color: #ffffff; }
+.em-lowren-bar.jeju .em-lowren-tag { background: #0284c7; color: #ffffff; }
+.em-lowren-sub { font-size: 12px; opacity: 0.9; }
+.em-lowren-actions { display: flex; align-items: center; gap: 6px; }
+.em-lowren-btn { border: 1px solid currentColor; background: rgba(255,255,255,0.72); color: inherit; border-radius: 7px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.em-lowren-detail { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 12px; font-size: 11.5px; color: #334155; line-height: 1.6; }
+.em-lowren-detail b { color: #0f172a; }
+.em-lowren-detail ul { margin: 4px 0 5px 16px; padding: 0; }
+.em-lowren-detail .em-lowren-guard { color: #64748b; font-size: 11px; margin-top: 4px; border-top: 1px dashed #e2e8f0; padding-top: 5px; }
+
+/* 해당 날짜 캘린더 타일 상단 얇은 연결 표시 (D+0~D+4 한정) */
+/* 선택·하늘변화 테두리(box-shadow)와 겹치지 않도록 의사요소로 표시 */
+.em-tile.lr-land::before, .em-tile.lr-warn::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; pointer-events: none; }
+.em-tile.lr-land::before { background: #ea580c; }
+.em-tile.lr-warn::before { background: #f59e0b; }
+.em-tile.lr-jeju::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #0284c7; pointer-events: none; }
+
+/* 제주 하단 표시와 평년 등급 띠가 겹치지 않도록 등급 띠를 3px 위로 */
+.em-tile.lr-jeju .em-tile-norm-bar { bottom: 3px; }
+
+/* #4 앙상블 자료 수신 대기 안내 (실제 bundle.ens 미수신 시) */
+.em-ens-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 260px; margin: 12px 0; padding: 24px 18px; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafc; text-align: center; color: #475569; font-size: 13px; line-height: 1.5; word-break: keep-all; }
+.em-ens-empty strong { color: #0f172a; font-size: 14.5px; font-weight: 800; }
+
+@media (max-width: 640px) {
+  .em-lowren-bar { font-size: 12px; padding: 7px 10px; }
+  .em-lowren-actions { margin-left: auto; }
+  .em-norm-lab b { font-size: 15px; }
+  .em-ens-empty { min-height: 180px; }
+}

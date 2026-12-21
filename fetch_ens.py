@@ -12,7 +12,7 @@ ECMWF 앙상블(ENS, 50멤버) 2m 기온 — 도시별 스프레드 요약 수�
   · 바이트 범위 요청이라 필요한 메시지만 내려온다. 미러(azure/aws)로 본 서버 부담 회피.
 
 산출: verification/ens/{runYYYYMMDDHH}.json
-      {run, param, cities:{city:{valid_kst:[...], step:[...], mean:[], sd:[], p10:[], p50:[], p90:[], min:[], max:[]}}}
+      {run, param, n_members, national, cities:{city:{valid_kst:[...], step:[...], mean:[], sd:[], p10:[], p50:[], p90:[], min:[], max:[]}}}
 사용: python fetch_ens.py [--source azure|aws|ecmwf] [--time 0|12]
 """
 import argparse
@@ -29,6 +29,13 @@ from config import CITIES, DATA_DIR, VERIF_DIR, KST_OFFSET_H
 OUT_DIR = os.path.join(VERIF_DIR, "ens")
 TARGET_KST_HOURS = (6, 15)      # 일최저·일최고 부근
 DAYS = range(1, 7)              # D+1 ~ D+6
+
+NATIONAL_WEIGHTS = {
+    "서울": 0.4376, "인천": 0.0558, "수원": 0.0448, "원주": 0.0306,
+    "대전": 0.0633, "대구": 0.0838, "광주": 0.0647, "부산": 0.2194,
+}
+STAT_KEYS = ("mean", "sd", "p10", "p50", "p90", "min", "max")
+MISSING_STATS = (None,) * len(STAT_KEYS)
 
 
 def steps_for(run: dt.datetime) -> list[int]:
@@ -95,22 +102,59 @@ def summarize(path: str) -> dict:
             v = eccodes.codes_get_values(gid)[idx] - 273.15
             vals.setdefault(step, []).append(v)
             eccodes.codes_release(gid)
-    out = {"run": run.strftime("%Y%m%d%H"), "param": "2t", "n_members": None, "cities": {}}
-    steps = sorted(vals)
-    for ci, (name, *_r) in enumerate(CITIES):
-        c = {"step": steps, "valid_kst": [], "mean": [], "sd": [], "p10": [], "p50": [], "p90": [],
-             "min": [], "max": []}
-        for s in steps:
-            m = np.array([a[ci] for a in vals[s]])
-            out["n_members"] = len(m)
-            c["valid_kst"].append((run + dt.timedelta(hours=s + KST_OFFSET_H)).strftime("%Y%m%d%H"))
-            c["mean"].append(round(float(m.mean()), 1)); c["sd"].append(round(float(m.std()), 2))
-            c["p10"].append(round(float(np.percentile(m, 10)), 1))
-            c["p50"].append(round(float(np.percentile(m, 50)), 1))
-            c["p90"].append(round(float(np.percentile(m, 90)), 1))
-            c["min"].append(round(float(m.min()), 1)); c["max"].append(round(float(m.max()), 1))
-        out["cities"][name] = c
-    return out
+    return summarize_members_by_step(vals, run, [name for name, *_ in CITIES])
+
+
+def _member_stats(members: np.ndarray) -> tuple:
+    percentiles = np.percentile(members, (10, 50, 90), method="linear")
+    return (
+        round(float(members.mean()), 1),
+        round(float(members.std(ddof=0)), 2),
+        *(round(float(p), 1) for p in percentiles),
+        round(float(members.min()), 1),
+        round(float(members.max()), 1),
+    )
+
+
+def summarize_members_by_step(
+    vals_by_step: dict[int, list[np.ndarray]], run: dt.datetime, city_names: list[str]
+) -> dict:
+    """Summarize aligned member arrays in Celsius, with run in UTC."""
+    steps = sorted(vals_by_step)
+    valid_kst = [
+        (run + dt.timedelta(hours=s + KST_OFFSET_H)).strftime("%Y%m%d%H") for s in steps
+    ]
+
+    def series():
+        return {"step": steps, "valid_kst": valid_kst, **{key: [] for key in STAT_KEYS}}
+
+    cities = {name: series() for name in city_names}
+    national = series()
+    indices = {name: i for i, name in enumerate(city_names)}
+    national_indices = [indices[name] for name in NATIONAL_WEIGHTS if name in indices]
+    weights = np.array(list(NATIONAL_WEIGHTS.values()))
+    n_members = None
+    for step in steps:
+        members = np.asarray(vals_by_step[step])
+        step_n = len(members)
+        n_members = step_n if n_members is None else min(n_members, step_n)
+        for name, city in cities.items():
+            stats = _member_stats(members[:, indices[name]]) if step_n else MISSING_STATS
+            for key, value in zip(STAT_KEYS, stats):
+                city[key].append(value)
+
+        stats = MISSING_STATS
+        if step_n == 50 and len(national_indices) == len(weights):
+            weighted_cities = members[:, national_indices]
+            if np.isfinite(weighted_cities).all():
+                stats = _member_stats(weighted_cities @ weights)
+        for key, value in zip(STAT_KEYS, stats):
+            national[key].append(value)
+
+    return {
+        "run": run.strftime("%Y%m%d%H"), "param": "2t", "n_members": n_members,
+        "cities": cities, "national": national,
+    }
 
 
 def main():

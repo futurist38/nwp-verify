@@ -20,8 +20,9 @@ import math
 import os
 from pathlib import Path
 import re
+from statistics import median
 
-from config import BASE_DIR, VERIF_DIR
+from config import BASE_DIR, CITIES, VERIF_DIR
 from energy_runtime.mid_cycle import scheduled_issue
 
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -1273,6 +1274,156 @@ def build_hourly_kmaf(
     }
 
 
+SOLAR_LAND_STATIONS = ("수원", "대전", "전주", "광주", "대구")
+SOLAR_LOCATIONS = {
+    name: (lat, lon) for name, lat, lon, _ in CITIES if name in (*SOLAR_LAND_STATIONS, "제주")
+}
+SOLAR_MODELS = ("ECMWF", "GFS", "KIM")
+LOW_SOLAR_PCT = 30
+
+
+def load_latest_ens(verif_p: Path, now: dt.datetime) -> dict | None:
+    """Read a fresh UTC ensemble run. Naive bundle timestamps are KST."""
+    now_utc = (now if now.tzinfo else now.replace(tzinfo=KST)).astimezone(dt.timezone.utc)
+    latest = None
+    latest_run = None
+    for path in (verif_p / "ens").glob("*.json"):
+        if re.fullmatch(r"[0-9]{10}", path.stem):
+            try:
+                stem_run = dt.datetime.strptime(path.stem, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+            except ValueError:
+                continue
+            if not dt.timedelta(0) <= now_utc - stem_run <= dt.timedelta(hours=48):
+                continue
+        try:
+            # Older city summaries can contain NaN, which browsers cannot parse as JSON.
+            doc = json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=lambda _: None)
+            if not isinstance(doc, dict) or not re.fullmatch(r"[0-9]{10}", str(doc.get("run"))):
+                continue
+            run = dt.datetime.strptime(str(doc["run"]), "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+        except (OSError, ValueError, RecursionError):
+            continue
+        if not dt.timedelta(0) <= now_utc - run <= dt.timedelta(hours=48):
+            continue
+        if latest_run is None or run > latest_run:
+            latest_run, latest = run, doc
+    if latest is None:
+        return None
+    cities = latest.get("cities")
+    seoul = cities.get("서울") if isinstance(cities, dict) else None
+    national = latest.get("national")
+    return {
+        "run": str(latest["run"]), "param": latest.get("param"),
+        "n_members": latest.get("n_members"),
+        "national": national if isinstance(national, dict) else None,
+        "cities": {"서울": seoul} if isinstance(seoul, dict) else {},
+    }
+
+
+def extraterrestrial_irradiance(
+    day: dt.date, latitude: float, longitude: float, start_hour: float, end_hour: float
+) -> float:
+    """FAO-56 eq. 23–24 and 28–32. Mean horizontal W/m² over a KST interval."""
+    julian = day.timetuple().tm_yday
+    phase = 2 * math.pi * julian / 365
+    distance = 1 + 0.033 * math.cos(phase)
+    declination = 0.409 * math.sin(phase - 1.39)
+    latitude = math.radians(latitude)
+    b = 2 * math.pi * (julian - 81) / 364
+    seasonal_correction = 0.1645 * math.sin(2 * b) - 0.1255 * math.cos(b) - 0.025 * math.sin(b)
+    solar_time = (longitude - 135) / 15 + seasonal_correction
+    sunset = math.acos(max(-1, min(1, -math.tan(latitude) * math.tan(declination))))
+    start = max(-sunset, math.pi / 12 * (start_hour + solar_time - 12))
+    end = min(sunset, math.pi / 12 * (end_hour + solar_time - 12))
+    if start >= end:
+        return 0.0
+    energy = (720 / math.pi) * 0.0820 * distance * (
+        (end - start) * math.sin(latitude) * math.sin(declination)
+        + math.cos(latitude) * math.cos(declination) * (math.sin(end) - math.sin(start))
+    )
+    return energy * 1e6 / (3600 * (end_hour - start_hour))
+
+
+def _forecast_time(value: str | None, zone: dt.timezone) -> dt.datetime:
+    parsed = dt.datetime.fromisoformat(value or "")
+    return parsed.astimezone(zone).replace(tzinfo=None) if parsed.tzinfo else parsed
+
+
+def build_solar_outlook(verif_p: Path, today: dt.date) -> dict:
+    """Summarize D+0 through D+4 from the most recent archived run of each model."""
+    days = {today + dt.timedelta(days=offset) for offset in range(5)}
+    # Archive filenames describe UTC run month, which can precede the valid month.
+    months = {(today - dt.timedelta(days=7)).strftime("%Y-%m"), *(day.strftime("%Y-%m") for day in days)}
+    latest_runs = {}
+    samples = {}
+    for path in sorted((verif_p / "forecast").glob("*.csv")):
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}", path.stem) and path.stem not in months:
+            continue
+        try:
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    model = (row.get("model") or "").strip().upper()
+                    station = row.get("city")
+                    if model not in SOLAR_MODELS or station not in SOLAR_LOCATIONS:
+                        continue
+                    try:
+                        valid = _forecast_time(row.get("valid_kst") or row.get("valid"), KST)
+                        run = _forecast_time(row.get("run_utc"), dt.timezone.utc)
+                    except (ValueError, OverflowError):
+                        continue
+                    day = valid.date()
+                    if day not in days or (model in latest_runs and run < latest_runs[model]):
+                        continue
+                    if latest_runs.get(model) != run:
+                        latest_runs[model] = run
+                        samples[model] = {}
+                    flux = finite_num(row.get("dswrf_avg_Wm2"), 0, 2000)
+                    hour = valid.hour + valid.minute / 60 + valid.second / 3600
+                    window = finite_num(row.get("win_h"), 1, 24)
+                    if flux is None:
+                        continue
+                    if window is not None:
+                        if not 9 <= hour - window < hour <= 15:
+                            continue
+                        start, end = hour - window, hour
+                    elif 9 <= hour <= 15:
+                        # Older rows without a window use the labeled valid hour.
+                        start, end = hour - 0.5, hour + 0.5
+                    else:
+                        continue
+                    reference = extraterrestrial_irradiance(day, *SOLAR_LOCATIONS[station], start, end)
+                    samples[model].setdefault(day, {}).setdefault(station, {})[valid] = (
+                        flux * (end - start), reference * (end - start)
+                    )
+        except (OSError, UnicodeError, csv.Error):
+            continue
+
+    outlook = {}
+    for day in sorted(days):
+        land, jeju = [], []
+        for model_samples in samples.values():
+            ratios = {}
+            for station, windows in model_samples.get(day, {}).items():
+                forecast, reference = map(sum, zip(*windows.values()))
+                if reference > 0 and math.isfinite(forecast):
+                    ratios[station] = 100 * (forecast / reference)
+            if all(station in ratios for station in SOLAR_LAND_STATIONS):
+                land.append([ratios[station] for station in SOLAR_LAND_STATIONS])
+            if "제주" in ratios:
+                jeju.append(ratios["제주"])
+        if not land:
+            continue
+        outlook[day.isoformat()] = {
+            "transPct": round_half_up_0(median(map(median, land))),
+            "modelsAgree": sum(sum(p <= LOW_SOLAR_PCT for p in model) >= 4 for model in land),
+            "modelsTotal": len(land),
+            "lowStations": sum(median(station) <= LOW_SOLAR_PCT for station in zip(*land)),
+            "jejuLow": (sum(p <= LOW_SOLAR_PCT for p in jeju) >= 2) if len(jeju) >= 2 else None,
+            "jejuTransPct": round_half_up_0(median(jeju)) if jeju else None,
+        }
+    return outlook
+
+
 # ── 7. 전체 정적 번들 생성 (site_dir/energy_main/latest.json) ─────────────────
 def build_bundle(
     site_dir: str | Path,
@@ -1352,6 +1503,8 @@ def build_bundle(
         "seoul_normals": seoul_normals,
         "wind": wind,
         "hourly_kmaf": hourly_kmaf,
+        "ens": load_latest_ens(verif_p, now),
+        "solar_outlook": build_solar_outlook(verif_p, today),
     }
 
 
@@ -1376,12 +1529,13 @@ def main() -> None:
     parser.add_argument("--collect", action="store_true", help="풍력 9대 단지권 단기예보 및 서울 평년 보조 수집")
     parser.add_argument("--export", action="store_true", help="site_dir/energy_main/latest.json 번들 내보내기")
     parser.add_argument("--site-dir", default=os.path.join(BASE_DIR, "site_build"))
+    parser.add_argument("--verif-dir", default=VERIF_DIR)
     args = parser.parse_args()
 
     if args.collect:
-        collect(VERIF_DIR)
+        collect(args.verif_dir)
     if args.export or not args.collect:
-        export(args.site_dir, VERIF_DIR)
+        export(args.site_dir, args.verif_dir)
 
 
 if __name__ == "__main__":

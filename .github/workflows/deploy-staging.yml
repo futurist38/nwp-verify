@@ -1,0 +1,60 @@
+name: Deploy staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+    inputs:
+      run_backend_build:
+        description: Fetch ENS and regenerate the staging energy bundle
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: "1"
+  TZ: Asia/Seoul
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect ENS for the optional staging rebuild
+        if: inputs.run_backend_build
+        run: |
+          backend="$RUNNER_TEMP/staging-backend"
+          mkdir -p "$backend"
+          git archive HEAD | tar -xf - -C "$backend"
+          git fetch -q origin main
+          git archive FETCH_HEAD verification | tar -xf - -C "$backend"
+          python -m pip install numpy eccodes ecmwf-opendata truststore
+          cd "$backend"
+          timeout 300 python fetch_ens.py --source azure || timeout 300 python fetch_ens.py --source aws || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
+
+      - name: Publish the staging snapshot
+        env:
+          STAGING_DEPLOY_KEY: ${{ secrets.STAGING_DEPLOY_KEY }}
+          STAGING_DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
+          STAGING_TARGET_REPO: ${{ vars.STAGING_TARGET_REPO }}
+          STAGING_TARGET_BRANCH: ${{ vars.STAGING_TARGET_BRANCH }}
+          RUN_BACKEND_BUILD: ${{ inputs.run_backend_build }}
+        run: |
+          args=()
+          if [[ "$RUN_BACKEND_BUILD" == "true" ]]; then
+            args+=(--backend-verif-dir "$RUNNER_TEMP/staging-backend/verification")
+          fi
+          python tools/publish_staging.py "${args[@]}"
