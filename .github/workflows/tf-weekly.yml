@@ -76,12 +76,11 @@ jobs:
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
           if [ "$TF_EVENT" = push ]; then
-            # One-time migration of the previously published layout, preserving forecast data.
+            # One-time recovery of the missed 2026-12-21 05 report.
             git fetch --depth=1 origin site-data
-            TF_SLOT="$(git show FETCH_HEAD:energy_tf/index.json | python -c 'import json,sys; print(json.load(sys.stdin)["dates"][0])')"
-            revision="$(git show "FETCH_HEAD:energy_tf/$TF_SLOT/editor2.json" | python -c 'import json,sys; print(json.load(sys.stdin).get("revision",1))')"
-            if [ "$TF_SLOT" = 2026121814 ] && [ "$revision" = 3 ]; then
-              python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --rerender --publish
+            TF_SLOT=2026122105
+            if ! git cat-file -e "FETCH_HEAD:energy_tf/$TF_SLOT/report.json" 2>/dev/null; then
+              python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --from-daily --publish
             fi
             exit 0
           fi
@@ -97,6 +96,7 @@ jobs:
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
           python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
+
 
 
 
