@@ -953,11 +953,16 @@
               : "";
             mark = `<span class="em-norm-mark ${info.tail ? "tail" : ""}" style="left:${info.axisPos.toFixed(1)}%" title="예보 ${valTxt}${markText ? ` (${esc(markText)})` : ""}">${tagHtml}</span>`;
           }
+          const hlTone = info.tail ? (info.grade === 1 ? " cold" : " hot") : "";
+          const resTextHtml = esc(info.text).replace(
+            /(약 \d+%|하위 10% 이내|상위 10% 이내)/,
+            `<strong class="em-norm-pct-hl${hlTone}">$1</strong>`
+          );
           return `
             <div class="em-norm-row">
               <div class="em-norm-row-top">
                 <div class="em-norm-lab">${kindLabel} <b>${valTxt}</b></div>
-                <div class="em-norm-res">${chip}<span>${esc(info.text)}</span></div>
+                <div class="em-norm-res">${chip}<span>${resTextHtml}</span></div>
               </div>
               <div class="em-norm-gauge" aria-hidden="true"><div class="em-norm-bar">${bar}</div>${mark}${ticks}</div>
             </div>
