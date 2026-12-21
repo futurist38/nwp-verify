@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_fcstdiff",
+  "label": "기상청 예보변화",
+  "kind": "forecast",
+  "issue": null,
+  "started_kst": "2026-12-22T06:28:12+09:00",
+  "ended_kst": "2026-12-22T06:41:09+09:00",
+  "duration_s": 776.8,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[예보변화] 2026122205 STN98 수신 실패: 단기예보 수신 실패(2026122205 61,134): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261222&base_time=0500&nx=61&ny=134&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f7d96141b20>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[예보변화] 2026122205 STN168 수신 실패: 단기예보 수신 실패(2026122205 74,65): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261222&base_time=0500&nx=74&ny=65&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f7d961f4d10>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[예보변화] 2026122205 STN253 수신 실패: 단기예보 수신 실패(2026122205 95,77): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?pageNo=1&numOfRows=1300&dataType=JSON&base_date=20261222&base_time=0500&nx=95&ny=77&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7f7d961f5730>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=60)'))\n[예보변화] 2026122205: 시간 상한 도달 — 남은 지점은 다음 실행에\n[예보변화] 2026122205: 재사용 0, 조회 69, 수신 66, 미완료 31지점, 775.92초\n[예보변화] 2026122117: 시간 상한 도달 — 남은 지점은 다음 실행에\n[예보변화] 2026122117: 재사용 0, 조회 0, 수신 0, 미완료 97지점, 0.00초\n[예보변화] 발표 자료 부족 — 중단",
+  "returncode": 1,
+  "workflow": "daily-nwp",
+  "run_id": "50899800428",
+  "run_attempt": "1"
+}
