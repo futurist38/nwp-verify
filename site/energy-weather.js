@@ -566,13 +566,23 @@ async function loadCityForecast(day,version,token){
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
   meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
-  if(tfMode&&data.minimum_note)meta.textContent+=' · '+data.minimum_note;
+  if(tfMode){
+    if(data.minimum_note)meta.textContent+=' · '+data.minimum_note;
+    const caption=el('tfForecastCaption');
+    if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산 · 단기 '+(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')+' / 중기 '+issue(data.mid_issue_kst)+(data.minimum_note?' · '+data.minimum_note:'');
+  }
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
 async function show(){
  const token=++loadToken,day=el('date').value;if(!slotValid(day))return;for(const ed of Object.values(editors))ed.clear();refreshControls();
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=tfMode?`${slotLabel(day)} 예보 기준 TF 주간전망 · 금요일 다음 주 / 월요일 이번 주`:`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
+ if(tfMode){
+  const caption=el('tfForecastCaption');if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산';
+  const now=new Date(),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',hourCycle:'h23'}).format(now));
+  const monday=new Date(Date.parse(format(today)+'T00:00:00Z')).getUTCDay()===1;
+  if(monday&&hour>=8&&day===today+'05'&&!index.dates.includes(today+'08'))el('status').textContent+=' · 08시 예보 반영 대기 (05시 자료 우선 표출)';
+ }
  const version=encodeURIComponent(index.updated_kst||'two-page-icons-1');loadCityForecast(day,version,token);for(const n of (tfMode?[2]:[1,2])){el('page'+n).src=window.ENERGY_PREVIEW?.images?.[`${reportRoot}/${day}/0${n}.webp`]||`${reportRoot}/${day}/0${n}.webp?v=${version}`;el('save'+n).hidden=false;}el('report').hidden=false;el('print').disabled=false;
  await Promise.all(Object.values(editors).map(ed=>ed.load(day,version,token)));if(token===loadToken)await window.energyShared?.load();if(token===loadToken){refreshControls();for(const ed of Object.values(editors)){el('figure'+ed.page).classList.add('report-preview-only');ed.node('palettePanel').hidden=true;ed.node('imageSettings').hidden=true;}if(window.ENERGY_PREVIEW&&!tfMode){el('status').textContent='검토용 시안 · 2026-11-04 저장 자료 · 편집 내용은 운영 페이지에 반영되지 않습니다.';editors[1].node('edit').click();}}
 }
@@ -593,6 +603,7 @@ function updatePublicationWarning(dates){
    `${parts.year}-${parts.month}-${parts.day} 07시 기준 에너지기상 보고서가 아직 발행되지 않았습니다. 최신 게시 자료는 ${format(dates[0])}입니다. 자동 재시도 결과를 확인해 주세요.`;
 }
 (async()=>{if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));await window.energyAccess?.ready;try{const r=await reportFetch(reportRoot+'/index.json',{cache:'no-store'});if(!r.ok)throw Error('index');index=await r.json();const dates=index.dates.filter(slotValid);if(!dates.length){el('status').textContent='최근 30일 이내 게시된 자료가 없습니다.';return;}for(const d of dates){const o=document.createElement('option');o.value=d;o.textContent=slotLabel(d);el('date').append(o);}el('date').disabled=false;await show();if(!tfMode)updatePublicationWarning(dates);}catch{el('status').textContent='자료 목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.';}})();
+
 
 
 
