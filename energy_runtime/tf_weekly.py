@@ -3,7 +3,7 @@ import argparse, base64, datetime as dt, io, json, os, subprocess, sys, tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, mid_temperatures, mid_weather, latest_issue
+from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, number, mid_temperatures, mid_weather, latest_issue
 from build_energy import state_from
 from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, tokens, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
 
@@ -104,6 +104,35 @@ def collect(slot):
     print('TF short issues: '+','.join(sorted(used)),flush=True)
     return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True}
 
+def recover_daily_05(slot,daily):
+    """Recover an exact Monday 05 issuance from the validated 07 daily report.
+    Only the already observed same-day minimum is not a forecast; mark it explicitly.
+    """
+    stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
+    if (stamp.weekday(),stamp.hour)!=(0,5) or daily.get('date')!=stamp.date().isoformat() or daily.get('short_issue_kst')!=slot or not daily.get('automatic_generation'):
+        raise ValueError('daily report is not the requested Monday 05 issue')
+    mid_issue=latest_issue(stamp).strftime('%Y%m%d%H')
+    if daily.get('mid_issue_kst')!=mid_issue or daily.get('weights')!=WEIGHTS:
+        raise ValueError('daily source issue or weights mismatch')
+    dates=target_dates(stamp.date());source_rows={r['date']:r for r in daily['forecast_table']}
+    rows=[]
+    for i,date in enumerate(dates):
+        ds=date.isoformat();raw=source_rows[ds];cities={}
+        for c in CITIES:
+            item=raw['cities'][c];source='short' if i<4 else 'mid';issue=slot if i<4 else mid_issue
+            if item['source']!=source or len(item['weather'])!=2 or not all(item['weather']):
+                raise ValueError(f'incomplete daily source {c} {ds}')
+            record=dict(item,min=number(item['min']),max=number(item['max']),issue_am=issue,issue_pm=issue,product_am='land' if i<4 else 'mid',product_pm='land' if i<4 else 'mid')
+            if i==0:
+                coverage=daily['morning_observation_coverage'][c]
+                if coverage.get('quality') not in ('complete','partial-validated') or coverage.get('count',0)<400 or coverage.get('expected')!=421:
+                    raise ValueError('unvalidated morning observation '+c)
+                record.update(min_source='observation',min_observation_period='00:00–07:00 KST')
+            cities[c]=record
+        rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
+    normals=daily['normals'][:5]
+    if len(normals)!=5:raise ValueError('daily normals incomplete')
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':slot,'short_issues_kst':[slot],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':normals,'automatic_generation':True,'recovery_source':'daily_07','daily_source_generated_kst':daily.get('generated_kst'),'minimum_note':'당일 최저기온은 00~07시 관측 최저기온 사용'}
 def summary(rows):
     low=[r['min'] for r in rows]; high=[r['max'] for r in rows]
     delta=high[-1]-high[0]; trend='후반 낮기온 상승 예상' if delta>=2 else '후반 낮기온 하락 예상' if delta<=-2 else '낮기온 큰 변동 없을 전망'
@@ -243,9 +272,16 @@ def publish(dest,slot):
     raise RuntimeError('TF publication conflict')
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--rerender',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--rerender',action='store_true');parser.add_argument('--from-daily',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
     dest=Path(args.out)/args.slot
     stamp=dt.datetime.strptime(args.slot,'%Y%m%d%H').replace(tzinfo=KST)
+    if args.from_daily:
+        subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
+        daily=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy/{args.slot[:8]}/report.json'],text=True))
+        data=recover_daily_05(args.slot,daily)
+        render(data,dest)
+        if args.publish:publish(dest,args.slot)
+        return
     if args.rerender:
         subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
         data=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy_tf/{args.slot}/report.json'],text=True))
@@ -264,6 +300,7 @@ def main():
     render(data,dest)
     if args.publish:publish(dest,args.slot)
 if __name__=='__main__':main()
+
 
 
 
