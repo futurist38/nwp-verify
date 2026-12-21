@@ -28,7 +28,7 @@ const LEGACY_JOBS = {
   "10 21 * * *": "daily.yml",
   "10 22,23 * * *": "energy-daily.yml",
 };
-const ALLOWED_WORKFLOWS = new Set([...Object.values(JOBS), ...Object.values(LEGACY_JOBS)]);
+const ALLOWED_WORKFLOWS = new Set([...Object.values(JOBS), ...Object.values(LEGACY_JOBS)]); // TF has mandatory slot input; scheduled paths only.
 const ENERGY_CRONS = new Set(["10 22,23 * * *", "40 22 * * *"]);
 const VILAGE_CRONS = new Set(["12,17 2,5,8,11,14,17,20,23 * * *"]);
 const VILAGE_HOURS = [23, 20, 17, 14, 11, 8, 5, 2];
@@ -69,7 +69,7 @@ async function energyPublished(day) {
     && Array.isArray(d.forecast_table) && d.forecast_table.length===10;
 }
 
-async function workflowRunActive(wf, env, windowMs) {
+async function workflowRunActive(wf, env, windowMs, matches = () => true) {
   // Actions-only token also grants workflow run read; avoid duplicate dispatch.
   const r=await fetch(
     `https://api.github.com/repos/${REPO}/actions/workflows/${wf}/runs?per_page=8`,
@@ -82,7 +82,7 @@ async function workflowRunActive(wf, env, windowMs) {
   if(!r.ok)throw Error(`${wf} runs status `+r.status);
   const body=await r.json();
   return (body.workflow_runs||[]).some(run =>
-    run.status!=="completed" && Number.isFinite(Date.parse(run.created_at))
+    matches(run) && run.status!=="completed" && Number.isFinite(Date.parse(run.created_at))
     && Date.now()-Date.parse(run.created_at)<windowMs
   );
 }
@@ -148,7 +148,60 @@ async function ensureVilage(event, env) {
   return dispatch("vilage-d1.yml", env);
 }
 
-async function dispatch(wf, env) {
+// Reuse existing five cron triggers; TF fetches the exact KMA issue itself.
+export function tfDueSlot(event, now = Date.now()) {
+  const ts = event.scheduledTime;
+  if (!Number.isFinite(ts) || Math.abs(now - ts) > 30 * 60_000) return null;
+  const kst = new Date(ts + 9 * 3600_000);
+  const day = kstDay(new Date(ts));
+  if (day !== kstDay(new Date(now))) return null;
+  const dow = kst.getUTCDay(), h = kst.getUTCHours(), m = kst.getUTCMinutes();
+  if (VILAGE_CRONS.has(event.cron) && (m === 12 || m === 17)) {
+    if (dow === 1 && (h === 5 || h === 8)) return day + String(h).padStart(2,"0");
+    if (dow === 5 && h === 14) return day + "14";
+  }
+  if (dow === 1) {
+    if ((event.cron === "10 21,22,23 * * *" || event.cron === "10 22,23 * * *") && h === 7 && m === 10) return day + "05";
+    if (event.cron === "40 22 * * *" && h === 7 && m === 40) return day + "05";
+    if ((event.cron === "10 21,22,23 * * *" || event.cron === "10 22,23 * * *") && h === 8 && m === 10) return day + "08";
+    if (event.cron === "25 * * * *" && m === 25 && h >= 5 && h <= 12) return day + (h < 8 ? "05" : "08");
+  }
+  if (dow === 5 && event.cron === "25 * * * *" && m === 25 && h >= 14 && h <= 18) return day + "14";
+  return null;
+}
+
+async function tfPublished(slot) {
+  const r = await fetch(`https://kpx-energy-met.github.io/energy_tf/${slot}/report.json?check=${Date.now()}`,
+    {cache:"no-store",signal:AbortSignal.timeout(12000)});
+  if (r.status === 404) return false;
+  if (!r.ok) throw Error("TF publication status " + r.status);
+  const d = await r.json();
+  return d.slot === slot && d.automatic_generation === true
+    && Array.isArray(d.forecast) && d.forecast.length === 5
+    && (slot.slice(-2) !== "08" || d.short_issue_kst === slot);
+}
+
+export async function ensureTf(event, env, now = Date.now()) {
+  const slot = tfDueSlot(event, now);
+  if (!slot) return;
+  try {
+    if (await tfPublished(slot)) {
+      console.log("[tf] already published", slot); return;
+    }
+  } catch(err) { console.warn("[tf] publication check unavailable", slot, String(err)); }
+  try {
+    const active = await workflowRunActive("tf-weekly.yml", env, 25*60_000,
+      run => run.display_title === "TF weekly " + slot
+        || (!/^TF weekly \d{10}$/.test(run.display_title || "") && Date.now()-Date.parse(run.created_at)<4*60_000));
+    if (active) { console.log("[tf] existing job active", slot); return; }
+  } catch(err) { console.warn("[tf] run-state check unavailable", slot, String(err)); }
+  // Village archive contains only a subset of categories; never use it as a
+  // hard prerequisite. The workflow retries and validates complete KMA inputs.
+  const status = await dispatch("tf-weekly.yml", env, {slot});
+  if (status !== 204) throw Error("TF dispatch failed " + slot + ": " + status);
+}
+
+async function dispatch(wf, env, inputs) {
   const res = await fetch(
     `https://api.github.com/repos/${REPO}/actions/workflows/${wf}/dispatches`,
     {
@@ -160,7 +213,7 @@ async function dispatch(wf, env) {
         "User-Agent": "nwp-verify-scheduler",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ref: "main" }),
+      body: JSON.stringify({ ref: "main", ...(inputs ? {inputs} : {}) }),
     },
   );
   // 204 가 정상. 401 = 토큰 만료/오타, 403 = 권한 부족(Actions 쓰기 확인), 404 = 저장소·파일명.
@@ -171,22 +224,26 @@ async function dispatch(wf, env) {
 
 export default {
   async scheduled(event, env, ctx) {
+    const tf = tfDueSlot(event);
+    const schedule = task => ctx.waitUntil(tf ? Promise.allSettled([task, ensureTf(event, env)]).then(results => {
+      for (const [i,result] of results.entries()) if (result.status === "rejected") console.error(i ? "[tf]" : "[scheduler]", String(result.reason));
+    }) : task);
     if (event.cron === "10 21,22,23 * * *") {
       const utcHour = new Date(event.scheduledTime || Date.now()).getUTCHours();
-      ctx.waitUntil(utcHour === 21 ? dispatch("daily.yml", env) : ensureEnergy(event, env));
+      schedule(utcHour === 21 ? dispatch("daily.yml", env) : ensureEnergy(event, env));
       return;
     }
     if (VILAGE_CRONS.has(event.cron)) {
-      ctx.waitUntil(ensureVilage(event, env));
+      schedule(ensureVilage(event, env));
       return;
     }
     if (ENERGY_CRONS.has(event.cron)) {
-      ctx.waitUntil(ensureEnergy(event, env));
+      schedule(ensureEnergy(event, env));
       return;
     }
     const wf = JOBS[event.cron] || LEGACY_JOBS[event.cron];
     if (!wf) return console.log(`[skip] 등록되지 않은 cron: ${event.cron}`);
-    ctx.waitUntil(dispatch(wf, env));
+    schedule(dispatch(wf, env));
   },
 
   async fetch(req, env, ctx) {
