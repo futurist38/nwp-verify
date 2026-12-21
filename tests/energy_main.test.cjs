@@ -346,6 +346,9 @@ test("#1 평년 백분위: 5구간 등급·anomalyFlags 엄격 경계 일치·�
   assert.equal(evaluateNormalPercentile(1.0, b, "2026-12-16").grade, 4);
   assert.equal(evaluateNormalPercentile(4.0, b, "2026-12-16").grade, 5);
   assert.equal(evaluateNormalPercentile(-2.0, b, "2026-12-16").pct, 50);
+  assert.match(evaluateNormalPercentile(-2.0, b, "2026-12-16").text, /추정 약 50% \(평년 중앙 · 참고\)/);
+  assert.match(evaluateNormalPercentile(-5.0, b, "2026-12-16").text, /추정 약 25% \(하위 25% · 참고\)/);
+  assert.match(evaluateNormalPercentile(1.0, b, "2026-12-16").text, /추정 약 75% \(상위 25% · 참고\)/);
 
   // 경계값: anomalyFlags(엄격 < p10 / > p90)와 등급 1·5 판정이 정확히 일치
   for (const v of [-7.0, -7.05, -6.95, 3.0, 3.05, 2.95, -3.8, -0.2]) {
@@ -393,6 +396,11 @@ test("#1 평년 백분위 패널: 전국가중|서울 연동, 서울 평년 누�
   assert.equal(panel.hidden, false);
   assert.match(panel.innerHTML, /30년 평년 대비 기온 위치/);
   assert.match(panel.innerHTML, /em-norm-bar/);
+  assert.match(panel.innerHTML, /em-norm-mark-pct/);
+  assert.match(panel.innerHTML, /약 \d+%|&lt;10%|&gt;90%/);
+  assert.match(panel.innerHTML, /<em>10%<\/em>/);
+  assert.match(panel.innerHTML, /<em>50%<\/em>/);
+  assert.match(panel.innerHTML, /<em>90%<\/em>/);
   assert.match(panel.innerHTML, /ⓘ 산출 기준/);
   assert.ok(!/난방 기준|냉방 기준/.test(panel.innerHTML));
   assert.match(h.els.emDayStrip.innerHTML, /em-tile-norm-bar/);

@@ -176,7 +176,12 @@
     const raw = NORM_AXIS_PCT[idx] + ((val - A[idx]) / (A[idx + 1] - A[idx])) * (NORM_AXIS_PCT[idx + 1] - NORM_AXIS_PCT[idx]);
     const [loP, hiP] = NORM_CLAMP[grade];
     const pct = Math.min(hiP, Math.max(loP, Math.round((raw + 1e-9) / 5) * 5));
-    return {status: "ok", value: val, norm: band, grade, tail: false, pct, raw, axisPos: raw, text: `추정 약 ${pct}백분위 (참고)`};
+    const pctNote = pct === 50 ? "평년 중앙"
+      : pct === 10 ? "10% 경계 부근"
+      : pct === 90 ? "90% 경계 부근"
+      : pct < 50 ? `하위 ${pct}%`
+      : `상위 ${100 - pct}%`;
+    return {status: "ok", value: val, norm: band, grade, tail: false, pct, raw, axisPos: raw, text: `추정 약 ${pct}% (${pctNote} · 참고)`};
   }
 
   function deltaColor(d) {
@@ -929,14 +934,25 @@
             : `<span class="em-norm-chip em-norm-g0">비교 보류</span>`;
           const n = info.norm;
           const bar = NORM_AXIS_SEG.map((w, idx) => `<i style="width:${w}%;background:${segCols[idx]}"></i>`).join("");
+          const tickPcts = ["10%", "33%", "50%", "67%", "90%"];
+          const tickTitles = ["10%", "하한(33%)", "평균(50%)", "상한(67%)", "90%"];
           const ticks = (n && [n.p10, n.lower, n.mean, n.upper, n.p90].every(finite))
             ? [n.p10, n.lower, n.mean, n.upper, n.p90].map((v, idx) =>
-                `<span class="em-norm-tick ${idx === 2 ? "mid" : ""}" style="left:${NORM_AXIS_PCT[idx]}%" title="${["10%","하한(33%)","평균(50%)","상한(67%)","90%"][idx]}">${v.toFixed(1)}</span>`
+                `<span class="em-norm-tick ${idx === 2 ? "mid" : ""}" style="left:${NORM_AXIS_PCT[idx]}%" title="${tickTitles[idx]}"><span>${v.toFixed(1)}</span><em>${tickPcts[idx]}</em></span>`
               ).join("")
             : "";
-          const mark = (info.status === "ok" && finite(info.axisPos))
-            ? `<span class="em-norm-mark ${info.tail ? "tail" : ""}" style="left:${info.axisPos.toFixed(1)}%" title="예보 ${valTxt}"></span>`
-            : "";
+          let mark = "";
+          if (info.status === "ok" && finite(info.axisPos)) {
+            const markText = info.tail
+              ? (info.grade === 1 ? "<10%" : ">90%")
+              : (finite(info.pct) ? `약 ${info.pct}%` : "");
+            const edgeCls = info.axisPos < 10 ? " edge-l" : info.axisPos > 90 ? " edge-r" : "";
+            const tailTone = info.tail ? (info.grade === 1 ? " cold" : " hot") : "";
+            const tagHtml = markText
+              ? `<span class="em-norm-mark-pct${edgeCls}${tailTone}">${esc(markText)}</span>`
+              : "";
+            mark = `<span class="em-norm-mark ${info.tail ? "tail" : ""}" style="left:${info.axisPos.toFixed(1)}%" title="예보 ${valTxt}${markText ? ` (${esc(markText)})` : ""}">${tagHtml}</span>`;
+          }
           return `
             <div class="em-norm-row">
               <div class="em-norm-row-top">
