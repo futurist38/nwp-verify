@@ -3,7 +3,7 @@ import argparse, base64, datetime as dt, io, json, os, subprocess, sys, tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, mid_temperatures, mid_weather, latest_issue
+from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, number, mid_temperatures, mid_weather, latest_issue
 from build_energy import state_from
 from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, tokens, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
 
@@ -57,7 +57,7 @@ def grid_city(city,issue):
     if not items['SKY'] or not items['PTY']:raise ValueError('empty grid issue')
     return city,grid_periods(items)
 
-def collect(slot):
+def collect(slot,daily=None):
     stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
     if (stamp.weekday(),stamp.hour) not in [(4,14),(0,5),(0,8)]:
         raise ValueError('not a supported TF issuance')
@@ -65,7 +65,15 @@ def collect(slot):
     issued=latest_issue(stamp);mid_issue=issued.strftime('%Y%m%d%H')
     # 05/11 land forecasts and 08/14 village forecasts are different products.
     land_issue=slot[:8]+('11' if stamp.hour==14 else '05')
-    land=short_data(land_issue)
+    if stamp.weekday()==0 and daily is not None:
+        # Exact 05 forecast already acquired by daily pipeline; reuse rather
+        # than calling the same endpoint again. Observed minimum is tagged.
+        archived=recover_daily_05(land_issue,daily)
+        land={c:{} for c in CITIES}
+        for row in archived['forecast'][:4]:
+            for c,item in row['cities'].items():
+                land[c][row['date']]={'am':{'temperature':item['min'],'weather':item['weather'][0],'min_source':item.get('min_source')},'pm':{'temperature':item['max'],'weather':item['weather'][1]}}
+    else:land=short_data(land_issue)
     if not all(land[c] for c in CITIES):raise ValueError(f'land issue {land_issue} incomplete')
     grid={}
     if stamp.hour in (8,14):
@@ -80,7 +88,7 @@ def collect(slot):
         ds=date.isoformat();lead=(date-issued.date()).days;use_short=(date-stamp.date()).days<=3;cities={}
         for c in CITIES:
             if use_short:
-                values=[];texts=[];sources=[];kinds=[]
+                values=[];texts=[];sources=[];kinds=[];observed_min=False
                 for period in ('am','pm'):
                     item=grid.get(c,{}).get(ds,{}).get(period,{})
                     if item.get('temperature') is not None and item.get('weather'):
@@ -90,6 +98,7 @@ def collect(slot):
                         if stamp.hour==14 and (item.get('temperature') is None or not item.get('weather')):
                             if earlier is None:earlier=short_data(slot[:8]+'05')
                             item=earlier[c].get(ds,{}).get(period,{});source=slot[:8]+'05'
+                    if period=='am' and item.get('min_source')=='observation':observed_min=True
                     values.append(item.get('temperature'));texts.append(item.get('weather'));sources.append(source);kinds.append(kind)
                 lo,hi=values;resolution='half_day';used.update(sources)
             else:
@@ -98,12 +107,42 @@ def collect(slot):
                 sources=[mid_issue,mid_issue];kinds=['mid','mid'];resolution='half_day' if all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day'
             if lo is None or hi is None or not all(texts):raise ValueError(f'incomplete {c} {ds} ({sources})')
             cities[c]={'min':lo,'max':hi,'weather':texts,'source':'short' if use_short else 'mid','weather_resolution':resolution,'issue_am':sources[0],'issue_pm':sources[1],'product_am':kinds[0],'product_pm':kinds[1]}
+            if use_short and observed_min:cities[c].update(min_source='observation',min_observation_period='00:00–07:00 KST')
         rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
     if stamp.hour==8 and slot not in used:raise ValueError('08 village issue has no usable TF values')
     normals=json.loads((ROOT/'energy_normals.json').read_text())
     print('TF short issues: '+','.join(sorted(used)),flush=True)
-    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True}
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
 
+def recover_daily_05(slot,daily):
+    """Recover an exact Monday 05 issuance from the validated 07 daily report.
+    Only the already observed same-day minimum is not a forecast; mark it explicitly.
+    """
+    stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
+    if (stamp.weekday(),stamp.hour)!=(0,5) or daily.get('date')!=stamp.date().isoformat() or daily.get('short_issue_kst')!=slot or not daily.get('automatic_generation'):
+        raise ValueError('daily report is not the requested Monday 05 issue')
+    mid_issue=latest_issue(stamp).strftime('%Y%m%d%H')
+    if daily.get('mid_issue_kst')!=mid_issue or daily.get('weights')!=WEIGHTS:
+        raise ValueError('daily source issue or weights mismatch')
+    dates=target_dates(stamp.date());source_rows={r['date']:r for r in daily['forecast_table']}
+    rows=[]
+    for i,date in enumerate(dates):
+        ds=date.isoformat();raw=source_rows[ds];cities={}
+        for c in CITIES:
+            item=raw['cities'][c];source='short' if i<4 else 'mid';issue=slot if i<4 else mid_issue
+            if item['source']!=source or len(item['weather'])!=2 or not all(item['weather']):
+                raise ValueError(f'incomplete daily source {c} {ds}')
+            record=dict(item,min=number(item['min']),max=number(item['max']),issue_am=issue,issue_pm=issue,product_am='land' if i<4 else 'mid',product_pm='land' if i<4 else 'mid')
+            if i==0:
+                coverage=daily['morning_observation_coverage'][c]
+                if coverage.get('quality') not in ('complete','partial-validated') or coverage.get('count',0)<400 or coverage.get('expected')!=421:
+                    raise ValueError('unvalidated morning observation '+c)
+                record.update(min_source='observation',min_observation_period='00:00–07:00 KST')
+            cities[c]=record
+        rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
+    normals=daily['normals'][:5]
+    if len(normals)!=5:raise ValueError('daily normals incomplete')
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':slot,'short_issues_kst':[slot],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':normals,'automatic_generation':True,'recovery_source':'daily_07','daily_source_generated_kst':daily.get('generated_kst'),'minimum_note':'당일 최저기온은 00~07시 관측 최저기온 사용'}
 def summary(rows):
     low=[r['min'] for r in rows]; high=[r['max'] for r in rows]
     delta=high[-1]-high[0]; trend='후반 낮기온 상승 예상' if delta>=2 else '후반 낮기온 하락 예상' if delta<=-2 else '낮기온 큰 변동 없을 전망'
@@ -243,9 +282,16 @@ def publish(dest,slot):
     raise RuntimeError('TF publication conflict')
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--rerender',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--slot',required=True);parser.add_argument('--publish',action='store_true');parser.add_argument('--rerender',action='store_true');parser.add_argument('--from-daily',action='store_true');parser.add_argument('--out',default='energy_tf_generated');args=parser.parse_args()
     dest=Path(args.out)/args.slot
     stamp=dt.datetime.strptime(args.slot,'%Y%m%d%H').replace(tzinfo=KST)
+    if args.from_daily:
+        subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
+        daily=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy/{args.slot[:8]}/report.json'],text=True))
+        data=recover_daily_05(args.slot,daily)
+        render(data,dest)
+        if args.publish:publish(dest,args.slot)
+        return
     if args.rerender:
         subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
         data=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy_tf/{args.slot}/report.json'],text=True))
@@ -253,10 +299,20 @@ def main():
         render(data,dest)
         if args.publish:publish(dest,args.slot)
         return
+    daily=None
+    if stamp.weekday()==0:
+        try:
+            subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
+            candidate=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy/{args.slot[:8]}/report.json'],text=True,stderr=subprocess.DEVNULL))
+            recover_daily_05(args.slot[:8]+'05',candidate)
+            daily=candidate
+            print('Validated archived 05 land forecast available',flush=True)
+        except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
+            pass
     # Village issuance is normally exposed around +15 min; keep trying during the live window.
     attempts=12 if dt.datetime.now(KST)<stamp+dt.timedelta(minutes=25) else 5
     for attempt in range(attempts):
-        try:data=collect(args.slot);break
+        try:data=collect(args.slot,daily);break
         except (ValueError,OSError,KeyError,RuntimeError):
             if attempt+1==attempts:raise
             print(f'TF forecast incomplete; retry {attempt+1}/{attempts-1}',flush=True)
@@ -264,6 +320,8 @@ def main():
     render(data,dest)
     if args.publish:publish(dest,args.slot)
 if __name__=='__main__':main()
+
+
 
 
 
