@@ -98,3 +98,9 @@ https://nwp-verify-scheduler.<계정>.workers.dev/?wf=obs-hourly.yml&key=<TEST_K
 Cloudflare Workers Free는 계정당 Cron Trigger 최대 5개다. 기존 3개 + 에너지 3개 = 6개로 배포하면 Worker 코드만 교체되고 Cron 갱신은 실패할 수 있다. 따라서 에너지 07:10과 08:10을 하나의 Cron(`10 22,23 * * *`)으로 합쳐 5개로 운영한다. 07:40은 별도 Cron(`40 22 * * *`). 별도 유료 업그레이드 불필요. **전체 5개**가 Wrangler에서 동기화되므로 수동으로 기존 트리거를 삭제하지 않는다.
 
 배포 시 Dashboard에서 켜 둔 Worker Logs가 꺼지지 않도록 `[observability] enabled = true`를 명시한다. Deploy 결과가 `Deployed ... triggers`여도 최종 단계가 실패하면 Cron 설정이 완전히 반영됐다고 보지 않는다. GitHub Action의 전체 성공과 Cloudflare 대시보드의 5개 트리거를 함께 확인한다.
+
+## TF 주간 보고자료 (2026-12-21)
+동네예보 예약과 기존 일일 예약을 재사용하므로 5개 Cron Trigger 한도는 유지된다.
+월요일 05:12/17 최초 시도, 05:25~07:40 재확인; 08:10 사전 실행, 08:12/17/25 및 09:25~12:25 재확인. 금요일 14:12/17/25 및 15:25~18:25 재확인.
+Worker는 발표시각별 보고서 JSON을 확인하고 같은 회차 작업이 진행 중이면 중복 dispatch하지 않는다.
+동네예보 보관 자료는 일부 변수만 있으므로 생산의 필수 조건으로 삼지 않고, TF 작업이 기상청 원본에서 정확한 발표시각의 8개 도시 SKY/PTY/최고·최저기온을 검증한다. 08시 미완성에는 05시 자료가 유지된다. GitHub schedule은 보조 수단이다. 기존 관측·일일 보고서·동네예보 경로는 유지된다.
