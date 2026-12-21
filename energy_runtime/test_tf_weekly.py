@@ -1,10 +1,11 @@
 import datetime as dt
 import unittest
 import tempfile
+from unittest.mock import patch
 import json
 from pathlib import Path
 from PIL import Image
-from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods, recover_daily_05, WEIGHTS
+from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods, recover_daily_05, WEIGHTS, collect, REGIONS
 
 class WeeklyTest(unittest.TestCase):
     def test_friday_and_monday_same_week(self):
@@ -32,7 +33,15 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(data['forecast'][1]['cities']['서울']['issue_am'],slot)
         self.assertEqual(data['forecast'][4]['cities']['서울']['issue_pm'],'2026122018')
         self.assertEqual(data['forecast'][0]['min'],-3)
-        daily['short_issue_kst']='2026122102'
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'energy_normals.json').write_text(json.dumps({d.strftime('%m-%d'):n for d in dates}))
+            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=AssertionError('05 archive must be reused')),patch('tf_weekly.grid_city',side_effect=lambda c,issue:(c,{'2026-12-21':{'pm':{'temperature':6,'weather':'맑음'}}})),patch('tf_weekly.mid_temperatures',return_value={c:{'2026-12-25':{'min':-2,'max':5}} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,{'wf5Am':'맑음','wf5Pm':'맑음'})):
+                latest=collect('2026122108',daily)
+                self.assertEqual(latest['forecast'][0]['cities']['서울']['issue_pm'],'2026122108')
+                self.assertEqual(latest['forecast'][0]['cities']['서울']['min_source'],'observation')
+                self.assertEqual(latest['forecast'][0]['cities']['서울']['max'],6)
+                self.assertEqual(latest['short_issues_kst'],[slot,'2026122108'])
+        daily['short_issue_kst']='2026122102' 
         with self.assertRaises(ValueError):recover_daily_05(slot,daily)
     @unittest.skipUnless(ASSETS.exists() or (ROOT/'energy_assets.zip').exists(),'assets not available')
     def test_render_five_days(self):
@@ -55,6 +64,7 @@ class WeeklyTest(unittest.TestCase):
                 center=t['x']+t['w']/2
                 self.assertTrue(center<g['x']+g['w']/2 if i==0 else center>g['x']+g['w']/2)
 if __name__=='__main__':unittest.main()
+
 
 
 
