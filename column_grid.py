@@ -223,12 +223,30 @@ def parse_gfs(content):
     return out
 
 
+def latest_gfs_run(session, end=END_STEP, now=None):
+    """마지막 스텝까지 올라온 최신 런. fetch_gfs.find_latest_run 은 f000 만 봐서, 발표가 진행 중인 런을 고르면
+    없는 스텝을 9분 동안 기다리다 실패한다 (2026-12-22 06z 실측)."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    t = now.replace(hour=now.hour // 6 * 6, minute=0, second=0, microsecond=0)
+    for back in range(0, 37, 6):
+        run = t - dt.timedelta(hours=back)
+        ymd, hh = run.strftime("%Y%m%d"), run.strftime("%H")
+        try:
+            r = session.get(gfs_url(ymd, hh, model_steps(int(hh), 120, end)[-1]), timeout=60)
+            if r.status_code == 200 and r.content[:4] == b"GRIB":
+                return ymd, hh
+            log(f"GFS {ymd}{hh}: 아직 끝까지 올라오지 않음 (HTTP {r.status_code})")
+        except Exception as e:                    # noqa: BLE001
+            log(f"GFS {ymd}{hh} 확인 실패: {e}")
+        time.sleep(0.5)
+    raise RuntimeError("최근 36시간 안에 완결된 GFS 런이 없습니다")
+
+
 def fetch_gfs_columns(out_dir, max_minutes, end=END_STEP):
     import requests
     import sslfix  # noqa: F401
-    from fetch_gfs import find_latest_run
     s = requests.Session()
-    ymd, hh, _ = find_latest_run(s)
+    ymd, hh = latest_gfs_run(s, end)
     run = ymd + hh
     if have_complete(out_dir, "GFS", run):
         log(f"GFS {run}: 이미 받음")

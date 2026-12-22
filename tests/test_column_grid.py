@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -68,6 +69,22 @@ class ColumnGridTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()),
                              ["gfs_2026122118", "gfs_2026122200", "index.json"])
             self.assertEqual(json.loads((Path(tmp) / "index.json").read_text())["models"], index["models"])
+
+    def test_gfs_run_still_being_published_is_skipped(self):
+        now = cg.dt.datetime(2026, 12, 22, 9, 40, tzinfo=cg.dt.timezone.utc)
+        asked = []
+
+        class Session:
+            def get(self, url, timeout):
+                asked.append(url)
+                ready = "gfs.20261222%2F00" in url
+                return type("R", (), {"status_code": 200 if ready else 404, "content": b"GRIB" if ready else b""})()
+
+        with unittest.mock.patch.object(cg.time, "sleep"):
+            self.assertEqual(cg.latest_gfs_run(Session(), now=now), ("20261222", "00"))
+        self.assertIn("20261222%2F06", asked[0])
+        self.assertIn("f234", asked[0])
+        self.assertIn("f240", asked[1])
 
     def test_gfs_request_has_every_level_and_no_secret(self):
         url = cg.gfs_url("20261222", "00", 24)
