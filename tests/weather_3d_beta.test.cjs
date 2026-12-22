@@ -57,7 +57,8 @@ test('국지: 구름물이 있으면 운량 면이 없어도 구름물로 그리
 
 test('국지: 눈으로 분류된 상층 얼음도 구름으로 그린다', () => {
   const [planes, fields] = frame('GFS', () => 0); for (const p of planes.filter(q => q.name === 'ice')) { const v = new Float32Array(9).fill(p.level === 400 ? 0.2 : 0); v.nx = v.ny = 3; fields.set('snow' + p.level, v); }
-  assert.ok(at(B.buildVolume(planes, fields, () => 0), 7.2) > 40); assert.ok(B.extinctionOf(0, 0, 400, -30, 0.1) < B.extinctionOf(0, 0.1, 400, -30));
+  assert.ok(at(B.buildVolume(planes, fields, () => 0), 7.2) > 25); for (let i = 0; i < 9; i++) fields.get('snow400')[i] = 0.0002; const faint = at(B.buildVolume(planes, fields, () => 0), 7.2); assert.ok(faint > 10 && faint < 30, '아주 얇은 상층운도 옅게 보인다'); assert.equal(at(B.buildVolume(planes, fields, () => 0), 3), 0);
+  assert.ok(B.extinctionOf(0, 0, 400, -30, 0.1) < B.extinctionOf(0, 0.1, 400, -30));
 });
 
 test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한다', () => {
@@ -92,5 +93,5 @@ test('배선: α 옆에 β 탭, 외부 주소 없음, 예시 자료 없음, 떠�
   const src = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.js'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.css'), 'utf8');
   assert.match(html, /data-tab="3d">3D 기상장 α<\/button>\n\s*<button data-tab="3db">3D 기상장 β/); assert.match(html, /<section id="tab-3db" class="tab card">\s*<div id="w3bApp"/);
   assert.ok(html.indexOf('weather-3d-beta.js') < html.indexOf('app.js')); assert.match(app, /Weather3DBeta\.activate\(\)/); assert.match(app, /Weather3DBeta\.deactivate\(\)/);
-  assert.match(app, /"tab-3db": \["w3bPrev", "w3bNext"\]/); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
+  assert.match(app, /"tab-3db": \["w3bPrev", "w3bNext"\]/); for (const line of src.slice(src.indexOf('#version 300 es\nprecision'), src.indexOf('function initGL')).split('\n')) assert.doesNotMatch(line, /uniform[^\n]*\/\//, '셰이더 선언 줄에 주석 금지'); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
 });

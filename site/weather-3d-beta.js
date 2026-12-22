@@ -34,6 +34,7 @@
   };
   const TINT_N = 25;                               // 셰이더에 넘기는 색 표: 0~12km 를 0.5km 간격으로
   const THICK = [Math.log(2), Math.log(40)];       // 층 광학두께 2 → 40 을 로그 눈금으로: 밝은 색 → 진한 색
+  const THIN = 0.6;                                // 국지: 물·얼음·눈이 있으면(0.0001 g/kg 이상) 적어도 이만큼(1/km)은 보이게 한다. 상층 얼음이 매우 적어 그대로면 투명하다
   const FOCUS_HALF = 1.2;                          // 고도 강조: 고른 높이 ±1.2km 만 또렷하게
 
   // ── 순수 계산 ──
@@ -98,6 +99,7 @@
       heightsAt(levels, ghLv, g, z, t);
       if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
       else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k], snow ? snow[k][c] : 0);
+      if (snow) for (let k = 0; k < nl; k++) if (liq[k][c] + ice[k][c] + snow[k][c] > 0) e[k] = Math.max(e[k], THIN);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
       for (let k = 0; k < NZ; k++) {
@@ -251,7 +253,7 @@
     $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
     $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다. 국지의 상층운은 얼음이 매우 적어 거의 투명하므로, 있는 곳이 보이도록 최소한의 진하기를 주었습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
@@ -318,7 +320,7 @@
   const VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
   const fragment = (w, h) => `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D, L; uniform vec4 Q;          // L: 1km 의 화면 높이 uniform vec3 P[${TINT_N}]; out vec4 o;
+uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D, L; uniform vec4 Q; uniform vec3 P[${TINT_N}]; out vec4 o;
 #define B vec3(${w.toFixed(4)}, ${TOP_KM.toFixed(1)} * L, ${h.toFixed(4)})
 float ground(vec2 p) { return texture(E, p / B.xz).r * L; }
 vec2 area(vec2 p) { return (p - Q.xy) * Q.zw; }           // 자료 영역 안의 위치
