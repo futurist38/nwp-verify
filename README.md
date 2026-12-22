@@ -141,6 +141,9 @@ KIM(API허브)은 스텝 병렬 4 로 원본 2.3→5.9MB/s(25스텝 1.9GB ≈ 5.
 - 자료는 `column_grid.py` → `column/{model}_{run}/` (스텝마다 uint8 gzip 하나, 면 순서는 그 폴더의 index.json). 모델마다 최근 2개 날짜의 최신 런만 보관.
 - 지금은 `deploy-staging.yml` 에서만 받아 staging 저장소에 싣는다(운영 site-data 는 그대로). GitHub 예약 실행은 main 에서만 되므로
   **staging 자료는 push 나 수동 실행(Run workflow) 때만 갱신된다.** 이미 받은 런은 Actions 캐시에서 가져온다.
+- 용량 실측(12-22 00z): GFS 51스텝 2.9MB(수신 27MB·165초), KIM 전구 51스텝 6.5MB(수신 약 763MB·2,040건·247초).
+- 층별 구름 변수 실측(기관키, 850hPa): KIM 전구 KIMG/NE57 은 `cld` 만. **지역 KIMR/R030(3km)·국지 KIML/L010(1km)은 `QCLOUD`·`QICE`(kg/kg)·`CLDFRA` 모두 조회된다**
+  (이름이 전구와 다르고 대문자, 격자는 위경도가 아님). 아직 쓰지 않는다.
 
 ### 그림 저장소 Cloudflare R2 (2026-09-08 이관)
 
