@@ -780,9 +780,10 @@
 /* 제주 하단 표시와 평년 등급 띠가 겹치지 않도록 등급 띠를 3px 위로 */
 .em-tile.lr-jeju .em-tile-norm-bar { bottom: 3px; }
 
-/* #4 앙상블 자료 수신 대기 안내 (실제 bundle.ens 미수신 시) */
+/* #4 앙상블 자료 수신 대기 안내 및 최신 런 배지 */
 .em-ens-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 260px; margin: 12px 0; padding: 24px 18px; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafc; text-align: center; color: #475569; font-size: 13px; line-height: 1.5; word-break: keep-all; }
 .em-ens-empty strong { color: #0f172a; font-size: 14.5px; font-weight: 800; }
+.em-ens-run-badge { display: inline-flex; align-items: center; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 11.5px; font-weight: 800; vertical-align: middle; white-space: nowrap; }
 
 /* 스테이징 전용 접이식 시나리오 점검 도구 — 운영에는 .staging-pill 부재로 미렌더 */
 .em-dev-toggle { border: 1px solid #cbd5e1; background: #ffffff; color: #64748b; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }

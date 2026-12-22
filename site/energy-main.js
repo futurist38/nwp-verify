@@ -353,6 +353,15 @@
     if (/^\d{10}$/.test(str)) return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)} ${str.slice(8, 10)}UTC`;
     return str || "런 정보 없음";
   }
+  function formatEnsRunKst(run) {
+    const rMs = parseEnsRunUtc(run);
+    if (rMs == null) return "";
+    const kst = new Date(rMs + 9 * 3600e3);
+    const mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(kst.getUTCDate()).padStart(2, "0");
+    const hh = String(kst.getUTCHours()).padStart(2, "0");
+    return `${mm}/${dd} ${hh}시 KST`;
+  }
   function parseEnsRunUtc(run) {
     const str = String(run ?? "").trim();
     let m = str.match(/^(\d{4})(\d{2})(\d{2})(\d{2})$/);
@@ -655,7 +664,7 @@
 
   api._normApi = {NORM_GRADES, NORM_AXIS_PCT, NORM_AXIS_SEG, NORM_CLAMP, evaluateNormalPercentile};
   api._lowRenApi = {SOLAR_WEIGHTS, LOW_REN_MAX_DAYS, evaluateLowRen, normalizeSolarOutlook, isHighDemandDay, isMildDay, extractWideTempWarnings};
-  api._ensApi = {ENS_N, summarizeEnsMembers, ensQuantile, normalizeValidKst, normalizeEnsSeries, formatEnsRun, ensLeadHours};
+  api._ensApi = {ENS_N, summarizeEnsMembers, ensQuantile, normalizeValidKst, normalizeEnsSeries, formatEnsRun, formatEnsRunKst, ensLeadHours};
 
   api.mount = async function (manifest, preloadedBundle) {
     const host = root.document?.getElementById("energyMainApp");
@@ -2370,8 +2379,11 @@
           $id("emChartFootnote").textContent = "ECMWF ENS 50멤버 06시·15시 기온 분포(P10~P90·최소~최대)는 하루 2회(05~07시·17~19시 KST, 12/00 UTC 공개 직후) 자동 수집되어 표시됩니다. 멤버 분포 범위이며 예보 신뢰구간이 아닙니다.";
           return;
         }
+        const runUtc = formatEnsRun(ensData?.run);
+        const runKst = formatEnsRunKst(ensData?.run);
+        const runBadge = `<span class="em-ens-run-badge">최신 런 ${esc(runUtc)}${runKst ? ` · ${esc(runKst)}` : ""}</span>`;
         $id("emLeftLegend").innerHTML = `
-          <strong style="color:#0f172a">${ensData?.isPreview ? `<span class="em-staging-inline">점검 예시</span> ` : ""}${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
+          <strong style="color:#0f172a">${ensData?.isPreview ? `<span class="em-staging-inline">점검 예시</span> ` : ""}${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 ${runBadge}</strong>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
             <span><b class="em-rose">━</b>/<b class="em-blue">━</b> P50 중앙값</span>
             <span><i class="em-sw" style="width:14px;height:10px;background:rgba(220,38,38,0.23)"></i><i class="em-sw" style="width:14px;height:10px;background:rgba(37,99,235,0.23)"></i>P10~P90 (80% 범위)</span>
@@ -2408,8 +2420,13 @@
         const tickStep = (hi - lo) > 16 ? 4 : (hi - lo) > 8 ? 2 : 1;
 
         let svg = `<svg id="emEnsSvg" viewBox="0 0 ${W} ${H}" class="em-chart-svg" role="img" aria-label="${isSeoul ? "서울" : "전국가중"} ECMWF 앙상블 50멤버 06시·15시 기온 플룸과 표준편차">`;
+        const ensRunKst = formatEnsRunKst(ensData?.run);
+        const ensRunCaption = `${formatEnsRun(ensData?.run)}${ensRunKst ? ` (${ensRunKst})` : ""} 기준`;
         const panelAxis = (P, Y, title, color) => {
           let g = `<text x="${L}" y="${P[0] - 9}" font-size="12.5" font-weight="800" fill="${color}">${title}</text>`;
+          if (P === P1) {
+            g += `<text x="${W - R}" y="${P[0] - 9}" text-anchor="end" font-size="11.5" font-weight="700" fill="#475569">${esc(ensRunCaption)}</text>`;
+          }
           g += `<rect x="${L}" y="${P[0]}" width="${PW}" height="${P[1] - P[0]}" fill="none" stroke="#e2e8f0"/>`;
           for (let v = Math.ceil(lo / tickStep) * tickStep; v <= hi; v += tickStep) {
             g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${v === 0 ? "#94a3b8" : "#f1f5f9"}" stroke-width="1"/>`;

@@ -449,10 +449,13 @@ function makeFetchEnsSummary({seoulGapIdx = null, nationalNull = false} = {}) {
 }
 
 test("#4 앙상블 헬퍼: fetch_ens 병렬 배열·YYYYMMDDHH·객체 배열 스키마 수용, 리드시간 계산", () => {
-  const {normalizeEnsSeries, normalizeValidKst, formatEnsRun, ensLeadHours, summarizeEnsMembers} = em._ensApi;
+  const {normalizeEnsSeries, normalizeValidKst, formatEnsRun, formatEnsRunKst, ensLeadHours, summarizeEnsMembers} = em._ensApi;
   assert.equal(normalizeValidKst("2026121606"), "2026-12-16 06:00");
   assert.equal(normalizeValidKst("2026-12-16T15:00"), "2026-12-16 15:00");
   assert.equal(formatEnsRun("2026121500"), "2026-12-15 00UTC");
+  assert.equal(formatEnsRunKst("2026121500"), "12/15 09시 KST");
+  assert.equal(formatEnsRunKst("2026122212"), "12/22 21시 KST");
+  assert.equal(formatEnsRunKst("2026122218"), "12/23 03시 KST");
   assert.equal(ensLeadHours("2026121500", "2026-12-16", "06"), 21);
   assert.equal(ensLeadHours("2026121500", "2026-12-21", "15"), 150);
 
@@ -500,6 +503,8 @@ test("#4 앙상블 탭: bundle.ens 미수신 시 수신 대기 안내(가짜 데
   assert.ok((svg.match(/stroke="#0f172a" stroke-width="1\.5"/g) || []).length >= 10); // ◇ 기상청 일최저·일최고 오버레이
   assert.match(h.els.emChartFootnote.textContent, /멤버 분포 범위이며 예보 신뢰구간이 아닙니다/);
   assert.match(h.els.emLeftLegend.innerHTML, /2026-12-15 00UTC/);
+  assert.match(h.els.emLeftLegend.innerHTML, /12\/15 09시 KST/);
+  assert.match(svg, /2026-12-15 00UTC \(12\/15 09시 KST\) 기준/);
 
   h.btn(".em-scope-btn", "chartscope", "seoul").onclick();
   svg = h.els.emMainChart.innerHTML;
