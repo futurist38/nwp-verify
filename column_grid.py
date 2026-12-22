@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-3D 기상장 β 용 층별(기압면) 격자 — GFS·KIM 전구 수신과 압축 저장 (2026-12-22).
+3D 기상장 β 용 층별(기압면) 격자 — GFS·KIM 전구·KIM 국지 수신과 압축 저장 (2026-12-22).
 
 받는 것 (화면에 필요한 변수만, 약 12km 인 200hPa 까지):
   · GFS 0.25° (NOMADS grib filter): 19개 기압면의 운량·구름물·구름얼음 = **모델 값 그대로**
   · KIM 전구 NE57 1/12° (API허브 NC 조회, 기관키): 20개 기압면의 운량 `cld`(0~1) = **모델 값 그대로**.
     2026-12-22 실측: 옛 GRIB 변수표에는 없던 `cld` 가 NC 등압면에는 있다. 구름물(qc·qi 등)은 조회되지 않아
     짙기는 브라우저가 운량과 기온으로 어림한다.
+  · KIM 국지 L010 1km (같은 API, group=KIML): 20개 기압면의 구름물 QCLOUD·구름얼음 QICE = **모델 값 그대로**, 48h 까지.
+    남한 주변(LOCAL_BOX)만 이진(disp=B)으로 잘라 받아 0.02°(약 2km)로 평균한다. 높이 GPH, 바람 U·V·U10·V10.
   · 공통: 유선용 바람(지상 부근 + 5개 기압면)과 높이 계산용 지위고도 8개 층 (0.25°)
 
 저장: column/{model}_{run}/fNNN_{sha12}.u8.gz — 스텝마다 파일 하나, 면(plane)들을 uint8 로 이어 붙여 gzip.
@@ -44,8 +46,15 @@ STD_HEIGHT = {1000: 111, 925: 762, 850: 1457, 700: 3012, 500: 5574, 400: 7185, 3
 COARSE = dict(nx=61, ny=53)                       # 0.25°
 FINE = dict(nx=181, ny=157)                       # 1/12°
 KIM_DECIMATE = 3
+LOCAL_END, LOCAL_GATE = 48, 24
+LOCAL_BOX = dict(lon0=124.5, lon1=130.5, lat0=39.0, lat1=33.0)
+LOCAL_FINE = dict(nx=301, ny=301)                 # 0.02°
+LOCAL_COARSE = dict(nx=61, ny=61)                 # 0.1°
+# 국지 격자: 1km Lambert (기상청 수치예보시스템 검증 보고서: 1177×1537, 중심 38N 126E, 표준위도 30·60N). API 머리글 위경도와 일치 확인
+LCC = dict(lat1=30.0, lat2=60.0, lat0=38.0, lon0=126.0, radius=6371.229, i0=589, j0=769)
+LOCAL_SUB = (448, 222, 1008, 892)                 # LOCAL_BOX 를 덮는 격자 범위 (1부터, 양끝 포함)
 GATE_STEP = 72                                    # 이 시각까지 90% 이상 받아야 발행
-RUN_DIR = re.compile(r"(gfs|kim)_(\d{10})")
+RUN_DIR = re.compile(r"(gfs|kiml|kim)_(\d{10})")
 # KIM 지상 부근 바람: 있는 것을 먼저 쓴다. 80m 는 2025-08 공지로 추가된 변수
 KIM_SFC_WIND = (("u10m", "v10m", "10m"), ("u80m", "v80m", "80m"))
 
@@ -55,20 +64,24 @@ def log(*a):
 
 
 # ── 면 정의와 부호화 ──
-def _wind_plane(name, level):
-    return dict(name=name, level=level, **COARSE, **({"offset": -127.0, "scale": 1.0} if level and level <= 500
+def _wind_plane(name, level, grid=COARSE):
+    return dict(name=name, level=level, **grid, **({"offset": -127.0, "scale": 1.0} if level and level <= 500
                                                      else {"offset": -63.5, "scale": 0.5}))
 
 
 def layout(model):
     """스텝 파일에 들어가는 면의 순서. 브라우저는 이 목록만 보고 읽는다."""
-    if model == "GFS":
+    coarse = COARSE
+    if model == "KIML":
+        coarse = LOCAL_COARSE
+        p = [dict(name=n, level=lv, **LOCAL_FINE, enc="log") for n in ("clw", "ice") for lv in KIM_LEVELS]
+    elif model == "GFS":
         p = [dict(name="cc", level=lv, **COARSE, offset=0.0, scale=0.4) for lv in GFS_LEVELS]
         p += [dict(name=n, level=lv, **COARSE, enc="log") for n in ("clw", "ice") for lv in GFS_LEVELS]
     else:
         p = [dict(name="cc", level=lv, **FINE, offset=0.0, scale=0.4) for lv in KIM_LEVELS]
-    p += [dict(name="gh", level=lv, **COARSE, offset=float(STD_HEIGHT[lv] - 1016), scale=8.0) for lv in GH_LEVELS]
-    p += [_wind_plane(n, lv) for lv in (0,) + WIND_LEVELS for n in ("u", "v")]
+    p += [dict(name="gh", level=lv, **coarse, offset=float(STD_HEIGHT[lv] - 1016), scale=8.0) for lv in GH_LEVELS]
+    p += [_wind_plane(n, lv, coarse) for lv in (0,) + WIND_LEVELS for n in ("u", "v")]
     return p
 
 
@@ -98,13 +111,13 @@ def decode(plane, b):
     return np.where(b == 255, np.nan, v)
 
 
-def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted):
+def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted, gate=GATE_STEP, box=None):
     """frames: {step: {(name, level): 2D}} → 런 폴더. 다 쓴 뒤에 폴더 이름을 바꿔 반쪽 자료가 보이지 않게 한다."""
     planes = layout(model)
-    need = [s for s in steps_wanted if s <= GATE_STEP]
+    need = [s for s in steps_wanted if s <= gate]
     have = [s for s in need if s in frames]
     if len(have) < 0.9 * len(need):
-        raise RuntimeError(f"{model} {run}: {GATE_STEP}h 이내 {len(have)}/{len(need)} 스텝 — 발행하지 않음")
+        raise RuntimeError(f"{model} {run}: {gate}h 이내 {len(have)}/{len(need)} 스텝 — 발행하지 않음")
     out_dir = Path(out_dir)
     final = out_dir / f"{model.lower()}_{run}"
     tmp = out_dir / f".{final.name}.part"
@@ -119,8 +132,8 @@ def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted):
         (tmp / name).write_bytes(data)
         index[str(step)] = {"file": name, "bytes": len(data)}
         total += len(data)
-    meta = {"version": VERSION, "model": model, "run": run, "lon0": LON_MIN, "lon1": LON_MAX, "lat0": LAT_MAX,
-            "lat1": LAT_MIN, "sfc_wind": sfc_wind, "complete": len(frames) == len(steps_wanted), "planes": planes, "steps": index}
+    meta = {"version": VERSION, "model": model, "run": run, **(box or dict(lon0=LON_MIN, lon1=LON_MAX, lat0=LAT_MAX, lat1=LAT_MIN)),
+            "sfc_wind": sfc_wind, "complete": len(frames) == len(steps_wanted), "planes": planes, "steps": index}
     (tmp / "index.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
     shutil.rmtree(final, ignore_errors=True)
     tmp.rename(final)
@@ -331,14 +344,180 @@ def fetch_kim_columns(out_dir, max_minutes, workers=4, end=END_STEP):
     write_run(out_dir, "KIM", run, frames, sfc[2] if sfc else None, steps)
 
 
+# ── KIM 국지 ──
+def lcc_index(lon, lat):
+    """위경도 → 국지 격자 번호 (1부터, 실수)."""
+    c = LCC
+    r = np.pi / 180
+    f = lambda p: np.tan(np.pi / 4 + np.asarray(p, float) * r / 2)
+    n = np.log(np.cos(c["lat1"] * r) / np.cos(c["lat2"] * r)) / np.log(f(c["lat2"]) / f(c["lat1"]))
+    k = c["radius"] * np.cos(c["lat1"] * r) * f(c["lat1"]) ** n / n
+    rho, rho0, th = k / f(lat) ** n, k / f(c["lat0"]) ** n, n * (np.asarray(lon, float) - c["lon0"]) * r
+    return rho * np.sin(th) + c["i0"], rho0 - rho * np.cos(th) + c["j0"], th
+
+
+def _local_lonlat():
+    """LOCAL_SUB 각 점의 위경도와 격자 회전각(라디안). 역변환 대신 정변환을 뉴턴법으로 맞춘다."""
+    i, j = np.meshgrid(np.arange(LOCAL_SUB[0], LOCAL_SUB[2] + 1.0), np.arange(LOCAL_SUB[1], LOCAL_SUB[3] + 1.0))
+    lat = LCC["lat0"] + (j - LCC["j0"]) / 111.0
+    lon = LCC["lon0"] + (i - LCC["i0"]) / (111.0 * np.cos(np.radians(lat)))
+    for _ in range(12):
+        x, y, th = lcc_index(lon, lat)
+        dx, dy = i - x, j - y                     # km. 격자 북쪽은 진북에서 th 만큼 돌아가 있다
+        e, m = dx * np.cos(th) - dy * np.sin(th), dx * np.sin(th) + dy * np.cos(th)
+        lat = lat + m / 111.2
+        lon = lon + e / (111.2 * np.cos(np.radians(lat)))
+    return lon, lat, lcc_index(lon, lat)[2]
+
+
+class LocalGrid:
+    """1km 격자 → 위경도 격자. 칸 안의 점을 평균하고, 점이 없는 칸은 가장 가까운 점을 쓴다."""
+
+    def __init__(self):
+        self.lon, self.lat, self.th = _local_lonlat()
+        self.maps = {}
+        for grid in (LOCAL_FINE, LOCAL_COARSE):
+            nx, ny, b = grid["nx"], grid["ny"], LOCAL_BOX
+            i = np.round((self.lon - b["lon0"]) / (b["lon1"] - b["lon0"]) * (nx - 1)).astype(int)
+            j = np.round((b["lat0"] - self.lat) / (b["lat0"] - b["lat1"]) * (ny - 1)).astype(int)
+            ok = (i >= 0) & (i < nx) & (j >= 0) & (j < ny)
+            cell = (j * nx + i)[ok]
+            count = np.bincount(cell, minlength=nx * ny)
+            la, lo = np.meshgrid(np.linspace(b["lat0"], b["lat1"], ny), np.linspace(b["lon0"], b["lon1"], nx), indexing="ij")
+            x, y, _ = lcc_index(lo, la)
+            near = (np.clip(np.round(y).astype(int) - LOCAL_SUB[1], 0, self.lon.shape[0] - 1) * self.lon.shape[1]
+                    + np.clip(np.round(x).astype(int) - LOCAL_SUB[0], 0, self.lon.shape[1] - 1)).ravel()
+            self.maps[nx, ny] = (ok, cell, count, near)
+
+    def regrid(self, a, grid):
+        nx, ny = grid["nx"], grid["ny"]
+        ok, cell, count, near = self.maps[nx, ny]
+        s = np.bincount(cell, weights=np.asarray(a, float)[ok], minlength=nx * ny)
+        return np.where(count > 0, s / np.maximum(count, 1), np.asarray(a, float).ravel()[near]).reshape(ny, nx)
+
+    def to_earth(self, u, v):
+        """격자 기준 바람 → 동서·남북 바람."""
+        c, s = np.cos(self.th), np.sin(self.th)
+        return u * c + v * s, v * c - u * s
+
+
+def _get_local(session, k, key, run, hf, data, name, level, tries=4):
+    import struct
+    import requests
+    i0, j0, i1, j1 = LOCAL_SUB
+    q = dict(group="KIML", nwp="L010", data=data, name=name, level=level, map="S", sub=f"{i0},{j0},{i1},{j1}",
+             tmfc=run, hf=hf, disp="B", help=0, authKey=key)
+    last = None
+    for attempt in range(tries):
+        try:
+            r = session.get(k.API, params=q, timeout=(15, 60))
+            if r.status_code == 403:
+                raise k.AuthError("HTTP 403 — 기관키 권한 없음/만료")
+            b = r.content
+            size = struct.unpack_from("<ii", b) if len(b) >= 8 else (0, 0)
+            if r.status_code == 200 and size == (i1 - i0 + 1, j1 - j0 + 1) and len(b) == 8 + 4 * size[0] * size[1]:
+                return np.frombuffer(b, "<f4", offset=8).reshape(size[1], size[0])
+            text = " ".join(b[:600].decode("euc-kr", "replace").split())
+            if "not exist" in text or "not found" in text:
+                raise ValueError(f"{name}/{level} hf={hf}: 자료 없음")
+            last = f"HTTP {r.status_code} {k._redact(text, key)[:100]}"
+        except requests.RequestException as e:
+            last = k._redact(e, key)[:100]
+        time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"{name}/{level} hf={hf}: {last}")
+
+
+def fetch_local_columns(out_dir, max_minutes, workers=4):
+    import concurrent.futures as cf
+    import threading
+    import requests
+    import fetch_kim_nc as k
+    key, s = k._auth_key(), requests.Session()
+    now = dt.datetime.now(dt.timezone.utc)
+    now = now.replace(hour=now.hour // 6 * 6, minute=0, second=0, microsecond=0)
+    for back in range(0, 31, 6):
+        run = (now - dt.timedelta(hours=back)).strftime("%Y%m%d%H")
+        try:
+            _get_local(s, k, key, run, LOCAL_END, "U", "U10", 0, tries=2)
+            break
+        except k.AuthError:
+            raise
+        except Exception as e:                    # noqa: BLE001
+            log(f"KIML {run}: 아직 없음 ({str(e)[:80]})")
+    else:
+        raise RuntimeError("최근 30시간 안에 완결된 KIM 국지 런이 없습니다")
+    if have_complete(out_dir, "KIML", run):
+        log(f"KIML {run}: 이미 받음")
+        return
+    steps, grid = list(range(0, LOCAL_END + 1, 3)), LocalGrid()
+    jobs = []
+    for step in steps:
+        # 250hPa 위의 물방울, 950hPa 아래의 얼음은 받지 않고 0 으로 둔다
+        jobs += [("P", "QCLOUD", lv, step) for lv in KIM_LEVELS if lv >= 300] + [("P", "QICE", lv, step) for lv in KIM_LEVELS if lv <= 925]
+        jobs += [("P", "GPH", lv, step) for lv in GH_LEVELS] + [("P", n, lv, step) for lv in WIND_LEVELS for n in "UV"]
+        jobs += [("U", "U10", 0, step), ("U", "V10", 0, step)]
+    log(f"KIML {run}: {len(steps)} 스텝, 요청 {len(jobs)}건 (약 {len(jobs) * 1.5:.0f} MB)")
+    local, stop, t0, fails = threading.local(), threading.Event(), time.time(), []
+    got = {step: {} for step in steps}
+
+    def work(job):
+        if stop.is_set():
+            return
+        if not hasattr(local, "s"):
+            local.s = requests.Session()
+        data, name, level, step = job
+        a = _get_local(local.s, k, key, run, step, data, name, level)
+        if name in ("QCLOUD", "QICE"):            # kg/kg → g/kg
+            got[step]["clw" if name == "QCLOUD" else "ice", level] = grid.regrid(np.maximum(a, 0) * 1000.0, LOCAL_FINE)
+        elif name == "GPH":
+            got[step]["gh", level] = grid.regrid(a, LOCAL_COARSE)
+        else:
+            got[step][name[0], level] = np.array(a)   # 바람은 두 성분이 모인 뒤에 돌린다
+
+    ex = cf.ThreadPoolExecutor(workers)
+    futs = {ex.submit(work, j): j for j in jobs}
+    try:
+        for f in cf.as_completed(futs, timeout=max_minutes * 60):
+            try:
+                f.result()
+            except k.AuthError:
+                raise
+            except Exception as e:                # noqa: BLE001
+                fails.append(str(e))
+                if len(fails) <= 5:
+                    log(f"KIML 실패: {str(e)[:150]}")
+    except cf.TimeoutError:
+        log(f"KIML 시간 상한 {max_minutes}분 — 남은 요청 취소")
+    finally:
+        stop.set()
+        ex.shutdown(wait=False, cancel_futures=True)
+    log(f"KIML 수신 {time.time() - t0:.0f}초, 실패 {len(fails)}건")
+    want = {}
+    for data, name, level, step in jobs:
+        want.setdefault(step, set()).add(({"QCLOUD": "clw", "QICE": "ice", "GPH": "gh"}.get(name, name[0]), level))
+    frames = {}
+    for step in steps:
+        f = dict(got[step])
+        if want[step] - set(f):
+            continue
+        for lv in (0,) + WIND_LEVELS:
+            u, v = grid.to_earth(f.pop(("U", lv)), f.pop(("V", lv)))
+            f["u", lv], f["v", lv] = grid.regrid(u, LOCAL_COARSE), grid.regrid(v, LOCAL_COARSE)
+        for p in layout("KIML"):
+            if p["name"] in ("clw", "ice"):
+                f.setdefault((p["name"], p["level"]), np.zeros((p["ny"], p["nx"])))
+        frames[step] = f
+    write_run(out_dir, "KIML", run, frames, "10m", steps, LOCAL_GATE, LOCAL_BOX)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", choices=("GFS", "KIM"), required=True)
+    p.add_argument("--model", choices=("GFS", "KIM", "KIML"), required=True)
     p.add_argument("--out", default="column")
     p.add_argument("--max-minutes", type=float, default=9.0)
     a = p.parse_args()
     try:
-        (fetch_gfs_columns if a.model == "GFS" else fetch_kim_columns)(a.out, a.max_minutes)
+        {"GFS": fetch_gfs_columns, "KIM": fetch_kim_columns, "KIML": fetch_local_columns}[a.model](a.out, a.max_minutes)
         return 0
     except Exception as e:                        # noqa: BLE001
         import sslfix

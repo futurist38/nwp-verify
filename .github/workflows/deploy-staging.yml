@@ -25,7 +25,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -62,12 +62,7 @@ jobs:
           python -m unittest tests/test_column_grid.py
           timeout 720 python column_grid.py --model GFS --out column --max-minutes 9 || echo "::warning::GFS 층별 자료 수신 실패 — 이전 자료로 계속"
           timeout 840 python column_grid.py --model KIM --out column --max-minutes 11 || echo "::warning::KIM 층별 자료 수신 실패 — 이전 자료로 계속"
-
-      - name: Probe KIM local (temporary)
-        continue-on-error: true
-        env:
-          KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
-        run: timeout 400 python tools/probe_kim_local.py
+          timeout 1620 python column_grid.py --model KIML --out column --max-minutes 25 || echo "::warning::KIM 국지 층별 자료 수신 실패 — 이전 자료로 계속"
 
       - name: Save 3D column grids
         if: hashFiles('column/index.json') != ''

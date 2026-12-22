@@ -19,7 +19,7 @@ def frame(model, value=1.0):
 
 class ColumnGridTest(unittest.TestCase):
     def test_encoding_round_trip_and_missing(self):
-        for p in cg.layout("GFS") + cg.layout("KIM"):
+        for p in cg.layout("GFS") + cg.layout("KIM") + cg.layout("KIML"):
             lo, hi = {"cc": (0, 100)}.get(
                 p["name"], (p.get("offset", 0) + 1, p.get("offset", 0) + p.get("scale", 0) * 250))
             if p.get("enc") == "log":
@@ -85,6 +85,25 @@ class ColumnGridTest(unittest.TestCase):
         self.assertIn("20261222%2F06", asked[0])
         self.assertIn("f234", asked[0])
         self.assertIn("f240", asked[1])
+
+    def test_local_grid_matches_api_header_and_preserves_fields(self):
+        # API 머리글: (300,300)=122.8E 33.6N, (305,305)=122.9E 33.7N, (300,1200)=122.4E 41.9N
+        for lon, lat, i, j in ((122.833, 33.642, 300, 300), (122.886, 33.689, 305, 305)):
+            x, y, _ = cg.lcc_index(lon, lat)
+            self.assertAlmostEqual(float(x), i, delta=0.15)
+            self.assertAlmostEqual(float(y), j, delta=0.15)
+        g = cg.LocalGrid()
+        b = cg.LOCAL_BOX
+        self.assertTrue(g.lon.min() < b["lon0"] and g.lon.max() > b["lon1"] and g.lat.min() < b["lat1"] and g.lat.max() > b["lat0"])
+        for grid in (cg.LOCAL_FINE, cg.LOCAL_COARSE):
+            la = np.linspace(b["lat0"], b["lat1"], grid["ny"])[:, None]
+            lo = np.linspace(b["lon0"], b["lon1"], grid["nx"])[None]
+            self.assertLess(abs(g.regrid(g.lat, grid) - la)[1:-1, 1:-1].max(), 0.012)
+            self.assertLess(abs(g.regrid(g.lon, grid) - lo)[1:-1, 1:-1].max(), 0.012)
+        # 진북으로 부는 바람은 격자에서 기울어 보이고, 되돌리면 동서 성분이 없다
+        u, v = g.to_earth(-10 * np.sin(g.th), 10 * np.cos(g.th))
+        self.assertLess(abs(u).max(), 1e-9)
+        self.assertLess(abs(v - 10).max(), 1e-9)
 
     def test_gfs_request_has_every_level_and_no_secret(self):
         url = cg.gfs_url("20261222", "00", 24)

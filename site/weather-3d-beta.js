@@ -1,5 +1,6 @@
 /* 3D 기상장 β — 기압면별 구름(볼륨) × 실측 DEM × 흐르는 바람 유선 × 연직 단면. 자료: column_grid.py 의 column/ 격자.
    - GFS: 모델이 준 층별 구름물·구름얼음을 그대로 그린다.
+   - KIM 국지(1km → 약 2km 로 평균): 모델이 준 층별 구름물·구름얼음을 그대로 그린다. 남한 주변만, 48시간까지.
    - KIM 전구: 모델이 준 층별 운량을 그대로 그린다. 구름물이 없어 짙기만 운량과 기온으로 어림한다.
    - WebGL2 볼륨 광선 적분 + 2D 유선 캔버스. 외부 라이브러리·CDN 없음. 탭을 떠나면 그리기를 멈춘다.
    - 자료가 없으면 예시로 채우지 않고 없다고 표시한다. 기존 3D 기상장 α(weather-3d.js)와 독립이다. */
@@ -7,7 +8,8 @@
   'use strict';
 
   // ── 상수 ──
-  const MODELS = ['KIM', 'GFS'];
+  const MODELS = ['KIM', 'KIML', 'GFS'];
+  const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지', GFS: 'GFS'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
   const EX = 0.2;                                  // 1 km → 0.2 unit (수평 위도 1° = 1 unit, 약 22배 강조)
   const COS_MID = Math.cos(37.5 * Math.PI / 180);
@@ -77,22 +79,26 @@
     for (let k = 0; k < levels.length; k++) { const l = -Math.log(levels[k]); z[k] = interp(l, lnp, gh) / 1000; t[k] = interp(l, mid, temp); }
   }
   const levelsOf = (planes, name) => planes.filter(p => p.name === name).map(p => p.level);
+  function meanHeights(levels, ghLv, gh) {
+    const z = [], avg = gh.map(a => a.reduce((s, v) => s + v, 0) / a.length); heightsAt(levels, ghLv, avg, z, []); return z;
+  }
   /** 프레임 → 볼륨(소산계수의 제곱근 부호화, 아래→위·북→남) + 기둥 광학두께 + 평균 층 높이 */
-  function buildVolume(model, planes, fields, elevKm) {
-    const levels = levelsOf(planes, 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
-    const ref = fields.get('cc' + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
-    const src = model === 'KIM' ? levels.map(l => fields.get('cc' + l)) : null, liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
-    const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl), mean = new Float64Array(nl);
+  function buildVolume(planes, fields, elevKm) {
+    const water = planes.some(p => p.name === 'clw'), levels = levelsOf(planes, water ? 'clw' : 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
+    const ref = fields.get((water ? 'clw' : 'cc') + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
+    const src = water ? null : levels.map(l => fields.get('cc' + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
+    const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl);
     let missing = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const c = j * nx + i, fx = i / (nx - 1), fy = j / (ny - 1);
+      let any = false; for (let k = 0; k < nl && !any; k++) any = src ? src[k][c] !== 0 : liq[k][c] !== 0 || ice[k][c] !== 0;
+      if (!any) continue;                                      // 구름이 전혀 없는 기둥 (결측 NaN 은 여기 걸리지 않는다)
       for (let k = 0; k < g.length; k++) g[k] = sample(gh[k], gh[k].nx, gh[k].ny, fx, fy);
       heightsAt(levels, ghLv, g, z, t);
       if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
       else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k]);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
-      for (let k = 0; k < nl; k++) mean[k] += z[k];
       for (let k = 0; k < NZ; k++) {
         const h = (k + 0.5) * DZ; if (h < ground) continue;
         while (q < nl - 2 && h > z[q + 1]) q++;
@@ -101,7 +107,7 @@
       }
       tau[c] = s;
     }
-    return {vol, tau, bands, nx, ny, levels, heights: Array.from(mean, v => v / Math.max(1, n - missing)), missing: missing / n};
+    return {vol, tau, bands, nx, ny, levels, heights: meanHeights(levels, ghLv, gh), missing: missing / n};
   }
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   /** 높이(km) → 구름 색 [r,g,b] (셰이더의 tint 와 같은 식) */
@@ -152,6 +158,8 @@
     frame: null, wind: 0, palette: 'layer', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
+  const geoOf = m => ({lon0: m.lon0, lon1: m.lon1, lat0: m.lat0, lat1: m.lat1});
+  const within = (g, lo, la) => [(lo - g.lon0) / (g.lon1 - g.lon0), (g.lat0 - la) / (g.lat0 - g.lat1)];       // 자료 영역 안의 위치 0~1
   const lon = fx => S.geo.lon0 + fx * (S.geo.lon1 - S.geo.lon0), lat = fy => S.geo.lat0 - fy * (S.geo.lat0 - S.geo.lat1);
   const fx = lo => (lo - S.geo.lon0) / (S.geo.lon1 - S.geo.lon0), fy = la => (S.geo.lat0 - la) / (S.geo.lat0 - S.geo.lat1);
   const elev = (lo, la) => Math.max(0, sample(S.dem.elev, S.dem.nx, S.dem.ny, fx(lo), fy(la))) / 1000;     // km
@@ -174,10 +182,11 @@
     const key = `${model}${meta.run}/${step}`;
     if (S.cache.has(key)) { const v = S.cache.get(key); S.cache.delete(key); S.cache.set(key, v); return v; }
     const task = readBytes(`column/${model.toLowerCase()}_${meta.run}/${meta.steps[step].file}`).then(bytes => {
-      const fields = decodeFrame(meta.planes, bytes), v = buildVolume(model, meta.planes, fields, (x, y) => elev(lon(x), lat(y))), winds = {};
+      const g = geoOf(meta), fields = decodeFrame(meta.planes, bytes), winds = {};
+      const v = buildVolume(meta.planes, fields, (x, y) => elev(g.lon0 + x * (g.lon1 - g.lon0), g.lat0 - y * (g.lat0 - g.lat1)));
       for (const w of WINDS) { const u = fields.get('u' + w.level), q = fields.get('v' + w.level); if (u && q && !u.every(Number.isNaN)) winds[w.level] = [u, q]; }
       const ghLv = levelsOf(meta.planes, 'gh'), avg = a => a.reduce((s, x) => s + x, 0) / a.length / 1000;
-      return Object.assign(v, {model, run: meta.run, step, valid: runEpoch(meta.run) + step * 3600e3, winds, sfcWind: meta.sfc_wind,
+      return Object.assign(v, {model, geo: g, run: meta.run, step, valid: runEpoch(meta.run) + step * 3600e3, winds, sfcWind: meta.sfc_wind,
         windKm: Object.fromEntries(ghLv.map(l => [l, avg(fields.get('gh' + l))]))});
     });
     task.catch(() => S.cache.delete(key));
@@ -191,7 +200,7 @@
     const seg = (id, label, items) => `<div class="w3d-grp"><span class="w3d-lab">${label}</span><div class="w3d-seg" id="${id}" role="group" aria-label="${label}">${items}</div></div>`;
     S.root.innerHTML = `<div class="w3d-head"><h2>3D 기상장 <span class="w3d-beta">β</span></h2>
         <p class="w3d-sub">기압면별 자료로 구름의 높이와 두께를 그립니다. 한 손가락으로 돌리고 두 손가락(또는 휠)으로 확대하세요.</p></div>
-      <div class="w3d-controls">${seg('w3bModels', '모델', MODELS.map(m => `<button type="button" data-model="${m}">${m === 'KIM' ? 'KIM 전구' : m}</button>`).join(''))}
+      <div class="w3d-controls">${seg('w3bModels', '모델', MODELS.map(m => `<button type="button" data-model="${m}">${LABEL[m]}</button>`).join(''))}
         <div class="w3d-grp"><label class="w3d-lab" for="w3bRun">발표</label><select id="w3bRun"></select></div>
         <div class="w3d-grp w3d-time w3b-time"><button type="button" id="w3bPrev" aria-label="이전 시각">◀</button><input type="range" id="w3bStep" min="0" max="0" value="0" aria-label="예보 시각"><button type="button" id="w3bNext" aria-label="다음 시각">▶</button>
           <button type="button" id="w3bPlay" class="w3d-play" aria-pressed="false">재생</button><output class="w3d-timelab" id="w3bTime"></output></div></div>
@@ -206,8 +215,8 @@
       <p class="w3b-note" id="w3bNote"></p>
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
-      <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${m === 'KIM' ? 'KIM 전구' : 'GFS'} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
-      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 약 22배 과장했습니다. 출처: 기상청(API허브 KIM 전구), NOAA/NCEP(GFS 0.25°).</p>`;
+      <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${LABEL[m]} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
+      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 약 22배 과장했습니다. 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
@@ -236,11 +245,11 @@
       [['하층', 0, e1], ['중층', e1, e2], ['상층', e2, TOP_KM]].map(([n, a, b]) => `<b style="left:${pct(a)}%;width:${pct(b - a)}%">${n}</b>`).join('')}</i><span>12km</span>`
       : `<span>얇음</span><i style="background:linear-gradient(90deg,#fff,rgb(${[1, 1, 1].map(() => Math.round(255 * thickShade()))}))"></i><span>두꺼움</span>`;
     if (!f) return;
-    const kim = f.model === 'KIM', hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
-    $('w3bTag').textContent = `${kim ? 'KIM 전구 층별 운량' : 'GFS 층별 구름물'}${alt}`;
+    const hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
+    $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
-    $('w3bNote').textContent = (kim ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : 'GFS가 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.') + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+    $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
+      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
@@ -256,6 +265,11 @@
     $('w3bStep').max = steps().length - 1;
     await showStep(nearestStep(S.meta, keep));
   }
+  /** 자료 영역에 맞춰 화면 중심과 거리를 옮긴다 (국지는 남한 주변만 있으므로 가까이) */
+  function aim(g) {
+    const [a, b] = [fx(g.lon0) * S.W, fx(g.lon1) * S.W], [c, d] = [fy(g.lat0) * S.H, fy(g.lat1) * S.H];
+    S.target = [(a + b) / 2, 0.5, (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H); paintGround();
+  }
   function goStep(i) { const list = steps(); if (list.length) return showStep(list[clamp(i, 0, list.length - 1)]); }
   async function showStep(step) {
     const token = ++S.token, meta = S.meta; S.step = step;
@@ -263,7 +277,7 @@
     if (!S.frame) setStatus('층별 자료를 불러오는 중…');
     try {
       const f = await getFrame(S.model, meta, step); if (token !== S.token) return;
-      S.frame = f; setStatus(''); upload(); resetWind(); syncUI(); drawSections(); request();
+      const moved = !S.frame || S.frame.geo.lon0 !== f.geo.lon0; S.frame = f; if (moved) aim(f.geo); setStatus(''); upload(); resetWind(); syncUI(); drawSections(); request();
       const next = steps()[stepIndex() + 1]; if (next !== undefined) getFrame(S.model, meta, next).catch(() => {});
     } catch (e) { if (token === S.token) { stopPlay(); setStatus(e.message, true); } }
   }
@@ -290,6 +304,10 @@
     for (const f of S.coast.features) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
       x.beginPath(); line.forEach(([lo, la], i) => x[i ? 'lineTo' : 'moveTo'](fx(lo) * w, fy(la) * h)); x.stroke();
     }
+    if (S.frame && S.frame.geo.lon0 > S.geo.lon0) {             // 일부 영역만 있는 모델의 자료 범위
+      const g = S.frame.geo; x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.6; x.setLineDash([3, 5]);
+      x.strokeRect(fx(g.lon0) * w, fy(g.lat0) * h, (fx(g.lon1) - fx(g.lon0)) * w, (fy(g.lat1) - fy(g.lat0)) * h); x.lineWidth = 2;
+    }
     x.strokeStyle = '#fff'; x.setLineDash([10, 7]); x.beginPath(); x.moveTo(0, fy(S.lat) * h); x.lineTo(w, fy(S.lat) * h); x.stroke(); x.setLineDash([]);
     if (S.gl) { const gl = S.gl; gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); }
   }
@@ -298,10 +316,14 @@
   const VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
   const fragment = (w, h) => `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D; uniform vec3 P[${TINT_N}]; out vec4 o;
+uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D; uniform vec4 Q; uniform vec3 P[${TINT_N}]; out vec4 o;
 const vec3 B = vec3(${w.toFixed(4)}, ${(TOP_KM * EX).toFixed(4)}, ${h.toFixed(4)});
 float ground(vec2 p) { return texture(E, p / B.xz).r * ${EX.toFixed(3)}; }
-float ext(vec3 p) { float v = texture(V, vec3(p.x / B.x, p.z / B.z, p.y / B.y)).r; return v * v * 80.; }
+vec2 area(vec2 p) { return (p - Q.xy) * Q.zw; }           // 자료 영역 안의 위치
+float ext(vec3 p) {
+  vec2 a = area(p.xz); if (min(a.x, a.y) < 0. || max(a.x, a.y) > 1.) return 0.;
+  float v = texture(V, vec3(a, p.y / B.y)).r; return v * v * 80.;
+}
 vec3 tint(float km) { float x = clamp(km / ${TOP_KM.toFixed(1)}, 0., 1.) * ${(TINT_N - 1).toFixed(1)}; int i = min(${TINT_N - 2}, int(x)); return mix(P[i], P[i + 1], x - float(i)); }
 float thickness(vec3 t, float km) {
   float v = mix(mix(t.r, t.g, smoothstep(${LAYER_EDGES.map(e => `${(e - 0.5).toFixed(1)}, ${(e + 0.5).toFixed(1)}`)[0]}, km)), t.b, smoothstep(${LAYER_EDGES.map(e => `${(e - 0.5).toFixed(1)}, ${(e + 0.5).toFixed(1)}`)[1]}, km));
@@ -323,7 +345,7 @@ void main() {
     float km = p.y / ${EX.toFixed(3)}, v = ext(p) * focus(km);
     if (v > .03) {
       float al = 1. - exp(-v * .16 * s / ${EX.toFixed(3)});
-      float thick = thickness(texture(T, p.xz / B.xz).rgb * 60., km);
+      float thick = thickness(texture(T, area(p.xz)).rgb * 60., km);
       vec3 c = tint(km) * mix(1., D, thick);
       c *= mix(1.12, .72, 1. - exp(-ext(p + vec3(-.06, .11, -.05)) * .16)) * M;
       C += (1. - A) * al * c; A += (1. - A) * al; if (A > .985) break;
@@ -344,7 +366,7 @@ void main() {
       gl.attachShader(p, sh);
     }
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
-    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDP'].map(k => [k, gl.getUniformLocation(p, k)]));
+    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDPQ'].map(k => [k, gl.getUniformLocation(p, k)]));
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     [gl.TEXTURE_3D, gl.TEXTURE_2D, gl.TEXTURE_2D, gl.TEXTURE_2D].forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(t, gl.createTexture());
@@ -361,7 +383,7 @@ void main() {
     gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, f.nx, f.ny, 0, gl.RGB, gl.UNSIGNED_BYTE, Uint8Array.from(f.bands, v => Math.min(255, v / 60 * 255)));
   }
   function camera() {
-    const st = $('w3bStage'), w = st.clientWidth, h = st.clientHeight, c = [S.W / 2, 0.5, S.H / 2], d = S.dist * (w < 600 ? 1.16 : 1);
+    const st = $('w3bStage'), w = st.clientWidth, h = st.clientHeight, c = S.target || [S.W / 2, 0.5, S.H / 2], d = S.dist * (w < 600 ? 1.16 : 1);
     const O = [c[0] + d * Math.cos(S.pitch) * Math.sin(S.yaw), c[1] + d * Math.sin(S.pitch), c[2] + d * Math.cos(S.pitch) * Math.cos(S.yaw)];
     const norm = v => { const l = Math.hypot(...v); return v.map(q => q / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     const Z = norm(c.map((v, i) => v - O[i])), X = norm(cross(Z, [0, 1, 0]));
@@ -376,7 +398,8 @@ void main() {
     camera(); const {w, h, O, X, Y, Z} = S.cam, gl = S.gl, c = $('w3bGL'), k = Math.min(host.devicePixelRatio || 1, 1.5) * (S.pointers.size ? 0.5 : 0.85);
     if (gl) {
       c.width = Math.max(1, w * k | 0); c.height = Math.max(1, h * k | 0); gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); gl.uniform1f(S.u.F, S.focus); gl.uniform1f(S.u.D, thickShade());
+      gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); if (S.frame) { const g = S.frame.geo, x0 = fx(g.lon0) * S.W, z0 = fy(g.lat0) * S.H; gl.uniform4f(S.u.Q, x0, z0, 1 / (fx(g.lon1) * S.W - x0), 1 / (fy(g.lat1) * S.H - z0)); }
+      gl.uniform1f(S.u.F, S.focus); gl.uniform1f(S.u.D, thickShade());
       gl.uniform3fv(S.u.P, Array.from({length: TINT_N}, (_, i) => cloudColor(i * TOP_KM / (TINT_N - 1), S.palette)).flat().map(v => v / 255));
       if (S.frame) gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
@@ -390,7 +413,7 @@ void main() {
   // ── 바람 유선 ──
   const windField = () => S.wind >= 0 && S.frame ? S.frame.winds[WINDS[S.wind].level] : null;
   function spawn(p) {
-    const g = S.geo; p.lo = g.lon0 + 0.1 + Math.random() * (g.lon1 - g.lon0 - 0.2); p.la = g.lat1 + 0.1 + Math.random() * (g.lat0 - g.lat1 - 0.2);
+    const g = S.frame.geo; p.lo = g.lon0 + 0.1 + Math.random() * (g.lon1 - g.lon0 - 0.2); p.la = g.lat1 + 0.1 + Math.random() * (g.lat0 - g.lat1 - 0.2);
     p.age = 0; p.life = 3.5 + Math.random() * 3.5; p.trail = []; p.speed = 0;
   }
   function resetWind() {
@@ -401,12 +424,12 @@ void main() {
   }
   function stepWind() {
     const f = windField(), w = WINDS[S.wind]; if (!f) return;
-    const km = w.level ? S.frame.windKm[w.level] : 0, g = S.geo;
+    const km = w.level ? S.frame.windKm[w.level] : 0, g = S.frame.geo, slow = Math.min(1, (g.lon1 - g.lon0) / 10);   // 가까이 보는 국지는 화면 속도를 맞춘다
     for (const p of S.particles) {
       p.age += STEP;
-      const ground = elev(p.lo, p.la), u = sample(f[0], f[0].nx, f[0].ny, fx(p.lo), fy(p.la)), v = sample(f[1], f[1].nx, f[1].ny, fx(p.lo), fy(p.la));
+      const at = within(g, p.lo, p.la), ground = elev(p.lo, p.la), u = sample(f[0], f[0].nx, f[0].ny, ...at), v = sample(f[1], f[1].nx, f[1].ny, ...at);
       if (p.age > p.life || p.lo < g.lon0 || p.lo > g.lon1 || p.la < g.lat1 || p.la > g.lat0 || (w.level && ground > km) || !Number.isFinite(u + v)) { spawn(p); continue; }
-      [p.lo, p.la, p.speed] = advect(p.lo, p.la, u, v, STEP, w);
+      [p.lo, p.la, p.speed] = advect(p.lo, p.la, u, v, STEP * slow, w);
       p.trail.push(fx(p.lo) * S.W, (w.level ? km : elev(p.lo, p.la) + 0.12) * EX, fy(p.la) * S.H);
       if (p.trail.length > TRAIL * 3) p.trail.splice(0, 3);
     }
@@ -468,9 +491,11 @@ void main() {
   function drawSection(c, f, text) {
     const w = c.clientWidth, h = 176, r = host.devicePixelRatio || 1; if (!w) return;
     c.width = w * r; c.height = h * r; const x = c.getContext('2d'); x.scale(r, r);
-    const L = 40, T = 10, B = 150, pw = w - L - 4, y = z => B - (B - T) * z / TOP_KM, gr = x.createLinearGradient(0, T, 0, B), row = fy(S.lat);
+    const L = 40, T = 10, B = 150, pw = w - L - 4, y = z => B - (B - T) * z / TOP_KM, gr = x.createLinearGradient(0, T, 0, B);
     gr.addColorStop(0, '#1b3d57'); gr.addColorStop(1, '#5d8ba3'); x.fillStyle = gr; x.fillRect(L, T, pw, B - T); x.font = '13px system-ui, sans-serif';
-    if (f) {
+    const row = f ? within(f.geo, f.geo.lon0, S.lat)[1] : 0, x0 = f ? L + fx(f.geo.lon0) * pw : L, x1 = f ? L + fx(f.geo.lon1) * pw : L + pw;
+    if (f && (row < 0 || row > 1)) { x.fillStyle = '#fff'; x.fillText('이 위도에는 자료가 없습니다', L + 10, T + 24); }
+    else if (f) {
       const o = host.document.createElement('canvas'); o.width = f.nx * 2; o.height = NZ; const ox = o.getContext('2d'), im = ox.createImageData(o.width, NZ), n = f.nx * f.ny, tints = Array.from({length: NZ}, (_, k) => cloudColor((k + 0.5) * DZ, S.palette));
       for (let i = 0; i < o.width; i++) {
         const u = i / (o.width - 1), near = (Math.round(row * (f.ny - 1)) * f.nx + Math.round(u * (f.nx - 1))) * 3, bands = f.bands.subarray(near, near + 3);
@@ -481,8 +506,9 @@ void main() {
           im.data[q + 3] = 255 * (1 - Math.exp(-v * v * 80 * 0.8 * focusWeight((k + 0.5) * DZ, S.focus)));
         }
       }
-      ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, L, T, pw, B - T);
-      x.strokeStyle = 'rgba(255,255,255,.35)'; x.setLineDash([2, 5]); for (const z of f.heights) if (z < TOP_KM) { x.beginPath(); x.moveTo(L, y(z)); x.lineTo(L + pw, y(z)); x.stroke(); } x.setLineDash([]);
+      ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, x0, T, x1 - x0, B - T);
+      x.strokeStyle = 'rgba(255,255,255,.35)'; x.setLineDash([2, 5]); for (const z of f.heights) if (z < TOP_KM) { x.beginPath(); x.moveTo(x0, y(z)); x.lineTo(x1, y(z)); x.stroke(); } x.setLineDash([]);
+      if (x1 - x0 < pw - 2) { x.fillStyle = 'rgba(15,27,45,.55)'; x.fillRect(L, T, x0 - L, B - T); x.fillRect(x1, T, L + pw - x1, B - T); }
     } else { x.fillStyle = '#fff'; x.fillText(text, L + 10, T + 24); }
     x.fillStyle = '#2f3a2c'; for (let i = 0; i < pw; i += 2) { const e = elev(lon(i / pw), S.lat); if (e > 0.002) x.fillRect(L + i, y(e) - 1.5, 2.4, B - y(e) + 1.5); }
     x.fillStyle = '#334155'; x.textAlign = 'right'; for (const z of [0, 4, 8, 12]) x.fillText(z + 'km', L - 5, y(z) + (z === 12 ? 9 : 4));
@@ -495,7 +521,7 @@ void main() {
   // ── 조작 ──
   function bindPointer() {
     const el = $('w3bStage'), P = S.pointers, gap = () => { const [a, b] = [...P.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-    const turn = (a, b) => { S.yaw += a; S.pitch = clamp(S.pitch + b, 0.02, 1.54); request(); }, zoom = f => { S.dist = clamp(S.dist * f, 4.5, 26); request(); };
+    const turn = (a, b) => { S.yaw += a; S.pitch = clamp(S.pitch + b, 0.02, 1.54); request(); }, zoom = f => { S.dist = clamp(S.dist * f, 2.5, 26); request(); };
     el.onpointerdown = e => { P.set(e.pointerId, [e.clientX, e.clientY]); el.setPointerCapture(e.pointerId); if (P.size === 2) S.pinch = gap(); };
     el.onpointermove = e => {
       const p = P.get(e.pointerId); if (!p) return;

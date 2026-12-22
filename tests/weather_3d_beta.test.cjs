@@ -34,19 +34,25 @@ function frame(model, set) {
 const at = (v, km) => v.vol[Math.floor(km / B.constants.TOP_KM * B.constants.NZ) * 9 + 4];
 
 test('GFS 볼륨: 구름물이 있는 높이에만 구름이 생긴다', () => {
-  const v = B.buildVolume('GFS', ...frame('GFS', (n, l) => n === 'clw' && l === 850 ? 0.2 : 0), () => 0);
+  const v = B.buildVolume(...frame('GFS', (n, l) => n === 'clw' && l === 850 ? 0.2 : 0), () => 0);
   assert.ok(at(v, 1.5) > 100); assert.equal(at(v, 5), 0); assert.equal(at(v, 9), 0); assert.ok(v.tau[4] > 5 && Math.abs(v.bands[12] - v.tau[4]) < 1e-3, '하층 두께로만 센다'); assert.equal(v.missing, 0);
 });
 
 test('KIM 볼륨: 구름 있는 층끼리는 이어지고, 맑은 층은 비고, 지형 아래는 그리지 않는다', () => {
-  const make = dry => B.buildVolume('KIM', ...frame('KIM', (n, l) => l === dry || l < 440 ? 0 : 100), () => 1);
+  const make = dry => B.buildVolume(...frame('KIM', (n, l) => l === dry || l < 440 ? 0 : 100), () => 1);
   const wet = make(0), gap = make(700);
   assert.ok(at(wet, 3) > 50, '하층과 중층 사이가 이어진다'); assert.ok(at(gap, 3) < at(wet, 3) * 0.6, '맑은 층에서는 끊긴다'); assert.equal(at(wet, 0.5), 0); assert.equal(at(wet, 10), 0);
 });
 
 test('결측은 0 구름이 아니라 결측 비율로 남는다', () => {
   const [planes, fields] = frame('GFS', () => 0.1); fields.get('clw850')[4] = NaN;
-  near(B.buildVolume('GFS', planes, fields, () => 0).missing, 1 / 9, 1e-9);
+  near(B.buildVolume(planes, fields, () => 0).missing, 1 / 9, 1e-9);
+});
+
+test('국지: 구름물이 있으면 운량 면이 없어도 구름물로 그리고, 구름 없는 기둥은 비운다', () => {
+  const [planes, fields] = frame('GFS', (n, l) => n === 'clw' && l === 850 ? 0.3 : 0), only = planes.filter(p => p.name !== 'cc');
+  fields.get('clw850')[0] = 0; const v = B.buildVolume(only, fields, () => 0);
+  assert.ok(at(v, 1.5) > 100); assert.equal(v.tau[0], 0); assert.equal(v.heights.length, 10); near(v.heights[3], 1.457, 1e-6);
 });
 
 test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한다', () => {
@@ -68,8 +74,8 @@ test('구름 색: 높이에 따라 끊김 없이 이어지고, 고도 강조는 
 });
 
 test('목록·경로 검증과 같은 유효시각 찾기', () => {
-  assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], GFS: ['2026122200']});
-  assert.deepEqual(B.checkIndex(null), {KIM: [], GFS: []});
+  assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], KIML: [], GFS: ['2026122200']});
+  assert.deepEqual(B.checkIndex(null), {KIM: [], KIML: [], GFS: []});
   const meta = {version: 2, model: 'GFS', run: '2026122200', planes: [], steps: {3: {file: 'f003_0123456789ab.u8.gz'}, 6: {file: 'f006_0123456789ab.u8.gz'}}};
   assert.equal(B.checkMeta(meta, 'GFS', '2026122200'), meta); assert.equal(B.nearestStep(meta, Date.UTC(2026, 11, 22, 7)), 6);
   assert.throws(() => B.checkMeta({...meta, steps: {3: {file: '../../evil'}}}, 'GFS', '2026122200'), /경로 오류/);
