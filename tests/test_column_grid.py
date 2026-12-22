@@ -18,6 +18,11 @@ def frame(model, value=1.0):
 
 
 class ColumnGridTest(unittest.TestCase):
+    def test_local_packed_overflow(self):
+        """국지 여름 파일: 0 이 65536e-7 로 읽히는 것을 되돌리고 정상 값은 그대로 둔다."""
+        a = np.array([0.0065536, 0.0065634, 0.000621, 0.0, 0.0011, 0.0065535], np.float32)
+        np.testing.assert_allclose(cg.fix_packed(a), [0, 9.8e-6, 0.000621, 0, 0.0011, 0], atol=6e-8)
+
     def test_encoding_round_trip_and_missing(self):
         for p in cg.layout("GFS") + cg.layout("KIM") + cg.layout("KIML"):
             lo, hi = {"cc": (0, 100)}.get(

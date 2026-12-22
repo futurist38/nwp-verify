@@ -51,7 +51,7 @@ def kiml(run, st, k, key, grid, ex):
     for lv in cg.KIM_LEVELS:                       # 화면: 450hPa 위는 층별 운량 100% 인 곳이 적어도 0.6/km
         km = dp[lv] / 9.80665 / (lv * 100 / (287.05 * 245)) / 1000
         shown = shown + np.maximum((w[lv][0] + w[lv][1]) * path[lv], f.get(("CLDFRA", lv), z) * .6 * km)
-    o = pack(shown, mean)
+    o = dict(pack(shown, mean), fixed=1.0)
     c = 1 - (1 - np.clip(f["LCLD", 0], 0, 1)) * (1 - np.clip(f["MCLD", 0], 0, 1)) * (1 - np.clip(f["HCLD", 0], 0, 1))
     o.update(nosnow=mean(alb(liq)), water=mean(alb(full)), cloud=mean(shown > .3), cover=mean(c), max=mean(np.max([np.clip(f[n, 0], 0, 1) for n in ("LCLD", "MCLD", "HCLD")], 0)))
     return o
@@ -158,6 +158,9 @@ def collect(t_end):
     key, grid = k._auth_key(), cg.LocalGrid()
     sub = k.sub_box(cg.LON_MIN, cg.LON_MAX, cg.LAT_MIN, cg.LAT_MAX)
     WORK.mkdir(exist_ok=True)
+    for p in WORK.glob("KIML_20260[78]*.npz"):      # 2바이트 넘침을 고치기 전에 받은 여름 자료는 버린다
+        if "fixed" not in np.load(p):
+            p.unlink()
     fails = {}
     todo = [(r, s) for n in SEASONS for r in SEASONS[n][0] for s in SEASONS[n][1]]
     with cf.ThreadPoolExecutor(3) as ex, cf.ThreadPoolExecutor(8) as fast:
@@ -216,8 +219,12 @@ def report(cs, name):
         f, g = stack(cs, m, "max"), stack(cs, m, "cloud")
         row.append(f"{m} 운량 {np.nanmean(f) * 100:.0f}% r{corr(c0, f):.2f} POD{score(c0, f)[0]:.2f} FAR{score(c0, f)[1]:.2f} CSI{score(c0, f)[2]:.2f} 두께>0.3 {np.nanmean(g) * 100:.0f}%")
     out(" | ".join(row))
+    out("  확실한 구름만 기준", {m: "r{:.2f} POD{:.2f} FAR{:.2f} CSI{:.2f}".format(corr(cs_, stack(cs, m, "max")), *score(cs_, stack(cs, m, "max"))) for m in MODELS}, "시각평균 r", {m: round(corr(tm(cs_), tm(stack(cs, m, "max"))), 2) for m in MODELS})
     for n, t in (("low", "하층 꼭대기 ≥80%"), ("mid", "중층 꼭대기 ≥80%"), ("high", "상층 꼭대기 ≥80%")):
         g = (stack(cs, "SAT", n) >= .8) & np.isfinite(o)
+        g2 = g & (cs_ >= .8)
+        if g2.sum() > 40:
+            out(f"위성 {t} 중 확실한 구름 (n={int(g2.sum())}): 두께 위성 {inv(o[g2].mean()):.1f}", {m: f"{inv(stack(cs, m, 'A1')[g2].mean()):.1f} 있음 {np.mean(stack(cs, m, 'max')[g2] >= .5):.2f}" for m in MODELS})
         if g.sum() > 40:
             out(f"위성 {t} (n={int(g.sum())}): 반사도→두께 위성 {inv(o[g].mean()):.1f}", {m: f"{inv(stack(cs, m, 'A1')[g].mean()):.1f} (구름 있음 {np.mean(stack(cs, m, 'max')[g] >= .5):.2f}, r {corr(o[g], stack(cs, m, 'A1')[g]):.2f})" for m in MODELS})
     d = sorted(set(runs))
@@ -240,25 +247,24 @@ def at(cs, m, x):
 
 
 def main():
-    import fetch_kim_nc as k
-    key = k._auth_key()
-    g = lambda run, n, lv, st=3: np.array(cg._get_local(sess(), k, key, run, st, "P", n, lv, tries=1))
-    for run in ("2026072300", "2026080700", "2026100200", "2026120100"):
-        for n, lvs in (("QCLOUD", (1000, 850, 700, 500, 300)), ("QICE", (500,)), ("QSNOW", (500,))):
-            for lv in lvs:
-                try:
-                    a = g(run, n, lv)
-                    out(run, n, lv, "최소·50·90·99·99.9·최대", [float(f"{v:.3g}") for v in np.percentile(a, (0, 50, 90, 99, 99.9, 100))], "0보다 큰 비율", round(float((a > 0).mean()), 3), "NaN", int((~np.isfinite(a)).sum()))
-                except Exception as e:             # noqa: BLE001
-                    out(run, n, lv, "오류", str(e)[:120])
-                    bad = globals().setdefault("BAD", [])
-                    bad.append(1)
-                    if len(bad) > 3:
-                        raise SystemExit("접속 불량 — 중단")
-    q = dict(group="KIML", nwp="L010", data="P", name="QCLOUD", level=850, map="S", sub="589,769,591,771", hf=3, disp="A", help=1, authKey=key)
-    for run in ("2026072300", "2026120100"):
-        t = sess().get(k.API, params=dict(q, tmfc=run), timeout=60).content.decode("euc-kr", "replace")
-        out(run, k._redact(" ".join(t.split()), key)[:900])
+    t0 = time.time()
+    if "--analyze" not in sys.argv:
+        collect(t0 + 3000)
+    cs = []
+    for p in sorted(WORK.glob("SAT_*.npz")):
+        tag = p.stem[4:]
+        if all((WORK / f"{m}_{tag}.npz").exists() for m in MODELS):
+            cs.append(dict({m: dict(np.load(WORK / f"{m}_{tag}.npz")) for m in ("SAT",) + MODELS}, run=tag[:10], step=int(tag[11:])))
+    for name, (runs, _) in SEASONS.items():
+        x = [c for c in cs if c["run"] in runs]
+        if len(x) > 3:
+            report(x, name)
+    if cs:
+        report(cs, "전체")
+        for t, y in (("당일(+3·6h)", [c for c in cs if c["step"] < 12]), ("다음날(+27·30h)", [c for c in cs if c["step"] > 12])):
+            o = stack(y, "SAT", "A")
+            out(t, {m: f"편차 {np.nanmean(stack(y, m, 'A1') - o):+.3f} r {corr(o, stack(y, m, 'A1')):.2f}" for m in MODELS})
+    out(f"소요 {time.time() - t0:.0f}초")
 
 
 if __name__ == "__main__":

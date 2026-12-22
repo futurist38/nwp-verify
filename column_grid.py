@@ -410,6 +410,13 @@ class LocalGrid:
         return u * c + v * s, v * c - u * s
 
 
+def fix_packed(a):
+    """국지 혼합비(kg/kg)의 2바이트 넘침 복원. 원본은 1e-7 단위 2바이트라 65536 단위로 말려 들어간다.
+    실측(2026-12-22): 7~8월 런의 QCLOUD 는 0 이 0.0065536 으로 읽힌다. 10월 이후 런은 0 이 0 이다. 아주 작은 음수(말린 값)는 0."""
+    n = np.rint(np.asarray(a, np.float64) * 1e7) % 65536
+    return np.where(n >= 65000, 0.0, n * 1e-7).astype(np.float32)
+
+
 def _get_local(session, k, key, run, hf, data, name, level, tries=4):
     import struct
     import requests
@@ -425,7 +432,8 @@ def _get_local(session, k, key, run, hf, data, name, level, tries=4):
             b = r.content
             size = struct.unpack_from("<ii", b) if len(b) >= 8 else (0, 0)
             if r.status_code == 200 and size == (i1 - i0 + 1, j1 - j0 + 1) and len(b) == 8 + 4 * size[0] * size[1]:
-                return np.frombuffer(b, "<f4", offset=8).reshape(size[1], size[0])
+                a = np.frombuffer(b, "<f4", offset=8).reshape(size[1], size[0])
+                return fix_packed(a) if name in LOCAL_WATER else a
             text = " ".join(b[:600].decode("euc-kr", "replace").split())
             if "not exist" in text or "not found" in text:
                 raise ValueError(f"{name}/{level} hf={hf}: 자료 없음")
