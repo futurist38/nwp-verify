@@ -66,8 +66,11 @@ on:
       - 'tests/test_vilage_d1.py'
       - 'tests/vilage_excel.test.cjs'
       - 'energy_main.py'
+      - 'fetch_ens.py'
+      - 'ecmwf_parallel.py'
       - 'site/energy-main.*'
       - 'tests/test_energy_main.py'
+      - 'tests/test_ens_and_solar.py'
       - 'tests/energy_main.test.cjs'
   schedule:
     - cron: "25 12 * * *"   # 21:25 KST — 하루치 관측이 다 쌓인 뒤라 한 번에 가장 많이 채운다
@@ -178,6 +181,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_vilage_d1.py'
           node --test tests/vilage_excel.test.cjs
           python -m unittest discover -s tests -p 'test_energy_main.py'
+          python -m unittest discover -s tests -p 'test_ens_and_solar.py'
           node --test tests/energy_main.test.cjs
 
 
@@ -220,16 +224,11 @@ jobs:
       - name: 에너지기상 메인(풍력 9대 단지권 단기예보·서울 평년) 수집
         run: timeout 240 python energy_main.py --collect || echo "::warning::에너지기상 메인 풍력·평년 수집 지연 — 계속"
 
-      - name: ECMWF 50멤버 앙상블 수집 (00/12 UTC 공개 직후 · 기수집 런 즉시 스킵)
+      - name: ECMWF 50멤버 앙상블 수집 (기수집 런 즉시 스킵 · 스텝 병렬)
         run: |
-          kst_h=$(TZ=Asia/Seoul date +%-H)
-          if [ "$kst_h" -ge 5 -a "$kst_h" -le 7 ] || [ "$kst_h" -ge 17 -a "$kst_h" -le 19 ]; then
-            /usr/bin/time -f "[timing] fetch_ens: %e s" timeout 300 python fetch_ens.py --source azure --skip-existing \
-              || timeout 300 python fetch_ens.py --source aws --skip-existing \
-              || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
-          else
-            echo "ENS 수집 시간대(05~07·17~19 KST) 외 — 건너뜀"
-          fi
+          /usr/bin/time -f "[timing] fetch_ens: %e s" timeout 300 python fetch_ens.py --source aws --skip-existing \
+            || timeout 300 python fetch_ens.py --source ecmwf --skip-existing \
+            || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
 
       - name: 18시 중기 기온·개황 수신 및 발표별 비교
         run: |

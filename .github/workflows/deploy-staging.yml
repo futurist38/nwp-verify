@@ -43,7 +43,7 @@ jobs:
           git archive FETCH_HEAD verification | tar -xf - -C "$backend"
           python -m pip install numpy eccodes ecmwf-opendata truststore
           cd "$backend"
-          timeout 300 python fetch_ens.py --source azure || timeout 300 python fetch_ens.py --source aws || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
+          timeout 300 python fetch_ens.py --source aws || timeout 300 python fetch_ens.py --source ecmwf || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
 
       # 3D 기상장 β 층별 격자 (GFS·KIM 전구). 운영 site-data 에는 없고 staging 에만 싣는다.
       # 캐시에 이전 런이 남아 있으므로, 이미 받은 런이면 건너뛰고 한 모델이 실패해도 나머지로 배포한다.

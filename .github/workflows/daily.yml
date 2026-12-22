@@ -180,7 +180,7 @@ jobs:
       - name: 2단계 후속 — 오차지도·위성일사
         run: |
           /usr/bin/time -f "[timing] verification_map: %e s" timeout 300 python plot_verifmap.py  || echo "::warning::오차지도 실패/시간초과 — 계속"
-          /usr/bin/time -f "[timing] fetch_ens: %e s" timeout 300 python fetch_ens.py --source azure --skip-existing || timeout 300 python fetch_ens.py --source aws --skip-existing || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
+          /usr/bin/time -f "[timing] fetch_ens: %e s" timeout 300 python fetch_ens.py --source aws --skip-existing || timeout 300 python fetch_ens.py --source ecmwf --skip-existing || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
           /usr/bin/time -f "[timing] satellite_solar: %e s" python tools/ingest_status.py run --source gk2a_solar --label 'GK2A 위성일사' --kind satellite --timeout 600 -- python gk2a_swrad_daily.py || echo "::warning::위성 일사 실패/시간초과 — 계속"
           # 일일 요약 메일 발송 중단 (2026-08-28, 사용자 요청) — 되살리려면 아래 주석만 풀면 된다.
           # python send_summary.py   || echo "::warning::메일 실패 — 계속"
