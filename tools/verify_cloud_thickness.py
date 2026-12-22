@@ -240,24 +240,21 @@ def at(cs, m, x):
 
 
 def main():
-    t0 = time.time()
-    if "--analyze" not in sys.argv:
-        collect(t0 + 3000)
-    cs = []
-    for p in sorted(WORK.glob("SAT_*.npz")):
-        tag = p.stem[4:]
-        if all((WORK / f"{m}_{tag}.npz").exists() for m in MODELS):
-            cs.append(dict({m: dict(np.load(WORK / f"{m}_{tag}.npz")) for m in ("SAT",) + MODELS}, run=tag[:10], step=int(tag[11:])))
-    for name, (runs, _) in SEASONS.items():
-        x = [c for c in cs if c["run"] in runs]
-        if len(x) > 3:
-            report(x, name)
-    if cs:
-        report(cs, "전체")
-        for t, y in (("당일(+3·6h)", [c for c in cs if c["step"] < 12]), ("다음날(+27·30h)", [c for c in cs if c["step"] > 12])):
-            o = stack(y, "SAT", "A")
-            out(t, {m: f"편차 {np.nanmean(stack(y, m, 'A1') - o):+.3f} r {corr(o, stack(y, m, 'A1')):.2f}" for m in MODELS})
-    out(f"소요 {time.time() - t0:.0f}초")
+    import fetch_kim_nc as k
+    key = k._auth_key()
+    g = lambda run, n, lv, st=3: np.array(cg._get_local(sess(), k, key, run, st, "P", n, lv, tries=2))
+    for run in ("2026070300", "2026072300", "2026080700", "2026090100", "2026091500", "2026100200", "2026120100"):
+        for n, lvs in (("QCLOUD", (1000, 925, 850, 700, 500, 400, 300)), ("QICE", (925, 500, 300)), ("QSNOW", (925, 700, 500)), ("CLDFRA", (850, 500)), ("T", (850, 300))):
+            for lv in lvs:
+                try:
+                    a = g(run, n, lv)
+                    out(run, n, lv, "최소·50·90·99·99.9·최대", [float(f"{v:.3g}") for v in np.percentile(a, (0, 50, 90, 99, 99.9, 100))], "0보다 큰 비율", round(float((a > 0).mean()), 3), "NaN", int((~np.isfinite(a)).sum()))
+                except Exception as e:             # noqa: BLE001
+                    out(run, n, lv, "오류", str(e)[:120])
+    q = dict(group="KIML", nwp="L010", data="P", name="QCLOUD", level=850, map="S", sub="589,769,591,771", hf=3, disp="A", help=1, authKey=key)
+    for run in ("2026072300", "2026120100"):
+        t = sess().get(k.API, params=dict(q, tmfc=run), timeout=60).content.decode("euc-kr", "replace")
+        out(run, k._redact(" ".join(t.split()), key)[:900])
 
 
 if __name__ == "__main__":
