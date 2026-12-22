@@ -2367,7 +2367,7 @@
         const {ensData, isSeoul, hasData} = getEnsView();
         if (!hasData) {
           $id("emLeftLegend").innerHTML = `<strong style="color:#0f172a">${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS 50멤버</strong>`;
-          $id("emChartFootnote").textContent = "ECMWF ENS 50멤버 06시·15시 기온 분포(P10~P90·최소~최대)는 일일 NWP 작업에서 수신되는 대로 표시됩니다. 멤버 분포 범위이며 예보 신뢰구간이 아닙니다.";
+          $id("emChartFootnote").textContent = "ECMWF ENS 50멤버 06시·15시 기온 분포(P10~P90·최소~최대)는 하루 2회(05~07시·17~19시 KST, 12/00 UTC 공개 직후) 자동 수집되어 표시됩니다. 멤버 분포 범위이며 예보 신뢰구간이 아닙니다.";
           return;
         }
         $id("emLeftLegend").innerHTML = `
@@ -2389,7 +2389,7 @@
           $id("emMainChart").innerHTML = `
             <div class="em-ens-empty" role="status">
               <strong>ECMWF 50멤버 앙상블 자료를 수신 대기 중입니다</strong>
-              <span>일일 NWP 작업(06:10·10:40 KST)에서 자동 반영됩니다${ensData ? ` · ${isSeoul ? "서울" : "전국가중"} 유효 자료 0건` : ""}</span>
+              <span>하루 2회(05~07시·17~19시 KST · 12/00 UTC 공개 직후) 자동 수집·반영됩니다${ensData ? ` · ${isSeoul ? "서울" : "전국가중"} 유효 자료 0건` : ""}</span>
             </div>
           `;
           return;

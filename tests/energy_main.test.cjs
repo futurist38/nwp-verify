@@ -484,7 +484,7 @@ test("#4 앙상블 탭: bundle.ens 미수신 시 수신 대기 안내(가짜 데
   h.btn(".em-leftview-btn", "leftview", "ensemble").onclick();
   assert.equal(h.els.emTenDayControls.hidden, false);
   assert.match(h.els.emMainChart.innerHTML, /ECMWF 50멤버 앙상블 자료를 수신 대기 중입니다/);
-  assert.match(h.els.emMainChart.innerHTML, /06:10·10:40 KST/);
+  assert.match(h.els.emMainChart.innerHTML, /05~07시·17~19시 KST/);
   assert.ok(!/<svg/.test(h.els.emMainChart.innerHTML));
   assert.ok(!/SAMPLE|예시/.test(h.els.emMainChart.innerHTML + h.els.emLeftLegend.innerHTML));
 
