@@ -691,8 +691,9 @@
         showNormPanel: true,
         showNormDetail: false,
         showLowRenDetail: false,
-        devLowRen: "real",         // staging 전용: 'real' | 'warn' | 'alert' | 'both'
-        devEns: false              // staging 전용: true 시 앙상블 미리보기
+        showDevPanel: false,       // staging 전용: 기본 닫힘(시나리오 점검 토글)
+        devLowRen: "real",         // staging 전용: 'real' | 'warn' | 'alert' | 'heat' | 'light' | 'both'
+        devEns: false              // staging 전용: true 시 앙상블 예시
       };
 
       const obsHourTxt = bundle.hourly_kmaf?.lastObsHour
@@ -701,12 +702,27 @@
 
       host.innerHTML = `
         <div class="em-root">
+          <div class="em-card em-toolbar">
+            <div class="em-toolbar-meta">
+              <span class="em-pill-meta">단기 ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
+              <span class="em-pill-meta">${esc(obsHourTxt)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${isStaging ? `<button type="button" id="emToggleDev" class="em-dev-toggle" aria-expanded="false" aria-controls="emStagingBar">시나리오 점검</button>` : ""}
+              <button type="button" id="emToggleNorm" class="em-norm-toggle on" aria-pressed="true">평년 백분위 표시</button>
+              <div class="em-seg" id="emPresetBar" role="group" aria-label="비교 기준일 선택">
+              ${allPresets.map(p => {
+                const hasDoc = Boolean(bundle.reports?.[p.key]);
+                return `<button type="button" data-base="${esc(p.key)}" class="em-preset-btn" ${hasDoc ? "" : 'disabled title="해당 기준일 보관 자료 없음"'}>${esc(p.tag)} 대비</button>`;
+              }).join("")}
+              </div>
+            </div>
+          </div>
           ${isStaging ? `
-          <div id="emStagingBar" class="em-staging-bar" role="region" aria-label="Dev 미리보기 제어">
-            <span class="em-staging-badge">TEST · Dev 미리보기</span>
+          <div id="emStagingBar" class="em-staging-bar" role="region" aria-label="시나리오 점검 제어" hidden>
             <div class="em-staging-grp">
               <span class="em-staging-lab">재생e 출력 저하</span>
-              <div class="em-seg" role="group" aria-label="재생e 출력 저하 미리보기">
+              <div class="em-seg" role="group" aria-label="재생e 출력 저하 시나리오 점검">
                 <button type="button" class="em-devlr-btn on" data-devlr="real">실제</button>
                 <button type="button" class="em-devlr-btn" data-devlr="warn">유의(이상저온)</button>
                 <button type="button" class="em-devlr-btn" data-devlr="alert">경고(한파특보·적설)</button>
@@ -717,26 +733,11 @@
             </div>
             <div class="em-staging-grp">
               <span class="em-staging-lab">앙상블</span>
-              <button type="button" id="emDevEnsBtn" class="em-devens-btn" aria-pressed="false">ECMWF 50 미리보기</button>
+              <button type="button" id="emDevEnsBtn" class="em-devens-btn" aria-pressed="false">ECMWF 50 예시</button>
             </div>
-            <span class="em-staging-note">운영 배포 시 자동 비표시</span>
+            <span class="em-staging-note">스테이징 전용 · 운영 비표시</span>
           </div>
           ` : ""}
-          <div class="em-card em-toolbar">
-            <div class="em-toolbar-meta">
-              <span class="em-pill-meta">단기 ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
-              <span class="em-pill-meta">${esc(obsHourTxt)}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <button type="button" id="emToggleNorm" class="em-norm-toggle on" aria-pressed="true">평년 백분위 표시</button>
-              <div class="em-seg" id="emPresetBar" role="group" aria-label="비교 기준일 선택">
-              ${allPresets.map(p => {
-                const hasDoc = Boolean(bundle.reports?.[p.key]);
-                return `<button type="button" data-base="${esc(p.key)}" class="em-preset-btn" ${hasDoc ? "" : 'disabled title="해당 기준일 보관 자료 없음"'}>${esc(p.tag)} 대비</button>`;
-              }).join("")}
-              </div>
-            </div>
-          </div>
 
           <section id="emWarningBanner" class="em-warning-strip" aria-label="기상특보 현황" hidden></section>
 
@@ -948,7 +949,7 @@
         box.hidden = false;
         const detailBtn = `<div class="em-lowren-actions"><button type="button" class="em-lowren-btn" data-lrdetail="1" aria-expanded="${state.showLowRenDetail}">${state.showLowRenDetail ? "기준 접기" : "ⓘ 판정 기준"}</button></div>`;
         const parts = [];
-        const previewTag = res.isPreview ? `<span class="em-staging-inline" title="실제 캘린더 기온·날씨와 무관한 Dev 가상 시나리오">TEST 미리보기 · 가상 시나리오</span>` : "";
+        const previewTag = res.isPreview ? `<span class="em-staging-inline" title="실제 캘린더 기온·날씨와 무관한 시나리오 점검용 예시">점검 예시</span>` : "";
         if (res.landAlert) {
           const la = res.landAlert;
           const extras = [];
@@ -2370,7 +2371,7 @@
           return;
         }
         $id("emLeftLegend").innerHTML = `
-          <strong style="color:#0f172a">${ensData?.isPreview ? `<span class="em-staging-inline">TEST 미리보기</span> ` : ""}${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
+          <strong style="color:#0f172a">${ensData?.isPreview ? `<span class="em-staging-inline">점검 예시</span> ` : ""}${isSeoul ? "서울" : "전국가중"} 06시·15시 기온 · ECMWF ENS ${finite(ensData?.n_members) ? ensData.n_members : ENS_N}멤버 (${esc(formatEnsRun(ensData?.run))})</strong>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
             <span><b class="em-rose">━</b>/<b class="em-blue">━</b> P50 중앙값</span>
             <span><i class="em-sw" style="width:14px;height:10px;background:rgba(220,38,38,0.23)"></i><i class="em-sw" style="width:14px;height:10px;background:rgba(37,99,235,0.23)"></i>P10~P90 (80% 범위)</span>
@@ -2588,6 +2589,15 @@
           ? buildDevLowRen(state.devLowRen, rows)
           : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings});
         if (isStaging) {
+          const bar = $id("emStagingBar");
+          if (bar) bar.hidden = !state.showDevPanel;
+          const devTg = $id("emToggleDev");
+          if (devTg) {
+            const anyMock = state.devLowRen !== "real" || state.devEns;
+            devTg.classList.toggle("on", state.showDevPanel);
+            devTg.classList.toggle("active", anyMock);
+            devTg.setAttribute("aria-expanded", String(state.showDevPanel));
+          }
           host.querySelectorAll(".em-devlr-btn").forEach(b => b.classList.toggle("on", b.dataset.devlr === state.devLowRen));
           const ensBtn = $id("emDevEnsBtn");
           if (ensBtn) {
@@ -2632,6 +2642,10 @@
         b.onclick = () => { state.mapMode = b.dataset.mapmode; renderAll(); };
       });
       if (isStaging) {
+        const devTg = $id("emToggleDev");
+        if (devTg) {
+          devTg.onclick = () => { state.showDevPanel = !state.showDevPanel; renderAll(); };
+        }
         host.querySelectorAll(".em-devlr-btn").forEach(b => {
           b.onclick = () => { state.devLowRen = b.dataset.devlr; renderAll(); };
         });

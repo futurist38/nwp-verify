@@ -802,21 +802,26 @@ test("교차 리뷰 회귀 방지: 달력 날짜 D+0~D+4 고정, 복수 연속�
   assert.equal((ensHtml.match(/<polyline\b/g) || []).length, 0); // 12/17 결측을 가로질러 연결되지 않음
 });
 
-test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테이징에서만 재생e 출력 저하 유의·앙상블 버튼 작동 및 요약 복사 미혼입", async () => {
-  // 운영(.staging-pill 없음): 툴바 미렌더
+test("스테이징 전용 접이식 시나리오 점검 도구: 운영에서는 미표출, 스테이징에서 기본 닫힘·토글 시 재생e 출력 저하 및 앙상블 예시 작동", async () => {
+  // 운영(.staging-pill 없음): 토글·패널 미렌더
   const prod = createHarness({staging: false});
   await prod.mount(makeSampleBundle(false));
-  assert.ok(!/emStagingBar/.test(prod.host.innerHTML));
+  assert.ok(!/emToggleDev|emStagingBar/.test(prod.host.innerHTML));
 
-  // Dev(.staging-pill 있음): 툴바 렌더 + 둔켈플라우테 3종 + 앙상블 미리보기
+  // 스테이징(.staging-pill 있음): 기본 닫힘 상태로 렌더 후 토글 시 열림
   const dev = createHarness({staging: true});
   await dev.mount(makeSampleBundle(false));
+  assert.match(dev.host.innerHTML, /emToggleDev/);
   assert.match(dev.host.innerHTML, /emStagingBar/);
+  assert.equal(dev.els.emStagingBar.hidden, true);
   assert.equal(dev.els.emLowRenStrip.hidden, true);
+
+  dev.els.emToggleDev.onclick();
+  assert.equal(dev.els.emStagingBar.hidden, false);
 
   dev.btn(".em-devlr-btn", "devlr", "both").onclick();
   assert.equal(dev.els.emLowRenStrip.hidden, false);
-  assert.match(dev.els.emLowRenStrip.innerHTML, /TEST 미리보기/);
+  assert.match(dev.els.emLowRenStrip.innerHTML, /점검 예시/);
   assert.match(dev.els.emLowRenStrip.innerHTML, /광역 태양광 연속 부진/);
   assert.match(dev.els.emLowRenStrip.innerHTML, /제주 일사·풍력 동시 저조/);
   assert.match(dev.els.emDayStrip.innerHTML, /lr-warn/);
@@ -837,7 +842,7 @@ test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테
 
   dev.els.emDevEnsBtn.onclick();
   assert.match(dev.els.emMainChart.innerHTML, /id="emEnsSvg"/);
-  assert.match(dev.els.emLeftLegend.innerHTML, /TEST 미리보기/);
+  assert.match(dev.els.emLeftLegend.innerHTML, /점검 예시/);
 
   // 실제 복원 시 다시 숨김 + 앙상블 대기 복원
   dev.btn(".em-devlr-btn", "devlr", "real").onclick();
@@ -846,5 +851,5 @@ test("Dev(staging) 전용 미리보기 툴바: 운영에서는 미표출, 스테
   assert.match(dev.els.emMainChart.innerHTML, /수신 대기 중입니다/);
 
   const txt = await dev.copy();
-  assert.ok(!/TEST 미리보기|태양광 연속|앙상블/.test(txt));
+  assert.ok(!/점검 예시|TEST 미리보기|태양광 연속|앙상블/.test(txt));
 });
