@@ -1,4 +1,4 @@
-"""세 모델 합성이 얼마나 나은지 어림 (임시). 저장해 둔 vct/ 자료만 쓴다. 대상: GK2A 낮 구름 반사도(0.25° 칸)."""
+"""세 모델 합성이 얼마나 나은지 어림. verify_cloud_thickness.py 가 저장한 vct/ 자료만 쓴다(정기 작업 아님). 대상: GK2A 낮 구름 반사도(0.25° 칸)."""
 from pathlib import Path
 import sys
 
