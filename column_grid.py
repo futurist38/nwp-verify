@@ -427,7 +427,7 @@ def _get_local(session, k, key, run, hf, data, name, level, tries=4):
     raise RuntimeError(f"{name}/{level} hf={hf}: {last}")
 
 
-def fetch_local_columns(out_dir, max_minutes, workers=4):
+def fetch_local_columns(out_dir, max_minutes, workers=3):
     import concurrent.futures as cf
     import threading
     import requests
@@ -476,16 +476,23 @@ def fetch_local_columns(out_dir, max_minutes, workers=4):
 
     ex = cf.ThreadPoolExecutor(workers)
     futs = {ex.submit(work, j): j for j in jobs}
+    streak = 0
     try:
-        for f in cf.as_completed(futs, timeout=max_minutes * 60):
+        for n, f in enumerate(cf.as_completed(futs, timeout=max_minutes * 60), 1):
             try:
                 f.result()
+                streak = 0
+                if n % 200 == 0:
+                    log(f"KIML {n}/{len(jobs)} ({time.time() - t0:.0f}초)")
             except k.AuthError:
                 raise
             except Exception as e:                # noqa: BLE001
                 fails.append(str(e))
                 if len(fails) <= 5:
                     log(f"KIML 실패: {str(e)[:150]}")
+                streak += 1
+                if streak >= 8:                   # 연결이 막힌 상태에서 계속 두드리지 않는다
+                    raise RuntimeError(f"연속 {streak}건 실패 — 중단") from None
     except cf.TimeoutError:
         log(f"KIML 시간 상한 {max_minutes}분 — 남은 요청 취소")
     finally:
