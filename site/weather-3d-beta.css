@@ -7,7 +7,9 @@
 .w3b-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .w3b-key i { width: 18px; height: 6px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .4); }
 .w3b-scale { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; min-height: 1.5em; }
-.w3b-scale i { width: 120px; height: 11px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .3); }
+.w3b-scale i { position: relative; width: 216px; height: 20px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .3); overflow: hidden; font-style: normal; }
+.w3b-scale b { position: absolute; top: 0; bottom: 0; line-height: 18px; text-align: center; font-size: 12px; color: #172033; border-left: 1px solid rgba(23, 32, 51, .55); }
+.w3b-scale b:first-child { border-left: 0; }
 .w3b-focus input { width: 150px; }
 .w3b-focus output { min-width: 3.4em; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .w3b-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.55; word-break: keep-all; max-width: 60em; }

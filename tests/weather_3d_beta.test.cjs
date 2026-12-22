@@ -57,9 +57,11 @@ test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한
 test('구름 색: 높이에 따라 끊김 없이 이어지고, 고도 강조는 고른 높이만 남긴다', () => {
   for (const [key, {stops}] of Object.entries(B.constants.PALETTES)) {
     if (!stops) { assert.deepEqual(B.cloudColor(5, key), [255, 255, 255]); continue; }
-    assert.equal(stops.length, 5); assert.deepEqual(B.cloudColor(0, key), stops[0]); assert.deepEqual(B.cloudColor(12, key), stops[4]);
-    for (let km = 0; km < 12; km += 0.1) assert.ok(Math.hypot(...B.cloudColor(km + 0.1, key).map((v, i) => v - B.cloudColor(km, key)[i])) < 4, `${key} ${km}`);
+    assert.equal(stops[0][0], 0); assert.equal(stops.at(-1)[0], 12); assert.deepEqual(B.cloudColor(0, key), stops[0][1]); assert.deepEqual(B.cloudColor(12, key), stops.at(-1)[1]);
+    for (let km = 0; km < 12; km += 0.1) assert.ok(Math.hypot(...B.cloudColor(km + 0.1, key).map((v, i) => v - B.cloudColor(km, key)[i])) < 13, `${key} ${km}`);
   }
+  const warm = km => { const [r, , b] = B.cloudColor(km, 'layer'); return r - b; };
+  assert.ok(warm(1) > 100 && warm(9) < -80 && Math.abs(warm(5)) < 40, '층별: 하층 따뜻하게, 상층 파랗게, 중층은 중간');
   assert.equal(B.focusWeight(9, -1), 1); assert.equal(B.focusWeight(3, 3), 1); near(B.focusWeight(9, 3), 0.12, 1e-9);
 });
 
