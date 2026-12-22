@@ -11,7 +11,9 @@
   const MODELS = ['KIM', 'KIML', 'GFS'];
   const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지', GFS: 'GFS'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
-  const EX = 0.2, EX_NEAR = 0.1;                   // 1 km → 0.2 unit (수평 위도 1° = 1 unit, 약 22배 강조). 가까이 보는 국지는 절반(약 11배)
+  // 보는 범위. 화면 중심·거리·높이 과장·잘라내기가 모델이 아니라 범위로만 정해져, 모델을 바꿔도 같은 장면이다
+  // tall: 1 km → 화면 단위 (위도 1° = 1). 0.2 는 약 22배, 0.1 은 약 11배 강조
+  const REGIONS = {near: {name: '남한', tall: 0.1, box: {lon0: 124.5, lon1: 130.5, lat0: 39, lat1: 33}}, wide: {name: '한반도 전체', tall: 0.2, box: null}};
   const COS_MID = Math.cos(37.5 * Math.PI / 180);
   const CITIES = [['서울', 126.978, 37.566], ['강릉', 128.876, 37.752], ['대전', 127.385, 36.351], ['대구', 128.601, 35.871],
     ['광주', 126.853, 35.160], ['부산', 129.075, 35.180], ['제주', 126.531, 33.500]];
@@ -159,10 +161,12 @@
 
   // ── 상태 ──
   const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'KIM', run: null, meta: null, step: 0,
-    frame: null, wind: 0, palette: 'layer', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
+    frame: null, wind: 0, palette: 'layer', region: 'near', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
-  const tall = () => S.frame && S.frame.geo.lon0 > S.geo.lon0 ? EX_NEAR : EX;
+  const tall = () => REGIONS[S.region].tall, regionBox = () => REGIONS[S.region].box || S.geo;
+  const clipBox = (a, b) => ({lon0: Math.max(a.lon0, b.lon0), lon1: Math.min(a.lon1, b.lon1), lat0: Math.min(a.lat0, b.lat0), lat1: Math.max(a.lat1, b.lat1)});
+  const viewBox = () => S.frame ? clipBox(S.frame.geo, regionBox()) : regionBox();       // 실제로 그리는 영역: 자료 영역 ∩ 보는 범위
   const geoOf = m => ({lon0: m.lon0, lon1: m.lon1, lat0: m.lat0, lat1: m.lat1});
   const within = (g, lo, la) => [(lo - g.lon0) / (g.lon1 - g.lon0), (g.lat0 - la) / (g.lat0 - g.lat1)];       // 자료 영역 안의 위치 0~1
   const lon = fx => S.geo.lon0 + fx * (S.geo.lon1 - S.geo.lon0), lat = fy => S.geo.lat0 - fy * (S.geo.lat0 - S.geo.lat1);
@@ -214,6 +218,7 @@
         <div class="w3b-tag" id="w3bTag"></div><div class="w3d-status" id="w3bStatus" role="status"></div></div>
       <div class="w3d-controls">${seg('w3bWinds', '유선(hPa)', WINDS.map((w, i) => `<button type="button" data-wind="${i}">${w.name}</button>`).join('') + '<button type="button" data-wind="-1">끔</button>')}
         ${seg('w3bViews', '시점', Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-view="${k}">${v[0]}</button>`).join(''))}
+        ${seg('w3bRegions', '범위', Object.entries(REGIONS).map(([k, v]) => `<button type="button" data-region="${k}">${v.name}</button>`).join(''))}
         ${seg('w3bPalettes', '구름 색', Object.entries(PALETTES).map(([k, v]) => `<button type="button" data-palette="${k}">${v.name}</button>`).join(''))}
         <div class="w3b-scale" id="w3bScale"></div>
         <div class="w3d-grp w3b-focus"><label class="w3d-lab" for="w3bFocus">고도 강조</label><input type="range" id="w3bFocus" min="0" max="12" step="0.5" value="0"><output id="w3bFocusOut">끔</output></div><div class="w3b-key" id="w3bKey"></div></div>
@@ -221,12 +226,13 @@
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
       <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${LABEL[m]} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
-      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(전구 모델 약 22배, 국지 약 11배). 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
+      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(남한 약 11배, 한반도 전체 약 22배). 세 모델은 같은 범위와 배율로 그립니다. 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
     $('w3bFocus').oninput = e => { const v = +e.target.value; S.focus = v || -1; $('w3bFocusOut').textContent = v ? `${v.toFixed(1)}km` : '끔'; drawSections(); request(); };
     on('[data-palette]', b => { S.palette = b.dataset.palette; syncUI(); if (S.frame) drawSections(); request(); });
+    on('[data-region]', b => { if (S.region === b.dataset.region) return; S.region = b.dataset.region; aim(); resetWind(); syncUI(); if (S.frame) drawSections(); request(); });
     on('[data-view]', b => { [, S.yaw, S.pitch] = VIEWS[b.dataset.view]; request(); });
     $('w3bRun').onchange = e => selectModel(S.model, e.target.value);
     $('w3bStep').oninput = e => goStep(+e.target.value);
@@ -244,6 +250,7 @@
       const i = +b.dataset.wind; b.classList.toggle('on', i === S.wind); b.setAttribute('aria-pressed', i === S.wind);
       b.disabled = i >= 0 && !!f && !f.winds[WINDS[i].level];
     });
+    S.root.querySelectorAll('[data-region]').forEach(b => { const on = b.dataset.region === S.region; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     S.root.querySelectorAll('[data-palette]').forEach(b => { const on = b.dataset.palette === S.palette; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const pct = km => (km / TOP_KM * 100).toFixed(1), stops = PALETTES[S.palette].stops, [e1, e2] = LAYER_EDGES;
     $('w3bScale').innerHTML = stops ? `<span>0km</span><i style="background:linear-gradient(90deg,${stops.map(([km, c]) => `rgb(${c}) ${pct(km)}%`)})">${
@@ -270,10 +277,11 @@
     $('w3bStep').max = steps().length - 1;
     await showStep(nearestStep(S.meta, keep));
   }
-  /** 자료 영역에 맞춰 화면 중심과 거리를 옮긴다 (국지는 남한 주변만 있으므로 가까이) */
-  function aim(g) {
-    const [a, b] = [fx(g.lon0) * S.W, fx(g.lon1) * S.W], [c, d] = [fy(g.lat0) * S.H, fy(g.lat1) * S.H];
-    S.target = [(a + b) / 2, 2.5 * tall(), (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H); paintGround();
+  /** 보는 범위에 맞춰 화면 중심과 거리를 정한다. 모델을 바꿀 때는 부르지 않아 돌리고 확대한 시점이 그대로 남는다 */
+  function aim() {
+    const g = regionBox(), [a, b] = [fx(g.lon0) * S.W, fx(g.lon1) * S.W], [c, d] = [fy(g.lat0) * S.H, fy(g.lat1) * S.H];
+    S.target = [(a + b) / 2, 2.5 * tall(), (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H);
+    const el = $('w3bLat'); el.min = Math.max(32, g.lat1); el.max = Math.min(43, g.lat0); S.lat = clamp(S.lat, +el.min, +el.max); el.value = S.lat; paintGround();
   }
   function goStep(i) { const list = steps(); if (list.length) return showStep(list[clamp(i, 0, list.length - 1)]); }
   async function showStep(step) {
@@ -282,7 +290,7 @@
     if (!S.frame) setStatus('층별 자료를 불러오는 중…');
     try {
       const f = await getFrame(S.model, meta, step); if (token !== S.token) return;
-      const moved = !S.frame || S.frame.geo.lon0 !== f.geo.lon0; S.frame = f; if (moved) aim(f.geo); setStatus(''); upload(); resetWind(); syncUI(); drawSections(); request();
+      const moved = !S.frame || S.frame.geo.lon0 !== f.geo.lon0; S.frame = f; if (moved) paintGround(); setStatus(''); upload(); resetWind(); syncUI(); drawSections(); request();
       const next = steps()[stepIndex() + 1]; if (next !== undefined) getFrame(S.model, meta, next).catch(() => {});
     } catch (e) { if (token === S.token) { stopPlay(); setStatus(e.message, true); } }
   }
@@ -309,8 +317,8 @@
     for (const f of S.coast.features) for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
       x.beginPath(); line.forEach(([lo, la], i) => x[i ? 'lineTo' : 'moveTo'](fx(lo) * w, fy(la) * h)); x.stroke();
     }
-    if (S.frame && S.frame.geo.lon0 > S.geo.lon0) {             // 일부 영역만 있는 모델의 자료 범위
-      const g = S.frame.geo; x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.6; x.setLineDash([3, 5]);
+    const g = viewBox(); if (g.lon0 > S.geo.lon0) {             // 구름을 그리는 범위
+      x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.6; x.setLineDash([3, 5]);
       x.strokeRect(fx(g.lon0) * w, fy(g.lat0) * h, (fx(g.lon1) - fx(g.lon0)) * w, (fy(g.lat1) - fy(g.lat0)) * h); x.lineWidth = 2;
     }
     x.strokeStyle = '#fff'; x.setLineDash([10, 7]); x.beginPath(); x.moveTo(0, fy(S.lat) * h); x.lineTo(w, fy(S.lat) * h); x.stroke(); x.setLineDash([]);
@@ -321,12 +329,12 @@
   const VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
   const fragment = (w, h) => `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D, L; uniform vec4 Q; uniform vec3 P[${TINT_N}]; out vec4 o;
+uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D, L; uniform vec4 Q, N; uniform vec3 P[${TINT_N}]; out vec4 o;
 #define B vec3(${w.toFixed(4)}, ${TOP_KM.toFixed(1)} * L, ${h.toFixed(4)})
 float ground(vec2 p) { return texture(E, p / B.xz).r * L; }
 vec2 area(vec2 p) { return (p - Q.xy) * Q.zw; }           // 자료 영역 안의 위치
 float ext(vec3 p) {
-  vec2 a = area(p.xz); if (min(a.x, a.y) < 0. || max(a.x, a.y) > 1.) return 0.;
+  vec2 a = area(p.xz); if (min(a.x, a.y) < 0. || max(a.x, a.y) > 1. || p.x < N.x || p.z < N.y || p.x > N.z || p.z > N.w) return 0.;   // N: 그리는 범위
   float v = texture(V, vec3(a, p.y / B.y)).r; return v * v * 80.;
 }
 vec3 tint(float km) { float x = clamp(km / ${TOP_KM.toFixed(1)}, 0., 1.) * ${(TINT_N - 1).toFixed(1)}; int i = min(${TINT_N - 2}, int(x)); return mix(P[i], P[i + 1], x - float(i)); }
@@ -371,7 +379,7 @@ void main() {
       gl.attachShader(p, sh);
     }
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
-    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDPQL'].map(k => [k, gl.getUniformLocation(p, k)]));
+    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDPQLN'].map(k => [k, gl.getUniformLocation(p, k)]));
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     [gl.TEXTURE_3D, gl.TEXTURE_2D, gl.TEXTURE_2D, gl.TEXTURE_2D].forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(t, gl.createTexture());
@@ -404,6 +412,7 @@ void main() {
     if (gl) {
       c.width = Math.max(1, w * k | 0); c.height = Math.max(1, h * k | 0); gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); if (S.frame) { const g = S.frame.geo, x0 = fx(g.lon0) * S.W, z0 = fy(g.lat0) * S.H; gl.uniform4f(S.u.Q, x0, z0, 1 / (fx(g.lon1) * S.W - x0), 1 / (fy(g.lat1) * S.H - z0)); }
+      { const g = viewBox(); gl.uniform4f(S.u.N, fx(g.lon0) * S.W, fy(g.lat0) * S.H, fx(g.lon1) * S.W, fy(g.lat1) * S.H); }
       gl.uniform1f(S.u.L, tall()); gl.uniform1f(S.u.F, S.focus); gl.uniform1f(S.u.D, thickShade());
       gl.uniform3fv(S.u.P, Array.from({length: TINT_N}, (_, i) => cloudColor(i * TOP_KM / (TINT_N - 1), S.palette)).flat().map(v => v / 255));
       if (S.frame) gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -418,21 +427,22 @@ void main() {
   // ── 바람 유선 ──
   const windField = () => S.wind >= 0 && S.frame ? S.frame.winds[WINDS[S.wind].level] : null;
   function spawn(p) {
-    const g = S.frame.geo; p.lo = g.lon0 + 0.1 + Math.random() * (g.lon1 - g.lon0 - 0.2); p.la = g.lat1 + 0.1 + Math.random() * (g.lat0 - g.lat1 - 0.2);
+    const g = viewBox(); p.lo = g.lon0 + 0.1 + Math.random() * (g.lon1 - g.lon0 - 0.2); p.la = g.lat1 + 0.1 + Math.random() * (g.lat0 - g.lat1 - 0.2);
     p.age = 0; p.life = 3.5 + Math.random() * 3.5; p.trail = []; p.speed = 0;
   }
   function resetWind() {
     S.particles = []; if (!windField()) { request(); return; }
-    for (let i = $('w3bStage').clientWidth < 700 ? 760 : 1500; i--;) { const p = {}; spawn(p); p.age = Math.random() * p.life; S.particles.push(p); }
+    const g = viewBox(), q = regionBox(), part = (g.lon1 - g.lon0) * (g.lat0 - g.lat1) / ((q.lon1 - q.lon0) * (q.lat0 - q.lat1));   // 자료가 일부뿐이면 유선도 그만큼만
+    for (let i = ($('w3bStage').clientWidth < 700 ? 760 : 1500) * part | 0; i--;) { const p = {}; spawn(p); p.age = Math.random() * p.life; S.particles.push(p); }
     for (let i = 0; i < 70; i++) stepWind();
     request();
   }
   function stepWind() {
     const f = windField(), w = WINDS[S.wind]; if (!f) return;
-    const km = w.level ? S.frame.windKm[w.level] : 0, g = S.frame.geo, slow = Math.min(1, (g.lon1 - g.lon0) / 10);   // 가까이 보는 국지는 화면 속도를 맞춘다
+    const km = w.level ? S.frame.windKm[w.level] : 0, g = viewBox(), slow = S.region === 'near' ? 0.6 : 1;   // 가까이 볼 때 화면 속도를 맞춘다
     for (const p of S.particles) {
       p.age += STEP;
-      const at = within(g, p.lo, p.la), ground = elev(p.lo, p.la), u = sample(f[0], f[0].nx, f[0].ny, ...at), v = sample(f[1], f[1].nx, f[1].ny, ...at);
+      const at = within(S.frame.geo, p.lo, p.la), ground = elev(p.lo, p.la), u = sample(f[0], f[0].nx, f[0].ny, ...at), v = sample(f[1], f[1].nx, f[1].ny, ...at);
       if (p.age > p.life || p.lo < g.lon0 || p.lo > g.lon1 || p.la < g.lat1 || p.la > g.lat0 || (w.level && ground > km) || !Number.isFinite(u + v)) { spawn(p); continue; }
       [p.lo, p.la, p.speed] = advect(p.lo, p.la, u, v, STEP * slow, w);
       p.trail.push(fx(p.lo) * S.W, (w.level ? km : elev(p.lo, p.la) + 0.12) * tall(), fy(p.la) * S.H);
@@ -498,7 +508,7 @@ void main() {
     c.width = w * r; c.height = h * r; const x = c.getContext('2d'); x.scale(r, r);
     const L = 40, T = 10, B = 150, pw = w - L - 4, y = z => B - (B - T) * z / TOP_KM, gr = x.createLinearGradient(0, T, 0, B);
     gr.addColorStop(0, '#1b3d57'); gr.addColorStop(1, '#5d8ba3'); x.fillStyle = gr; x.fillRect(L, T, pw, B - T); x.font = '13px system-ui, sans-serif';
-    const row = f ? within(f.geo, f.geo.lon0, S.lat)[1] : 0, x0 = f ? L + fx(f.geo.lon0) * pw : L, x1 = f ? L + fx(f.geo.lon1) * pw : L + pw;
+    const box = regionBox(), sx = lo => (lo - box.lon0) / (box.lon1 - box.lon0), row = f ? within(f.geo, f.geo.lon0, S.lat)[1] : 0, x0 = f ? L + sx(f.geo.lon0) * pw : L, x1 = f ? L + sx(f.geo.lon1) * pw : L + pw;
     if (f && (row < 0 || row > 1)) { x.fillStyle = '#fff'; x.fillText('이 위도에는 자료가 없습니다', L + 10, T + 24); }
     else if (f) {
       const o = host.document.createElement('canvas'); o.width = f.nx * 2; o.height = NZ; const ox = o.getContext('2d'), im = ox.createImageData(o.width, NZ), n = f.nx * f.ny, tints = Array.from({length: NZ}, (_, k) => cloudColor((k + 0.5) * DZ, S.palette));
@@ -511,15 +521,16 @@ void main() {
           im.data[q + 3] = 255 * (1 - Math.exp(-v * v * 80 * 0.8 * focusWeight((k + 0.5) * DZ, S.focus)));
         }
       }
-      ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, x0, T, x1 - x0, B - T);
+      x.save(); x.beginPath(); x.rect(L, T, pw, B - T); x.clip(); ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, x0, T, x1 - x0, B - T);
       x.strokeStyle = 'rgba(255,255,255,.35)'; x.setLineDash([2, 5]); for (const z of f.heights) if (z < TOP_KM) { x.beginPath(); x.moveTo(x0, y(z)); x.lineTo(x1, y(z)); x.stroke(); } x.setLineDash([]);
       if (x1 - x0 < pw - 2) { x.fillStyle = 'rgba(15,27,45,.55)'; x.fillRect(L, T, x0 - L, B - T); x.fillRect(x1, T, L + pw - x1, B - T); }
+      x.restore();
     } else { x.fillStyle = '#fff'; x.fillText(text, L + 10, T + 24); }
-    x.fillStyle = '#2f3a2c'; for (let i = 0; i < pw; i += 2) { const e = elev(lon(i / pw), S.lat); if (e > 0.002) x.fillRect(L + i, y(e) - 1.5, 2.4, B - y(e) + 1.5); }
+    x.fillStyle = '#2f3a2c'; for (let i = 0; i < pw; i += 2) { const e = elev(box.lon0 + i / pw * (box.lon1 - box.lon0), S.lat); if (e > 0.002) x.fillRect(L + i, y(e) - 1.5, 2.4, B - y(e) + 1.5); }
     x.fillStyle = '#334155'; x.textAlign = 'right'; for (const z of [0, 4, 8, 12]) x.fillText(z + 'km', L - 5, y(z) + (z === 12 ? 9 : 4));
     x.textAlign = 'center'; let last = -99;
-    for (const [name, lo, la] of CITIES) if (Math.abs(la - S.lat) < 0.4) {
-      const q = L + fx(lo) * pw; x.fillStyle = 'rgba(255,255,255,.65)'; x.fillRect(q, T, 1, B - T); if (q - last > 32) { x.fillStyle = '#334155'; x.fillText(name, q, B + 18); last = q; }
+    for (const [name, lo, la] of CITIES) if (Math.abs(la - S.lat) < 0.4 && sx(lo) >= 0 && sx(lo) <= 1) {
+      const q = L + sx(lo) * pw; x.fillStyle = 'rgba(255,255,255,.65)'; x.fillRect(q, T, 1, B - T); if (q - last > 32) { x.fillStyle = '#334155'; x.fillText(name, q, B + 18); last = q; }
     }
   }
 
@@ -558,7 +569,7 @@ void main() {
     const c = $('w3bGL');
     c.addEventListener('webglcontextlost', e => { e.preventDefault(); S.gl = null; stopLoop(); setStatus('그래픽 자원을 다시 준비하는 중…'); });
     c.addEventListener('webglcontextrestored', () => { try { initGL(); paintGround(); upload(); setStatus(''); request(); } catch (e) { setStatus('3D 장면을 다시 그리지 못했습니다.', true); } });
-    paintGround();
+    aim();
     host.document.addEventListener('visibilitychange', () => { if (host.document.hidden) { stopLoop(); stopPlay(); } else request(); });
     if (host.ResizeObserver) new host.ResizeObserver(() => { if (S.active && S.frame) { drawSections(); request(); } }).observe($('w3bStage'));
     await selectModel(first);
@@ -568,7 +579,7 @@ void main() {
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
   const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, thickness, focusWeight, speedClass, speedLegend,
-    kst, runEpoch, nearestStep, checkIndex, checkMeta, constants: {NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
+    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, constants: {REGIONS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
 })(typeof window === 'undefined' ? globalThis : window);

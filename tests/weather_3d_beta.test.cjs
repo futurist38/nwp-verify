@@ -95,3 +95,13 @@ test('배선: α 옆에 β 탭, 외부 주소 없음, 예시 자료 없음, 떠�
   assert.ok(html.indexOf('weather-3d-beta.js') < html.indexOf('app.js')); assert.match(app, /Weather3DBeta\.activate\(\)/); assert.match(app, /Weather3DBeta\.deactivate\(\)/);
   assert.match(app, /"tab-3db": \["w3bPrev", "w3bNext"\]/); for (const line of src.slice(src.indexOf('#version 300 es\nprecision'), src.indexOf('function initGL')).split('\n')) assert.doesNotMatch(line, /uniform[^\n]*\/\//, '셰이더 선언 줄에 주석 금지'); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
 });
+
+test('보는 범위는 모델이 아니라 범위 단추로만 정해진다', () => {
+  const {REGIONS} = B.constants, src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../site/weather-3d-beta.js'), 'utf8');
+  assert.deepEqual(Object.keys(REGIONS), ['near', 'wide']); assert.equal(B._state.region, 'near');
+  assert.deepEqual(B.clipBox({lon0: 120, lon1: 135, lat0: 44, lat1: 31}, REGIONS.near.box), REGIONS.near.box);
+  assert.deepEqual(B.clipBox(REGIONS.near.box, {lon0: 120, lon1: 135, lat0: 44, lat1: 31}), REGIONS.near.box);
+  const body = src.slice(src.indexOf('  function aim('), src.indexOf('  function goStep('));
+  assert.ok(!/S\.frame|S\.model/.test(body), '시점이 모델에 따라 달라지면 안 된다');
+  assert.equal(src.match(/\baim\(\)/g).length, 3, '처음 열 때와 범위를 바꿀 때만 시점을 옮긴다');   // 정의 + 두 곳
+});
