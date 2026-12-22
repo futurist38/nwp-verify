@@ -19,7 +19,7 @@ from verify_high_cloud import LAT, LON, binner, cg, corr, out, score, sess  # no
 
 WORK = Path("vct")
 day = lambda y, m, d, n, step: [(dt.date(y, m, d) + dt.timedelta(days=step * i)).strftime("%Y%m%d00") for i in range(n)]
-SEASONS = {"겨울": (day(2026, 11, 23, 15, 2), (3, 27)), "여름": (day(2026, 7, 3, 8, 5), (3, 6, 27, 30)), "가을": (day(2026, 10, 2, 7, 4), (3, 27)), "봄": (day(2026, 4, 3, 7, 4), (3, 27))}
+SEASONS = {"겨울": (day(2026, 11, 23, 15, 2), (3, 27)), "여름": (day(2026, 7, 3, 8, 5), (3, 6, 27, 30)), "가을": (day(2026, 10, 2, 7, 4), (3, 27))}   # 기상청 예보는 최근 180일만 조회돼 봄은 없다
 MULT = (.25, .5, 1, 2, 4, 8)
 MODELS = ("KIML", "KIM", "GFS")
 alb = lambda t: .15 * t / (2 + .15 * t)
@@ -86,7 +86,7 @@ def gfs(run, st, ex):
     r.raise_for_status()
     rows = [x.split(":") for x in r.text.strip().splitlines()]
     want = [((w[3], int(w[4][:-3])), int(w[1]), int(rows[i + 1][1]) - 1) for i, w in enumerate(rows)
-            if w[3] in ("TCDC", "CLWMR", "ICMR", "SNMR") and w[4].endswith(" mb") and w[4][:-3].isdigit() and int(w[4][:-3]) in cg.GFS_LEVELS]
+            if w[3] in ("TCDC", "CLMR", "ICMR", "SNMR") and w[4].endswith(" mb") and w[4][:-3].isdigit() and int(w[4][:-3]) in cg.GFS_LEVELS]
 
     def one(q):
         for t in range(3):
@@ -99,11 +99,11 @@ def gfs(run, st, ex):
         ec.codes_release(m)
         return q[0], np.maximum(v, 0)
     f = dict(ex.map(one, want))
-    lv = sorted({q[1] for q in f if q[0] == "CLWMR"}, reverse=True)
+    lv = sorted({q[1] for q in f if q[0] == "CLMR"}, reverse=True)
     if len(lv) < 15:
         raise ValueError(f"GFS 층 부족 {lv}")
     dp, z, mean = layers(lv), np.zeros((25, 25)), binner(*np.meshgrid(LON, LAT))
-    tau = sum((f["CLWMR", p] * 150 + f.get(("ICMR", p), z) * 37.5) * dp[p] / 9.80665 for p in lv)
+    tau = sum((f["CLMR", p] * 150 + f.get(("ICMR", p), z) * 37.5) * dp[p] / 9.80665 for p in lv)
     snow = sum(f.get(("SNMR", p), z) * 12.5 * dp[p] / 9.80665 for p in lv)
     top = np.max([f["TCDC", p] for p in cg.GFS_LEVELS if ("TCDC", p) in f], 0) / 100
     o = pack(tau, mean)
