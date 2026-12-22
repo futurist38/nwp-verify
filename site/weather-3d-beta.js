@@ -22,9 +22,15 @@
   ];
   const WIND_COLORS = ['226,242,255', '255,255,255', '255,236,150', '255,176,96'];
   const TRAIL = 64, STEP = 0.025;
-  // 구름 색: 색상은 높이, 진하기는 두께. 경계는 기상청 층 구분 680·440hPa 의 표준대기 높이(약 3.2·6.5km)
-  const CLOUDS = [{name: '하층', range: '3km 아래', rgb: [255, 190, 152]}, {name: '중층', range: '3~6.5km', rgb: [186, 160, 255]}, {name: '상층', range: '6.5km 위', rgb: [176, 236, 255]}];
-  const EDGE = [[2.7, 3.7], [6, 7]];
+  // 구름 색: 높이를 연속 그라데이션으로(0·3·6·9·12km), 두께는 진하기로. 겹쳐 비칠 때 두 높이의 중간색이 나오도록
+  // 색상환을 돌지 않는 배열만 쓴다 (층마다 딴 색이면 겹친 곳에 없는 색이 생긴다)
+  const PALETTES = {
+    dusk: {name: '노을', stops: [[236, 142, 100], [246, 184, 150], [250, 220, 204], [238, 238, 248], [206, 230, 255]]},
+    mono: {name: '농담', stops: [[84, 116, 160], [122, 152, 190], [166, 190, 218], [212, 227, 241], [255, 255, 255]]},
+    plasma: {name: '플라스마', stops: [[122, 78, 176], [196, 84, 152], [240, 122, 108], [252, 184, 118], [255, 240, 196]]},
+    white: {name: '흰색', stops: null}
+  };
+  const FOCUS_HALF = 1.2;                          // 고도 강조: 고른 높이 ±1.2km 만 또렷하게
 
   // ── 순수 계산 ──
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -95,12 +101,14 @@
     }
     return {vol, tau, nx, ny, levels, heights: Array.from(mean, v => v / Math.max(1, n - missing)), missing: missing / n};
   }
-  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  /** 높이(km) → 구름 색 [r,g,b]. 층 경계에서만 부드럽게 섞는다 (셰이더의 tint 와 같은 식) */
-  function cloudColor(km) {
-    const m = smooth(...EDGE[0], km), h = smooth(...EDGE[1], km);
-    return CLOUDS[0].rgb.map((v, i) => (v + (CLOUDS[1].rgb[i] - v) * m) * (1 - h) + CLOUDS[2].rgb[i] * h);
+  /** 높이(km) → 구름 색 [r,g,b] (셰이더의 tint 와 같은 식) */
+  function cloudColor(km, palette) {
+    const st = PALETTES[palette].stops; if (!st) return [255, 255, 255];
+    const x = clamp(km / TOP_KM, 0, 1) * (st.length - 1), i = Math.min(st.length - 2, x | 0);
+    return st[i].map((v, k) => v + (st[i + 1][k] - v) * (x - i));
   }
+  /** 고도 강조 가중치: 고른 높이에서 1, 벗어나면 0.12 까지 흐려진다 */
+  const focusWeight = (km, focus) => focus < 0 ? 1 : 1 - 0.88 * clamp((Math.abs(km - focus) - FOCUS_HALF) / 0.6, 0, 1);
   /** 입자 이류. 약한 바람도 보이게 속도 차를 줄인다(색은 실제 풍속) */
   function advect(lon, lat, u, v, dt, wind) {
     const sp = Math.hypot(u, v), k = wind.k * dt * Math.min(2.2, (wind.lim[1] / Math.max(1, sp)) ** 0.45);
@@ -132,7 +140,7 @@
 
   // ── 상태 ──
   const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'KIM', run: null, meta: null, step: 0,
-    frame: null, wind: 0, tint: true, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
+    frame: null, wind: 0, palette: 'dusk', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
   const lon = fx => S.geo.lon0 + fx * (S.geo.lon1 - S.geo.lon0), lat = fy => S.geo.lat0 - fy * (S.geo.lat0 - S.geo.lat1);
@@ -183,8 +191,9 @@
         <div class="w3b-tag" id="w3bTag"></div><div class="w3d-status" id="w3bStatus" role="status"></div></div>
       <div class="w3d-controls">${seg('w3bWinds', '유선(hPa)', WINDS.map((w, i) => `<button type="button" data-wind="${i}">${w.name}</button>`).join('') + '<button type="button" data-wind="-1">끔</button>')}
         ${seg('w3bViews', '시점', Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-view="${k}">${v[0]}</button>`).join(''))}
-        ${seg('w3bTints', '구름 색', '<button type="button" data-tint="1">고도별</button><button type="button" data-tint="0">흰색</button>')}
-        <div class="w3b-key" id="w3bCloudKey"></div><div class="w3b-key" id="w3bKey"></div></div>
+        ${seg('w3bPalettes', '구름 색', Object.entries(PALETTES).map(([k, v]) => `<button type="button" data-palette="${k}">${v.name}</button>`).join(''))}
+        <div class="w3b-scale" id="w3bScale"></div>
+        <div class="w3d-grp w3b-focus"><label class="w3d-lab" for="w3bFocus">고도 강조</label><input type="range" id="w3bFocus" min="0" max="12" step="0.5" value="0"><output id="w3bFocusOut">끔</output></div><div class="w3b-key" id="w3bKey"></div></div>
       <p class="w3b-note" id="w3bNote"></p>
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
@@ -193,7 +202,8 @@
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
-    on('[data-tint]', b => { S.tint = b.dataset.tint === '1'; syncUI(); if (S.frame) drawSections(); request(); });
+    $('w3bFocus').oninput = e => { const v = +e.target.value; S.focus = v || -1; $('w3bFocusOut').textContent = v ? `${v.toFixed(1)}km` : '끔'; drawSections(); request(); };
+    on('[data-palette]', b => { S.palette = b.dataset.palette; syncUI(); if (S.frame) drawSections(); request(); });
     on('[data-view]', b => { [, S.yaw, S.pitch] = VIEWS[b.dataset.view]; request(); });
     $('w3bRun').onchange = e => selectModel(S.model, e.target.value);
     $('w3bStep').oninput = e => goStep(+e.target.value);
@@ -211,8 +221,9 @@
       const i = +b.dataset.wind; b.classList.toggle('on', i === S.wind); b.setAttribute('aria-pressed', i === S.wind);
       b.disabled = i >= 0 && !!f && !f.winds[WINDS[i].level];
     });
-    S.root.querySelectorAll('[data-tint]').forEach(b => { const on = (b.dataset.tint === '1') === S.tint; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    $('w3bCloudKey').innerHTML = S.tint ? CLOUDS.map(c => `<span><i class="w3b-cloud" style="background:rgb(${c.rgb})"></i>${c.name} (${c.range})</span>`).join('') : '';
+    S.root.querySelectorAll('[data-palette]').forEach(b => { const on = b.dataset.palette === S.palette; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const st = PALETTES[S.palette].stops;
+    $('w3bScale').innerHTML = st ? `<span>구름 높이 0km</span><i style="background:linear-gradient(90deg,${st.map(c => `rgb(${c})`)})"></i><span>12km</span>` : '';
     if (!f) return;
     const kim = f.model === 'KIM', hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
     $('w3bTag').textContent = `${kim ? 'KIM 전구 층별 운량' : 'GFS 층별 구름물'}${alt}`;
@@ -274,14 +285,14 @@
 
   // ── WebGL2 볼륨 ──
   const VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
-  const glsl = i => `vec3(${CLOUDS[i].rgb.map(v => (v / 255).toFixed(4)).join(', ')})`;
   const fragment = (w, h) => `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, K; out vec4 o;
+uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F; uniform vec3 P[5]; out vec4 o;
 const vec3 B = vec3(${w.toFixed(4)}, ${(TOP_KM * EX).toFixed(4)}, ${h.toFixed(4)});
 float ground(vec2 p) { return texture(E, p / B.xz).r * ${EX.toFixed(3)}; }
 float ext(vec3 p) { float v = texture(V, vec3(p.x / B.x, p.z / B.z, p.y / B.y)).r; return v * v * 80.; }
-vec3 tint(float km) { return mix(mix(${glsl(0)}, ${glsl(1)}, smoothstep(${EDGE[0].map(v => v.toFixed(1)).join(', ')}, km)), ${glsl(2)}, smoothstep(${EDGE[1].map(v => v.toFixed(1)).join(', ')}, km)); }
+vec3 tint(float km) { float x = clamp(km / ${TOP_KM.toFixed(1)}, 0., 1.) * 4.; int i = min(3, int(x)); return mix(P[i], P[i + 1], x - float(i)); }
+float focus(float km) { return F < 0. ? 1. : 1. - .88 * clamp((abs(km - F) - ${FOCUS_HALF.toFixed(1)}) / .6, 0., 1.); }
 void main() {
   vec2 q = (gl_FragCoord.xy * 2. - R) / R.y; vec3 r = normalize(X * q.x * .42 + Y * q.y * .42 + Z);
   vec3 a = (vec3(0) - O) / r, b = (B - O) / r, n = min(a, b), f = max(a, b);
@@ -294,11 +305,11 @@ void main() {
       float l = t - s, h = t; for (int k = 0; k < 5; k++) { float c = (l + h) * .5; vec3 e = O + r * c; if (e.y <= ground(e.xz)) h = c; else l = c; }
       t = h; hit = true; break;
     }
-    float v = ext(p);
+    float km = p.y / ${EX.toFixed(3)}, v = ext(p) * focus(km);
     if (v > .03) {
       float al = 1. - exp(-v * .16 * s / ${EX.toFixed(3)});
       float thick = smoothstep(3., 22., texture(T, p.xz / B.xz).r * 60.);
-      vec3 c = K > .5 ? tint(p.y / ${EX.toFixed(3)}) * mix(1., .8, thick) : mix(vec3(1), vec3(.45, .49, .57), thick);
+      vec3 c = tint(km) * mix(vec3(1), vec3(.62, .65, .71), thick);
       c *= mix(1.12, .72, 1. - exp(-ext(p + vec3(-.06, .11, -.05)) * .16)) * M;
       C += (1. - A) * al * c; A += (1. - A) * al; if (A > .985) break;
     }
@@ -318,7 +329,7 @@ void main() {
       gl.attachShader(p, sh);
     }
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
-    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMK'].map(k => [k, gl.getUniformLocation(p, k)]));
+    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFP'].map(k => [k, gl.getUniformLocation(p, k)]));
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     [gl.TEXTURE_3D, gl.TEXTURE_2D, gl.TEXTURE_2D, gl.TEXTURE_2D].forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(t, gl.createTexture());
@@ -350,7 +361,8 @@ void main() {
     camera(); const {w, h, O, X, Y, Z} = S.cam, gl = S.gl, c = $('w3bGL'), k = Math.min(host.devicePixelRatio || 1, 1.5) * (S.pointers.size ? 0.5 : 0.85);
     if (gl) {
       c.width = Math.max(1, w * k | 0); c.height = Math.max(1, h * k | 0); gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); gl.uniform1f(S.u.K, S.tint ? 1 : 0);
+      gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); gl.uniform1f(S.u.F, S.focus);
+      gl.uniform3fv(S.u.P, [0, 3, 6, 9, 12].flatMap(km => cloudColor(km, S.palette)).map(v => v / 255));
       if (S.frame) gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     const put = [];
@@ -444,14 +456,14 @@ void main() {
     const L = 40, T = 10, B = 150, pw = w - L - 4, y = z => B - (B - T) * z / TOP_KM, gr = x.createLinearGradient(0, T, 0, B), row = fy(S.lat);
     gr.addColorStop(0, '#1b3d57'); gr.addColorStop(1, '#5d8ba3'); x.fillStyle = gr; x.fillRect(L, T, pw, B - T); x.font = '13px system-ui, sans-serif';
     if (f) {
-      const o = host.document.createElement('canvas'); o.width = f.nx * 2; o.height = NZ; const ox = o.getContext('2d'), im = ox.createImageData(o.width, NZ), n = f.nx * f.ny, tints = Array.from({length: NZ}, (_, k) => cloudColor((k + 0.5) * DZ));
+      const o = host.document.createElement('canvas'); o.width = f.nx * 2; o.height = NZ; const ox = o.getContext('2d'), im = ox.createImageData(o.width, NZ), n = f.nx * f.ny, tints = Array.from({length: NZ}, (_, k) => cloudColor((k + 0.5) * DZ, S.palette));
       for (let i = 0; i < o.width; i++) {
         const u = i / (o.width - 1), d = clamp((sample(f.tau, f.nx, f.ny, u, row) - 3) / 19, 0, 1);
         for (let k = 0; k < NZ; k++) {
           const v = sample(f.vol.subarray(k * n, (k + 1) * n), f.nx, f.ny, u, row) / 255, q = ((NZ - 1 - k) * o.width + i) * 4;
-          const c = S.tint ? tints[k] : [255, 255, 255], dim = S.tint ? 0.2 : 0.44;
+          const c = tints[k], dim = 0.34;
           for (let n3 = 0; n3 < 3; n3++) im.data[q + n3] = c[n3] * (1 - dim * d);
-          im.data[q + 3] = 255 * (1 - Math.exp(-v * v * 80 * 0.8));
+          im.data[q + 3] = 255 * (1 - Math.exp(-v * v * 80 * 0.8 * focusWeight((k + 0.5) * DZ, S.focus)));
         }
       }
       ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, L, T, pw, B - T);
@@ -509,8 +521,8 @@ void main() {
   function activate() { S.active = true; if (!S.mounted) return mount(); request(); }
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
-  const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, speedClass, speedLegend,
-    kst, runEpoch, nearestStep, checkIndex, checkMeta, constants: {NZ, TOP_KM, WINDS, CLOUDS, MODELS, CITIES, VIEWS}, _state: S};
+  const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, focusWeight, speedClass, speedLegend,
+    kst, runEpoch, nearestStep, checkIndex, checkMeta, constants: {NZ, TOP_KM, WINDS, PALETTES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
 })(typeof window === 'undefined' ? globalThis : window);

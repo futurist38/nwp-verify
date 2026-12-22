@@ -54,11 +54,13 @@ test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한
   assert.ok(lo > 127 && la < 37); near(sp, 14.142, 1e-3); assert.equal(B.speedClass(sp, w.lim), 3); assert.equal(B.speedClass(3, w.lim), 0);
 });
 
-test('구름 색: 층마다 뚜렷이 다르고, 경계에서만 섞인다', () => {
-  const {CLOUDS} = B.constants, d = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
-  assert.deepEqual([1, 5, 9].map(km => B.cloudColor(km)), CLOUDS.map(c => c.rgb));
-  for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) assert.ok(d(CLOUDS[a].rgb, CLOUDS[b].rgb) > 75);
-  const edge = B.cloudColor(3.2); assert.ok(d(edge, CLOUDS[0].rgb) > 20 && d(edge, CLOUDS[1].rgb) > 20);
+test('구름 색: 높이에 따라 끊김 없이 이어지고, 고도 강조는 고른 높이만 남긴다', () => {
+  for (const [key, {stops}] of Object.entries(B.constants.PALETTES)) {
+    if (!stops) { assert.deepEqual(B.cloudColor(5, key), [255, 255, 255]); continue; }
+    assert.equal(stops.length, 5); assert.deepEqual(B.cloudColor(0, key), stops[0]); assert.deepEqual(B.cloudColor(12, key), stops[4]);
+    for (let km = 0; km < 12; km += 0.1) assert.ok(Math.hypot(...B.cloudColor(km + 0.1, key).map((v, i) => v - B.cloudColor(km, key)[i])) < 4, `${key} ${km}`);
+  }
+  assert.equal(B.focusWeight(9, -1), 1); assert.equal(B.focusWeight(3, 3), 1); near(B.focusWeight(9, 3), 0.12, 1e-9);
 });
 
 test('목록·경로 검증과 같은 유효시각 찾기', () => {
