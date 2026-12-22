@@ -54,6 +54,13 @@ test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한
   assert.ok(lo > 127 && la < 37); near(sp, 14.142, 1e-3); assert.equal(B.speedClass(sp, w.lim), 3); assert.equal(B.speedClass(3, w.lim), 0);
 });
 
+test('구름 색: 층마다 뚜렷이 다르고, 경계에서만 섞인다', () => {
+  const {CLOUDS} = B.constants, d = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  assert.deepEqual([1, 5, 9].map(km => B.cloudColor(km)), CLOUDS.map(c => c.rgb));
+  for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) assert.ok(d(CLOUDS[a].rgb, CLOUDS[b].rgb) > 75);
+  const edge = B.cloudColor(3.2); assert.ok(d(edge, CLOUDS[0].rgb) > 20 && d(edge, CLOUDS[1].rgb) > 20);
+});
+
 test('목록·경로 검증과 같은 유효시각 찾기', () => {
   assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], GFS: ['2026122200']});
   assert.deepEqual(B.checkIndex(null), {KIM: [], GFS: []});
