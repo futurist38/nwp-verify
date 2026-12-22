@@ -64,6 +64,21 @@ jobs:
           timeout 840 python column_grid.py --model KIM --out column --max-minutes 11 || echo "::warning::KIM 층별 자료 수신 실패 — 이전 자료로 계속"
           timeout 1620 python column_grid.py --model KIML --out column --max-minutes 25 || echo "::warning::KIM 국지 층별 자료 수신 실패 — 이전 자료로 계속"
 
+      - name: Probe KIM high cloud (temporary)
+        continue-on-error: true
+        env:
+          KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
+        run: timeout 900 python tools/probe_kim_high.py
+
+      - name: Upload probe (temporary)
+        if: hashFiles('probe/high.npz') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-high
+          path: probe/high.npz
+          retention-days: 1
+
       - name: Save 3D column grids
         if: hashFiles('column/index.json') != ''
         uses: actions/cache/save@v4
