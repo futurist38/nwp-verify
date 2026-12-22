@@ -68,10 +68,41 @@ class EnsembleTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 existing = Path(tmp) / "2026062100.json"
                 existing.write_text('{"run":"2026062100"}', encoding="utf-8")
-                res = fetch_ens.fetch("azure", None, skip_existing=True, out_dir=tmp)
+                res = fetch_ens.fetch("aws", None, skip_existing=True, out_dir=tmp)
                 self.assertIsNone(res)
                 self.assertEqual(called, [])
         finally:
+            if prev_ecmwf is None: sys.modules.pop("ecmwf", None)
+            else: sys.modules["ecmwf"] = prev_ecmwf
+            if prev_od is None: sys.modules.pop("ecmwf.opendata", None)
+            else: sys.modules["ecmwf.opendata"] = prev_od
+
+    def test_fetch_uses_parallel_retrieve_with_pinned_date_and_time(self):
+        import sys, types
+        seen = []
+
+        class FakeClient:
+            def __init__(self, **_kw): pass
+            def latest(self, **_kw): return dt.datetime(2026, 6, 21, 12)
+            def retrieve(self, target, **kw):
+                seen.append(kw)
+                Path(target).write_bytes(b"GRIB")
+
+        fake_mod = types.SimpleNamespace(Client=FakeClient)
+        prev_ecmwf = sys.modules.get("ecmwf")
+        prev_od = sys.modules.get("ecmwf.opendata")
+        prev_data_dir = fetch_ens.DATA_DIR
+        sys.modules["ecmwf"] = types.SimpleNamespace(opendata=fake_mod)
+        sys.modules["ecmwf.opendata"] = fake_mod
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                fetch_ens.DATA_DIR = tmp
+                target = fetch_ens.fetch("aws", None, skip_existing=False, out_dir=tmp, workers=4)
+                self.assertTrue(Path(target).is_file())
+                self.assertEqual(len(seen), len(fetch_ens.steps_for(dt.datetime(2026, 6, 21, 12))))
+                self.assertTrue(all(kw["date"] == "20260621" and kw["time"] == 12 for kw in seen))
+        finally:
+            fetch_ens.DATA_DIR = prev_data_dir
             if prev_ecmwf is None: sys.modules.pop("ecmwf", None)
             else: sys.modules["ecmwf"] = prev_ecmwf
             if prev_od is None: sys.modules.pop("ecmwf.opendata", None)

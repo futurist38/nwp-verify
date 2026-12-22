@@ -52,7 +52,14 @@ def steps_for(run: dt.datetime) -> list[int]:
     return sorted(set(out))
 
 
-def fetch(source: str, run_time: int | None, *, skip_existing: bool = False, out_dir: str = OUT_DIR) -> str | None:
+def fetch(
+    source: str,
+    run_time: int | None,
+    *,
+    skip_existing: bool = False,
+    out_dir: str = OUT_DIR,
+    workers: int = 12,
+) -> str | None:
     from ecmwf.opendata import Client
     c = Client(source=source, model="ifs", resol="0p25")
     req = {"type": "pf", "stream": "enfo", "param": ["2t"], "number": list(range(1, 51))}
@@ -65,14 +72,17 @@ def fetch(source: str, run_time: int | None, *, skip_existing: bool = False, out
             print(f"[ENS] 이미 수집된 런 스킵: {existing}")
             return None
     steps = steps_for(latest)
+    req["date"] = latest.strftime("%Y%m%d")
+    req["time"] = latest.hour
     req["step"] = steps
     os.makedirs(DATA_DIR, exist_ok=True)
     target = os.path.join(DATA_DIR, f"ens_2t_{latest:%Y%m%d%H}.grib2")
-    print(f"[ENS] 런 {latest:%Y-%m-%d %H}UTC, 스텝 {steps}")
+    print(f"[ENS] 런 {latest:%Y-%m-%d %H}UTC ({source}), 스텝 {steps}")
     if not (os.path.exists(target) and os.path.getsize(target) > 0):
-        tmp = target + ".part"
-        c.retrieve(target=tmp, **req)
-        os.replace(tmp, target)
+        from ecmwf_parallel import retrieve_parallel
+        res = retrieve_parallel(c, req, target, workers=workers, tag="[ENS]")
+        if not res["ok"]:
+            raise RuntimeError("ENS 스텝을 하나도 받지 못했습니다")
     print(f"[ENS] 수신 완료: {target} ({os.path.getsize(target) / 1e6:.0f} MB)")
     return target
 
@@ -164,13 +174,14 @@ def summarize_members_by_step(
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--source", default="azure", choices=["ecmwf", "azure", "aws"])
+    p.add_argument("--source", default="aws", choices=["aws", "ecmwf", "azure"])
     p.add_argument("--time", type=int, default=None, choices=[0, 12])
+    p.add_argument("--workers", type=int, default=12, help="스텝 병렬 수신 수")
     p.add_argument("--grib", default=None, help="이미 받은 GRIB 요약만")
     p.add_argument("--skip-existing", action="store_true", help="최신 런 요약 JSON이 이미 있으면 다운로드 생략")
     args = p.parse_args()
     try:
-        path = args.grib or fetch(args.source, args.time, skip_existing=args.skip_existing)
+        path = args.grib or fetch(args.source, args.time, skip_existing=args.skip_existing, workers=args.workers)
         if path is None:
             return
         summ = summarize(path)
