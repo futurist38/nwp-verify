@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_fcstdiff",
+  "label": "기상청 예보변화",
+  "kind": "forecast",
+  "issue": null,
+  "started_kst": "2026-12-23T06:30:58+09:00",
+  "ended_kst": "2026-12-23T06:43:56+09:00",
+  "duration_s": 777.9,
+  "status": "partial",
+  "summary": "미완료 자료 있음",
+  "detail": "[예보변화] 2026122217(어제 17시) → 2026122305(오늘 5시)\n[예보변화] 2026122305: 재사용 0, 조회 97, 수신 97, 미완료 0지점, 597.45초\n[예보변화] 2026122217: 시간 상한 도달 — 남은 지점은 다음 실행에\n[예보변화] 2026122217: 재사용 0, 조회 16, 수신 16, 미완료 81지점, 179.20초\n[예보변화] 자료 저장 -> /home/runner/work/nwp-verify/nwp-verify/output/20261223/fcstdiff",
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "51170651383",
+  "run_attempt": "1"
+}
