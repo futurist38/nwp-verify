@@ -119,15 +119,30 @@ SAT = {}
 
 
 def sat(stamp):
+    """정시 스캔이 없으면 앞뒤 20분 안의 스캔 (겨울 06UTC 정시는 자료가 없는 날이 많다)."""
+    t0 = dt.datetime.strptime(stamp, "%Y%m%d%H%M")
+    for i, m in enumerate((0, -10, 10, -20, 20)):
+        try:
+            o = sat_scan((t0 + dt.timedelta(minutes=m)).strftime("%Y%m%d%H%M"))
+            o["shift"] = float(m)
+            return o
+        except ValueError as e:
+            last = e
+    raise last
+
+
+def sat_scan(stamp):
     import h5py
     import pyproj
     import fetch_gk2a as g
     f = {}
     for prod, names in (("CTPS", ("CTP", "CTPS_flag", "CLD_EMIS_11")), ("CLD", ("CLD",)), ("LWRAD", ("OLR",))):
-        for t in range(3):
+        for t in range(2):
             r = requests.get(f"{g.HOST}/LE2/{prod}/KO/data", params={"date": stamp, "authKey": g._key()}, timeout=(15, 120))
             if r.content[:4] == b"\x89HDF":
                 break
+            if r.status_code == 404:
+                raise ValueError(f"{prod} {stamp} 없음")
             time.sleep(3)
         else:
             raise ValueError(f"{prod} {stamp} 없음")
@@ -148,6 +163,9 @@ def sat(stamp):
     o = {f"u{k_}": q(p < v) for k_, v in UPPER.items()}
     o.update(H=q(p < 425), M=q((p >= 425) & (p < 675)), L=q(p >= 675), known=mean(known), prob=mean(cld == 1), olr=mean(olr),
              em=mean(np.where(has & (p < 425), em, np.nan)), good=mean(np.where(has, f["CTPS_flag"] == 0, np.nan)))
+    fine = has & (f["CTPS_flag"] == 0) & (cld == 0)       # 확실한 구름·양호 품질만
+    kn = fine | (cld == 2)
+    o.update({n: mean(np.where(kn, fine & (p < v), np.nan)) for n, v in (("g400", 425), ("g350", 375), ("g300", 325))}, gknown=mean(kn), clear=mean(cld == 2))
     e = em[has & (p < 425)]
     o["emh"] = np.histogram(e[np.isfinite(e)], np.linspace(0, 1.1, 12))[0].astype(float)
     return o
@@ -166,7 +184,7 @@ def collect(t_end):
                 break
             for st in STEPS:
                 v = (dt.datetime.strptime(run, "%Y%m%d%H") + dt.timedelta(hours=st)).strftime("%Y%m%d%H00")
-                for nm, fn in (("GK2A", lambda: sat(v)), ("KIML", lambda: kiml(run, st, k, key, grid, ex)), ("KIM", lambda: kimg(run, st, k, key, sub, ex)), ("GFS", lambda: gfs(run, st, fast))):
+                for nm, fn in (("SATB", lambda: sat(v)), ("KIML", lambda: kiml(run, st, k, key, grid, ex)), ("KIM", lambda: kimg(run, st, k, key, sub, ex)), ("GFS", lambda: gfs(run, st, fast))):
                     p = WORK / f"{nm}_{run}_{st:02d}.npz"
                     if p.exists() or fails.get((nm, run), 0) > 1:
                         continue
@@ -175,7 +193,7 @@ def collect(t_end):
                     except Exception as e:             # noqa: BLE001
                         fails[nm, run] = fails.get((nm, run), 0) + 1
                         out("실패", nm, run, st, type(e).__name__, str(e)[:110])
-    out("수신 끝", {nm: len(list(WORK.glob(nm + "_*.npz"))) for nm in ("GK2A", "KIML", "KIM", "GFS")})
+    out("수신 끝", {nm: len(list(WORK.glob(nm + "_*.npz"))) for nm in ("SATB", "KIML", "KIM", "GFS")})
 
 
 # ── 분석 ──
@@ -184,10 +202,10 @@ MODELS = ("KIML", "KIM", "GFS")
 
 def load():
     cs = []
-    for p in sorted(WORK.glob("GK2A_*.npz")):
+    for p in sorted(WORK.glob("SATB_*.npz")):
         tag = p.stem[5:]
         if all((WORK / f"{m}_{tag}.npz").exists() for m in MODELS):
-            c = {m: dict(np.load(WORK / f"{m}_{tag}.npz")) for m in ("GK2A",) + MODELS}
+            c = {m: dict(np.load(WORK / f"{'SATB' if m == 'GK2A' else m}_{tag}.npz")) for m in ("GK2A",) + MODELS}
             c["run"], c["step"] = tag[:10], int(tag[11:])
             cs.append(c)
     return cs
@@ -246,6 +264,39 @@ def report(cs, name):
             out(f"OLR {t} (n={int(g.sum())}): 위성 {so[g].mean():.1f} 국지 {mo[g].mean():.1f} 차이 {(mo - so)[g].mean():+.1f}, r {corr(so[g], mo[g]):.2f}")
     x = stack(cs, "KIML", "only250") >= .5
     out("국지 250hPa 이상에만 운량 있는 칸", int(x.sum()), "→ 그때 위성 상층 비율", round(float(np.nanmean(o[x])), 2) if x.any() else None)
+    out("위성 스캔 시각 차이(분)", {int(k): v for k, v in zip(*np.unique([float(c["GK2A"]["shift"]) for c in cs], return_counts=True))})
+    # 위성 품질을 엄격히 잡았을 때
+    gk = stack(cs, "GK2A", "gknown") > .5
+    for n, u_ in (("g400", "u400"), ("g350", "u350"), ("g300", "u300")):
+        og = np.where(gk, s(n), np.nan)
+        row = [f"[양호 품질만] {u_} 위성 {np.nanmean(og) * 100:.1f}% (n={int(np.isfinite(og).sum())})"]
+        for m in MODELS:
+            f = stack(cs, m, u_)
+            pod, far, csi = score(og, f)
+            row.append(f"{m} {np.nanmean(np.where(np.isfinite(og), f, np.nan)) * 100:.1f}% r{corr(og, f):.2f} POD{pod:.2f} FAR{far:.2f} CSI{csi:.2f}")
+        out(" | ".join(row))
+    # 운정기압을 쓰지 않는 점검: 모델 상층운량과 위성 OLR
+    out("상층운량과 위성 OLR 상관(음수일수록 좋음)", {f"{m} {n}": round(corr(so, stack(cs, m, n)), 2) for m in MODELS for n in ("u400", "u350", "u300")})
+    clr = s("clear")
+    for m in MODELS:
+        f, d1, d2, w1, n1 = stack(cs, m, "u400"), [], [], [], 0
+        for i in range(len(cs)):                      # 같은 시각 안에서만 비교
+            ok_ = np.isfinite(so[i])
+            a, b = ok_ & (clr[i] > .9) & (f[i] >= .8), ok_ & (clr[i] > .9) & (f[i] < .1)
+            if a.sum() >= 5 and b.sum() >= 5:
+                d1.append(so[i][a].mean() - so[i][b].mean()); n1 += int(a.sum())
+            a, b = ok_ & (o[i] < .05) & (f[i] >= .8), ok_ & (o[i] < .05) & (f[i] < .1)
+            if a.sum() >= 5 and b.sum() >= 5:
+                d2.append(so[i][a].mean() - so[i][b].mean()); w1.append(int(a.sum()))
+        out(f"{m} 상층 ≥80% 인데 위성은 — 맑음 판정: OLR 차 {np.mean(d1) if d1 else float('nan'):+.1f} ({len(d1)}시각 {n1}칸), 상층 없음 판정: {np.mean(d2) if d2 else float('nan'):+.1f} ({len(d2)}시각 {sum(w1)}칸)")
+    for lo, hi in ((0, 140), (140, 170), (170, 200), (200, 230)):
+        g = (so >= lo) & (so < hi)
+        if g.sum() > 20:
+            out(f"위성 OLR {lo}~{hi} (n={int(g.sum())}): 상층(425hPa 위) ≥50% 비율", {m: round(float(np.mean(stack(cs, m, "u400")[g] >= .5)), 2) for m in MODELS}, "위성", round(float(np.mean(o[g] >= .5)), 2), "국지 OLR", round(float(np.nanmean(mo[g])), 0))
+        g = (mo >= lo) & (mo < hi)
+        if g.sum() > 20:
+            out(f"   국지 OLR {lo}~{hi} (n={int(g.sum())}) → 위성 OLR {np.nanmean(so[g]):.0f}")
+    out("OLR 분포 (1·5·25·50%)", "위성", np.nanpercentile(so, (1, 5, 25, 50)).round().tolist(), "국지", np.nanpercentile(np.where(np.isfinite(so), mo, np.nan), (1, 5, 25, 50)).round().tolist())
     # 날짜 단위 재표집
     rng, idx = np.random.default_rng(1), {d: [i for i, c in enumerate(cs) if c["run"] == d] for d in days}
     B = {m: [] for m in MODELS}
