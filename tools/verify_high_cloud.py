@@ -186,10 +186,20 @@ def collect(t_end):
                 v = (dt.datetime.strptime(run, "%Y%m%d%H") + dt.timedelta(hours=st)).strftime("%Y%m%d%H00")
                 for nm, fn in (("SATB", lambda: sat(v)), ("KIML", lambda: kiml(run, st, k, key, grid, ex)), ("KIM", lambda: kimg(run, st, k, key, sub, ex)), ("GFS", lambda: gfs(run, st, fast))):
                     p = WORK / f"{nm}_{run}_{st:02d}.npz"
-                    if p.exists() or fails.get((nm, run), 0) > 1:
+                    if p.exists() or fails.get((nm, run), 0) > 3:
                         continue
                     try:
-                        np.savez_compressed(p, **fn())
+                        for wait in (20, 60, 0) if nm == "SATB" else (0,):    # 위성 서버는 접속이 잠깐씩 끊긴다
+                            try:
+                                o = fn()
+                                break
+                            except requests.RequestException:
+                                if not wait:
+                                    raise
+                                time.sleep(wait)
+                        np.savez_compressed(p, **o)
+                        if nm == "SATB":
+                            time.sleep(1.5)
                     except Exception as e:             # noqa: BLE001
                         fails[nm, run] = fails.get((nm, run), 0) + 1
                         out("실패", nm, run, st, type(e).__name__, str(e)[:110])
