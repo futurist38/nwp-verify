@@ -70,15 +70,6 @@ jobs:
           KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
         run: timeout 900 python tools/probe_kim_high.py
 
-      - name: Upload probe (temporary)
-        if: hashFiles('probe/high.npz') != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: probe-high
-          path: probe/high.npz
-          retention-days: 1
-
       - name: Save 3D column grids
         if: hashFiles('column/index.json') != ''
         uses: actions/cache/save@v4
