@@ -130,6 +130,20 @@ def build_snapshot(repo: Path, destination: Path, *, secrets=()) -> str:
     return source
 
 
+def add_columns(column_dir: Path, snapshot: Path) -> bool:
+    """3D 기상장 β 층별 격자(column_grid.py 산출)를 스냅샷에 넣는다. 자료가 없으면 탭이 안내문을 보여준다."""
+    index = column_dir / "index.json"
+    if not index.is_file():
+        print("::warning::[staging] 층별 격자 없음 — 3D 기상장 β 는 자료 없이 배포")
+        return False
+    target = snapshot / "column"
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(column_dir, target, ignore=shutil.ignore_patterns(".*"))
+    size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())
+    print(f"[staging] 층별 격자 {size / 1e6:.1f} MB 포함")
+    return True
+
+
 def _push_snapshot(snapshot, temp, repo, branch, source, key, token, basic):
     # Keep the publishing repository isolated from the source checkout and Git URL rewrites.
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -169,7 +183,8 @@ def _push_snapshot(snapshot, temp, repo, branch, source, key, token, basic):
     print(f"[staging] 배포 완료 ({commit[:7]})")
 
 
-def publish_from_env(repo: Path, *, out_dir: Path | None = None, verif_dir: Path | None = None) -> int:
+def publish_from_env(repo: Path, *, out_dir: Path | None = None, verif_dir: Path | None = None,
+                     column_dir: Path | None = None) -> int:
     branch = os.environ.get("STAGING_TARGET_BRANCH", "").strip() or "main"
     target = validate_target_repo(
         os.environ.get("STAGING_TARGET_REPO", "").strip() or DEFAULT_STAGING_REPO,
@@ -196,6 +211,8 @@ def publish_from_env(repo: Path, *, out_dir: Path | None = None, verif_dir: Path
                 sys.executable, str(repo / "energy_main.py"), "--export",
                 "--site-dir", str(snapshot), "--verif-dir", str(verif_dir.resolve()),
             ], cwd=repo, check=True)
+        if column_dir is not None:
+            add_columns(column_dir.resolve(), snapshot)
         if out_dir is not None:
             shutil.copytree(snapshot, out_dir, dirs_exist_ok=True)
         else:
@@ -207,8 +224,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, help="배포 없이 로컬 스냅샷 생성")
     parser.add_argument("--backend-verif-dir", type=Path, help="선택적 에너지 번들 재생성용 검증 자료")
+    parser.add_argument("--column-dir", type=Path, help="3D 기상장 β 층별 격자 폴더 (column_grid.py --out)")
     args = parser.parse_args()
-    return publish_from_env(Path(__file__).resolve().parents[1], out_dir=args.out_dir, verif_dir=args.backend_verif_dir)
+    return publish_from_env(Path(__file__).resolve().parents[1], out_dir=args.out_dir, verif_dir=args.backend_verif_dir,
+                            column_dir=args.column_dir)
 
 
 if __name__ == "__main__":

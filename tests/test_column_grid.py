@@ -1,0 +1,82 @@
+import gzip
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import column_grid as cg
+
+
+def frame(model, value=1.0):
+    return {(p["name"], p["level"]): np.full((p["ny"], p["nx"]), cg.STD_HEIGHT[p["level"]] if p["name"] == "gh" else value)
+            for p in cg.layout(model)}
+
+
+class ColumnGridTest(unittest.TestCase):
+    def test_encoding_round_trip_and_missing(self):
+        for p in cg.layout("GFS") + cg.layout("KIM"):
+            lo, hi = {"cc": (0, 100), "rh": (0, 110), "lcc": (0, 100), "mcc": (0, 100), "hcc": (0, 100)}.get(
+                p["name"], (p.get("offset", 0) + 1, p.get("offset", 0) + p.get("scale", 0) * 250))
+            if p.get("enc") == "log":
+                a = np.geomspace(2e-4, 5, p["nx"] * p["ny"]).reshape(p["ny"], p["nx"])
+                back = cg.decode(p, cg.encode(p, a))
+                self.assertLess(np.nanmax(abs(back / a - 1)), 0.03)
+                self.assertEqual(cg.encode(p, a * 0)[0, 0], 0)
+            else:
+                a = np.linspace(lo, hi, p["nx"] * p["ny"]).reshape(p["ny"], p["nx"])
+                self.assertLessEqual(np.nanmax(abs(cg.decode(p, cg.encode(p, a)) - a)), p["scale"] / 2 + 1e-9)
+            a = a.copy()
+            a[0, 0] = np.nan
+            b = cg.encode(p, a)
+            self.assertEqual(b[0, 0], 255)
+            self.assertTrue(np.isnan(cg.decode(p, b)[0, 0]))
+
+    def test_wrong_grid_is_rejected(self):
+        with self.assertRaises(ValueError):
+            cg.encode(cg.layout("KIM")[0], np.zeros((53, 61)))
+
+    def test_run_is_written_whole_and_read_back(self):
+        steps = list(range(0, 121, 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            d = cg.write_run(tmp, "GFS", "2026122200", {s: frame("GFS") for s in steps}, "10m", steps)
+            meta = cg.read_run(d)
+            self.assertTrue(meta["complete"])
+            raw = gzip.decompress((d / meta["steps"]["3"]["file"]).read_bytes())
+            self.assertEqual(len(raw), sum(p["nx"] * p["ny"] for p in meta["planes"]))
+            self.assertFalse(list(Path(tmp).glob(".*")))
+            (d / meta["steps"]["3"]["file"]).unlink()
+            self.assertIsNone(cg.read_run(d), "파일이 빠진 런은 발행하지 않는다")
+
+    def test_too_few_steps_keep_previous_run(self):
+        steps = list(range(0, 121, 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError):
+                cg.write_run(tmp, "KIM", "2026122200", {0: frame("KIM")}, None, steps)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_retention_keeps_latest_run_of_two_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for run in ("2026122000", "2026122112", "2026122118", "2026122200"):
+                cg.write_run(tmp, "GFS", run, {0: frame("GFS")}, "10m", [0])
+            (Path(tmp) / "gfs_2026122206").mkdir()          # 깨진 폴더
+            index = cg.refresh_index(tmp)
+            self.assertEqual(index["models"], {"GFS": ["2026122200", "2026122118"]})
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()),
+                             ["gfs_2026122118", "gfs_2026122200", "index.json"])
+            self.assertEqual(json.loads((Path(tmp) / "index.json").read_text())["models"], index["models"])
+
+    def test_gfs_request_has_every_level_and_no_secret(self):
+        url = cg.gfs_url("20261222", "00", 24)
+        for lv in cg.GFS_LEVELS:
+            self.assertIn(f"lev_{lv}_mb=on", url)
+        for v in ("TCDC", "CLWMR", "ICMR", "HGT", "UGRD", "VGRD"):
+            self.assertIn(f"var_{v}=on", url)
+        self.assertIn("lev_10_m_above_ground=on", url)
+
+
+if __name__ == "__main__":
+    unittest.main()

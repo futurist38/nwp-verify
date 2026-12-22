@@ -1,4 +1,4 @@
-/* 3D 기상장 β — 한반도 실측 DEM × 3층 구름(cloud3) × 지표(dswrf/t2m/DEM) × 강수 커튼(tp) × 바람 유선(wind10).
+/* 3D 기상장 α — 한반도 실측 DEM × 3층 구름(cloud3) × 지표(dswrf/t2m/DEM) × 강수 커튼(tp) × 바람 유선(wind10).
    순수 WebGL(WebGL2 우선, WebGL1 폴백, GLSL ES 1.00) + 2D HUD 캔버스. 외부 라이브러리·CDN 없음.
    - 탭을 처음 열 때만 초기화(레이지 마운트). 탭 이탈·document.hidden 이면 rAF·자동재생 즉시 정지.
    - Dev(.staging-pill 존재)에서만 미리보기 툴바와 예시 자료를 만든다. 운영에서는 예시 자료 0건. */
@@ -553,7 +553,7 @@
   function buildUI(root) {
     S.staging = isStaging(host.document);
     root.innerHTML =
-      `<div class="w3d-head"><h2>3D 기상장 <span class="w3d-beta">β</span></h2>` +
+      `<div class="w3d-head"><h2>3D 기상장 <span class="w3d-beta">α</span></h2>` +
       `<p class="w3d-sub">한반도 실측 지형(DEM) 위에 수치모델 층별 운량·일사량·2m 기온·강수를 입체로 표출합니다.</p></div>` +
       stagingBarHTML(S.staging, S.scenario) +
       `<div class="w3d-controls">` +

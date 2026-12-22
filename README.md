@@ -133,6 +133,15 @@ KIM(API허브)은 스텝 병렬 4 로 원본 2.3→5.9MB/s(25스텝 1.9GB ≈ 5.
 - 중기예보 기온 `fct_afs_wc.php` 는 apihub-pub 에서 일반키 OK, `tmfc1~tmfc2` 범위 조회 가능(백필 도시당 1회). 10도시 예보구역 코드는 `kma_midfcst.py REGS`.
 - GK2A SWRAD KO: `DSR`(uint16 ×0.1 W/m²) 900×900, CLA 와 같은 LCC 격자. netCDF4 는 **윈도우 한글 경로를 못 열어** 메모리 모드로 읽는다.
 
+### 3D 기상장 α·β (2026-12-22, staging)
+
+- **α** (`site/weather-3d.js`): 기존 것. 하·중·상층 운량 3장을 고정 높이의 판으로 그린다.
+- **β** (`site/weather-3d-beta.js`): 기압면별 자료를 볼륨으로 그린다. GFS 는 모델 구름물·구름얼음 그대로, KIM 전구는 층별 구름이 없어
+  "양은 모델 층별 운량, 높이는 습도"로 나누고 화면에 추정이라고 적는다. 유선은 지상 부근과 925~300hPa.
+- 자료는 `column_grid.py` → `column/{model}_{run}/` (스텝마다 uint8 gzip 하나, 면 순서는 그 폴더의 index.json). 모델마다 최근 2개 날짜의 최신 런만 보관.
+- 지금은 `deploy-staging.yml` 에서만 받아 staging 저장소에 싣는다(운영 site-data 는 그대로). GitHub 예약 실행은 main 에서만 되므로
+  **staging 자료는 push 나 수동 실행(Run workflow) 때만 갱신된다.** 이미 받은 런은 Actions 캐시에서 가져온다.
+
 ### 그림 저장소 Cloudflare R2 (2026-09-08 이관)
 
 Pages 1GB 상한 때문에 지도·상층 그림(`archive/`)은 **R2(무료 10GB)** 에 두고 site-data 에는 JSON·나우캐스트만 남긴다.

@@ -74,10 +74,14 @@ document.querySelectorAll("#tabs button").forEach((b) => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
     b.classList.add("on");
     $("tab-" + b.dataset.tab).classList.add("on");
-    // 3D 기상장 β: 탭을 열 때만 초기화, 떠나면 렌더 루프·자동재생 정지
+    // 3D 기상장 α·β: 탭을 열 때만 초기화, 떠나면 렌더 루프·자동재생 정지
     if (window.Weather3D) {
       if (b.dataset.tab === "3d") window.Weather3D.activate(MF);
       else window.Weather3D.deactivate();
+    }
+    if (window.Weather3DBeta) {
+      if (b.dataset.tab === "3db") window.Weather3DBeta.activate();
+      else window.Weather3DBeta.deactivate();
     }
   };
 });
@@ -93,6 +97,7 @@ document.querySelectorAll("#tabs button").forEach((b) => {
 const ARROW_BTN = { "tab-energy": ["emPrevDay", "emNextDay"],
                     "tab-charts": ["stepPrev", "stepNext"],
                     "tab-3d": ["w3dPrev", "w3dNext"],
+                    "tab-3db": ["w3bPrev", "w3bNext"],
                     "tab-obs": ["obsPrev", "obsNext"],
                     "tab-nowcast": ["ncPrev", "ncNext"] };
 document.addEventListener("keydown", (ev) => {

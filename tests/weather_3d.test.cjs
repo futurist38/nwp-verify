@@ -249,10 +249,10 @@ test('surface-grid.js: readFrame export 및 wind10 경로 허용', () => {
 
 test('index.html 탭 배선: NWP 바로 옆 3D 탭, 섹션, 자산 순서', () => {
   const html = fs.readFileSync(path.join(ROOT, 'site/index.html'), 'utf8');
-  assert.match(html, /<button data-tab="charts">NWP<\/button>\n\s*<button data-tab="3d">3D 기상장 β<\/button>/);
+  assert.match(html, /<button data-tab="charts">NWP<\/button>\n\s*<button data-tab="3d">3D 기상장 α<\/button>\n\s*<button data-tab="3db">3D 기상장 β<\/button>/);
   assert.match(html, /<section id="tab-3d" class="tab card">/);
   assert.match(html, /href="weather-3d\.css\?v=1"/);
-  assert.match(html, /src="weather-3d\.js\?v=1"/);
+  assert.match(html, /src="weather-3d\.js\?v=2"/);
   assert.ok(html.indexOf('surface-grid.js') < html.indexOf('weather-3d.js'));
   assert.ok(html.indexOf('weather-3d.js') < html.indexOf('app.js'), '?tab=3d 즉시 활성화를 위해 app.js 보다 먼저');
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/, '기본 탭 유지');

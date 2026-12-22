@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="status.css?v=3">
 <link rel="stylesheet" href="energy-main.css?v=2">
 <link rel="stylesheet" href="weather-3d.css?v=1">
+<link rel="stylesheet" href="weather-3d-beta.css?v=1">
 </head>
 <body>
 <header>
@@ -42,7 +43,8 @@
     <span class="em-nav-sep" aria-hidden="true"></span>
     <button data-tab="energy" class="on">에너지기상</button>
     <button data-tab="charts">NWP</button>
-    <button data-tab="3d">3D 기상장 β</button>
+    <button data-tab="3d">3D 기상장 α</button>
+    <button data-tab="3db">3D 기상장 β</button>
     <button data-tab="obs">관측</button>
     <button data-tab="nowcast" id="nowcastTabBtn" hidden>초단기 운량예측</button>
     <button data-tab="kmaf">예보-관측</button>
@@ -92,6 +94,10 @@
 
   <section id="tab-3d" class="tab card">
     <div id="w3dApp" class="w3d-app" aria-live="polite"></div>
+  </section>
+
+  <section id="tab-3db" class="tab card">
+    <div id="w3bApp" class="w3d-app"></div>
   </section>
 
   <section id="tab-charts" class="tab card">
@@ -433,8 +439,9 @@
 <script src="overview.js?v=2"></script>
 <script src="energy-main.js?v=2"></script>
 <script src="surface-grid.js?v=4"></script>
-<script src="weather-3d.js?v=1"></script>
-<script src="app.js?v=41"></script>
+<script src="weather-3d.js?v=2"></script>
+<script src="weather-3d-beta.js?v=1"></script>
+<script src="app.js?v=42"></script>
 <script src="satellite.js?v=1"></script>
 <script src="forecast-compare.js?v=5"></script>
 <script src="status.js?v=4"></script>

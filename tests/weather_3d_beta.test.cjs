@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const B = require('../site/weather-3d-beta.js');
+const ROOT = path.join(__dirname, '..');
+const GH = [1000, 925, 850, 700, 500, 400, 300, 200], STD = {1000: 111, 925: 762, 850: 1457, 700: 3012, 500: 5574, 400: 7185, 300: 9164, 200: 11784};
+const near = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} ≉ ${b}`);
+
+test('부호화 표: linear·log·결측이 column_grid.py 규칙과 같다', () => {
+  const lin = B.valueTable({offset: -63.5, scale: 0.5}), log = B.valueTable({enc: 'log'});
+  assert.equal(lin[127], 0); assert.ok(Number.isNaN(lin[255]));
+  assert.equal(log[0], 0); near(log[1], 1e-4, 1e-9); near(log[254], 10, 1e-4);
+});
+
+test('프레임 해석: 크기가 맞지 않으면 그리지 않고 오류', () => {
+  const planes = [{name: 'cc', level: 850, nx: 2, ny: 1, offset: 0, scale: 0.4}];
+  near(B.decodeFrame(planes, Uint8Array.of(0, 250)).get('cc850')[1], 100, 1e-4);
+  assert.throws(() => B.decodeFrame(planes, Uint8Array.of(0)), /크기 불일치/);
+  assert.throws(() => B.decodeFrame(planes, Uint8Array.of(0, 1, 2)), /크기 불일치/);
+});
+
+test('KIM 배치: 가장 습한 층은 모델 운량 그대로, 건조한 층과 운량 0 은 비운다', () => {
+  const e = [9, 9, 9, 9];
+  B.placeBand(80, [95, 92, 60, 99], [0, 1, 2], e);
+  assert.deepEqual([e[0], e[2], e[3]], [0.8, 0, 9]); assert.ok(e[1] > 0.75);
+  B.placeBand(0, [95, 92, 60], [0, 1, 2], e); assert.deepEqual(e.slice(0, 3), [0, 0, 0]);
+});
+
+test('높이·기온: 표준대기 지위고도에서 표준 기온이 나온다', () => {
+  const z = [], t = []; B.heightsAt([850, 600, 500], GH, GH.map(p => STD[p]), z, t);
+  near(z[0], 1.457, 1e-6); near(z[2], 5.574, 1e-6); near(z[1], 4.206, 0.12); near(t[0], 5.5, 1.5); near(t[2], -21.2, 2);
+});
+
+function frame(model, set) {
+  const levels = [1000, 950, 925, 850, 700, 600, 500, 400, 300, 200], fields = new Map(), planes = [], put = (name, level, v) => { const a = new Float32Array(9).fill(v); a.nx = a.ny = 3; fields.set(name + level, a); planes.push({name, level, nx: 3, ny: 3}); };
+  for (const l of levels) for (const n of model === 'KIM' ? ['rh'] : ['cc', 'clw', 'ice']) put(n, l, set(n, l));
+  if (model === 'KIM') for (const n of ['lcc', 'mcc', 'hcc']) put(n, 0, set(n, 0));
+  for (const l of GH) put('gh', l, STD[l]);
+  return [planes, fields];
+}
+const at = (v, km) => v.vol[Math.floor(km / B.constants.TOP_KM * B.constants.NZ) * 9 + 4];
+
+test('GFS 볼륨: 구름물이 있는 높이에만 구름이 생긴다', () => {
+  const v = B.buildVolume('GFS', ...frame('GFS', (n, l) => n === 'clw' && l === 850 ? 0.2 : 0), () => 0);
+  assert.ok(at(v, 1.5) > 100); assert.equal(at(v, 5), 0); assert.equal(at(v, 9), 0); assert.ok(v.tau[4] > 5); assert.equal(v.missing, 0);
+});
+
+test('KIM 볼륨: 습한 층끼리는 이어지고, 마른 층은 비고, 지형 아래는 그리지 않는다', () => {
+  const amount = {lcc: 100, mcc: 100, hcc: 0}, make = dry => B.buildVolume('KIM', ...frame('KIM', (n, l) => n === 'rh' ? (l === dry ? 20 : 97) : amount[n]), () => 1);
+  const wet = make(0), gap = make(700);
+  assert.ok(at(wet, 3) > 50, '하층과 중층 사이가 이어진다'); assert.ok(at(gap, 3) < at(wet, 3) * 0.6, '마른 층에서는 끊긴다'); assert.equal(at(wet, 0.5), 0); assert.equal(at(wet, 10), 0);
+});
+
+test('결측은 0 구름이 아니라 결측 비율로 남는다', () => {
+  const [planes, fields] = frame('GFS', () => 0.1); fields.get('clw850')[4] = NaN;
+  near(B.buildVolume('GFS', planes, fields, () => 0).missing, 1 / 9, 1e-9);
+});
+
+test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한다', () => {
+  const w = B.constants.WINDS[0], [lo, la, sp] = B.advect(127, 37, 10, -10, 0.1, w);
+  assert.ok(lo > 127 && la < 37); near(sp, 14.142, 1e-3); assert.equal(B.speedClass(sp, w.lim), 3); assert.equal(B.speedClass(3, w.lim), 0);
+});
+
+test('목록·경로 검증과 같은 유효시각 찾기', () => {
+  assert.deepEqual(B.checkIndex({version: 1, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], GFS: ['2026122200']});
+  assert.deepEqual(B.checkIndex(null), {KIM: [], GFS: []});
+  const meta = {version: 1, model: 'GFS', run: '2026122200', planes: [], steps: {3: {file: 'f003_0123456789ab.u8.gz'}, 6: {file: 'f006_0123456789ab.u8.gz'}}};
+  assert.equal(B.checkMeta(meta, 'GFS', '2026122200'), meta); assert.equal(B.nearestStep(meta, Date.UTC(2026, 11, 22, 7)), 6);
+  assert.throws(() => B.checkMeta({...meta, steps: {3: {file: '../../evil'}}}, 'GFS', '2026122200'), /경로 오류/);
+  assert.equal(B.kst(Date.UTC(2026, 11, 22, 15)), '12-23(수) 00시');
+});
+
+test('배선: α 옆에 β 탭, 외부 주소 없음, 예시 자료 없음, 떠나면 정지', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'site/index.html'), 'utf8'), app = fs.readFileSync(path.join(ROOT, 'site/app.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.js'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.css'), 'utf8');
+  assert.match(html, /data-tab="3d">3D 기상장 α<\/button>\n\s*<button data-tab="3db">3D 기상장 β/); assert.match(html, /<section id="tab-3db" class="tab card">\s*<div id="w3bApp"/);
+  assert.ok(html.indexOf('weather-3d-beta.js') < html.indexOf('app.js')); assert.match(app, /Weather3DBeta\.activate\(\)/); assert.match(app, /Weather3DBeta\.deactivate\(\)/);
+  assert.match(app, /"tab-3db": \["w3bPrev", "w3bNext"\]/); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
+});

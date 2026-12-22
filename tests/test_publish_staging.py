@@ -67,6 +67,21 @@ class PublishStagingTest(unittest.TestCase):
             self.assertFalse((output / ".git").exists())
             self.assertEqual(git(checkout, "branch", "--show-current"), "staging")
 
+    def test_columns_are_added_only_when_an_index_exists(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as output:
+            root = Path(tmp)
+            columns, snapshot = root / "column", root / "snapshot"
+            (columns / "gfs_2026122200").mkdir(parents=True)
+            snapshot.mkdir()
+            self.assertFalse(publish_staging.add_columns(columns, snapshot))
+            self.assertFalse((snapshot / "column").exists())
+            self.assertIn("::warning::", output.getvalue())
+            (columns / "gfs_2026122200" / "f003.u8.gz").write_bytes(b"x")
+            (columns / ".gfs_2026122206.part").mkdir()
+            (columns / "index.json").write_text("{}", encoding="utf-8")
+            self.assertTrue(publish_staging.add_columns(columns, snapshot))
+            self.assertEqual(sorted(p.name for p in (snapshot / "column").iterdir()), ["gfs_2026122200", "index.json"])
+
     def test_production_and_source_targets_are_blocked_before_secret_check(self):
         for target in (
             "kpx-energy-met/kpx-energy-met.github.io",

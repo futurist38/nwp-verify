@@ -1,0 +1,22 @@
+/* 3D 기상장 β — 공통 모양은 weather-3d.css(.w3d-*)를 쓰고 여기에는 β 에만 있는 것만 둔다. */
+#w3bStage { outline-offset: 2px; touch-action: none; }
+.w3b-cities { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.w3b-cities span { position: absolute; transform: translate(-50%, -135%); color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.w3b-tag { position: absolute; left: 10px; right: 10px; top: 8px; color: #fff; font-size: 13px; line-height: 1.4; text-shadow: 0 0 4px #000; pointer-events: none; word-break: keep-all; }
+.w3b-key { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 12.5px; color: #475569; min-height: 1.5em; }
+.w3b-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.w3b-key i { width: 18px; height: 6px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .4); }
+.w3b-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.55; word-break: keep-all; max-width: 60em; }
+.w3b-h3 { margin: 8px 0 0; font-size: 15px; }
+.w3b-lat { width: 100%; max-width: 420px; height: 36px; margin: 0; }
+.w3b-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px 16px; }
+.w3b-secs figure { margin: 0; min-width: 0; }
+.w3b-secs figcaption { font-size: 13px; font-weight: 700; color: #1e293b; }
+.w3b-secs figcaption span { font-weight: 400; color: #64748b; }
+.w3b-secs canvas { display: block; width: 100%; height: 176px; }
+@media (max-width: 700px) {
+  #w3bStage { height: clamp(340px, 56vh, 520px); }
+  #w3bApp .w3d-seg button, #w3bApp .w3d-time button, #w3bApp select { min-height: 40px; }
+  .w3b-time { width: 100%; }
+  .w3b-time input[type=range] { flex: 1; max-width: none; min-width: 90px; }
+}
