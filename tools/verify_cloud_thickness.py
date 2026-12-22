@@ -242,15 +242,19 @@ def at(cs, m, x):
 def main():
     import fetch_kim_nc as k
     key = k._auth_key()
-    g = lambda run, n, lv, st=3: np.array(cg._get_local(sess(), k, key, run, st, "P", n, lv, tries=2))
-    for run in ("2026070300", "2026072300", "2026080700", "2026090100", "2026091500", "2026100200", "2026120100"):
-        for n, lvs in (("QCLOUD", (1000, 925, 850, 700, 500, 400, 300)), ("QICE", (925, 500, 300)), ("QSNOW", (925, 700, 500)), ("CLDFRA", (850, 500)), ("T", (850, 300))):
+    g = lambda run, n, lv, st=3: np.array(cg._get_local(sess(), k, key, run, st, "P", n, lv, tries=1))
+    for run in ("2026072300", "2026080700", "2026100200", "2026120100"):
+        for n, lvs in (("QCLOUD", (1000, 850, 700, 500, 300)), ("QICE", (500,)), ("QSNOW", (500,))):
             for lv in lvs:
                 try:
                     a = g(run, n, lv)
                     out(run, n, lv, "최소·50·90·99·99.9·최대", [float(f"{v:.3g}") for v in np.percentile(a, (0, 50, 90, 99, 99.9, 100))], "0보다 큰 비율", round(float((a > 0).mean()), 3), "NaN", int((~np.isfinite(a)).sum()))
                 except Exception as e:             # noqa: BLE001
                     out(run, n, lv, "오류", str(e)[:120])
+                    bad = globals().setdefault("BAD", [])
+                    bad.append(1)
+                    if len(bad) > 3:
+                        raise SystemExit("접속 불량 — 중단")
     q = dict(group="KIML", nwp="L010", data="P", name="QCLOUD", level=850, map="S", sub="589,769,591,771", hf=3, disp="A", help=1, authKey=key)
     for run in ("2026072300", "2026120100"):
         t = sess().get(k.API, params=dict(q, tmfc=run), timeout=60).content.decode("euc-kr", "replace")
