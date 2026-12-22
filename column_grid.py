@@ -76,6 +76,7 @@ def layout(model):
     if model == "KIML":
         coarse = LOCAL_COARSE
         p = [dict(name=n, level=lv, **LOCAL_FINE, enc="log") for n in ("clw", "ice", "snow") for lv in KIM_LEVELS]
+        p += [dict(name="cf", level=lv, **LOCAL_FINE, offset=0.0, scale=0.4) for lv in LOCAL_THIN_LEVELS]
         p += [dict(name=n, level=0, **coarse, offset=0.0, scale=0.4) for n in ("lcc", "mcc", "hcc")]
     elif model == "GFS":
         p = [dict(name="cc", level=lv, **COARSE, offset=0.0, scale=0.4) for lv in GFS_LEVELS]
@@ -349,6 +350,7 @@ def fetch_kim_columns(out_dir, max_minutes, workers=4, end=END_STEP):
 
 # ── KIM 국지 ──
 LOCAL_WATER = {"QCLOUD": "clw", "QICE": "ice", "QSNOW": "snow"}
+LOCAL_THIN_LEVELS = (450, 400, 350, 300, 250, 200)   # 상층은 얼음이 매우 적어 층별 운량(CLDFRA)도 받는다
 LOCAL_COVER = {"LCLD": "lcc", "MCLD": "mcc", "HCLD": "hcc"}
 
 
@@ -461,6 +463,7 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
     for step in steps:
         # 250hPa 위의 물방울, 950hPa 아래의 얼음은 받지 않고 0 으로 둔다
         jobs += [("P", "QCLOUD", lv, step) for lv in KIM_LEVELS if lv >= 300] + [("P", n, lv, step) for lv in KIM_LEVELS if lv <= 925 for n in ("QICE", "QSNOW")]
+        jobs += [("P", "CLDFRA", lv, step) for lv in LOCAL_THIN_LEVELS]
         jobs += [("P", "GPH", lv, step) for lv in GH_LEVELS] + [("P", n, lv, step) for lv in WIND_LEVELS for n in "UV"]
         jobs += [("U", n, 0, step) for n in ("U10", "V10", "LCLD", "MCLD", "HCLD")]
     log(f"KIML {run}: {len(steps)} 스텝, 요청 {len(jobs)}건 (약 {len(jobs) * 1.5:.0f} MB)")
@@ -476,7 +479,9 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
         a = _get_local(local.s, k, key, run, step, data, name, level)
         if name in LOCAL_WATER:                   # kg/kg → g/kg
             got[step][LOCAL_WATER[name], level] = grid.regrid(np.maximum(a, 0) * 1000.0, LOCAL_FINE)
-        elif name in LOCAL_COVER:                 # 0~1 → %
+        elif name == "CLDFRA":                    # 0~1 → %
+            got[step]["cf", level] = grid.regrid(a * 100.0, LOCAL_FINE)
+        elif name in LOCAL_COVER:
             got[step][LOCAL_COVER[name], 0] = grid.regrid(a * 100.0, LOCAL_COARSE)
         elif name == "GPH":
             got[step]["gh", level] = grid.regrid(a, LOCAL_COARSE)
@@ -512,7 +517,7 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
     for data, name, level, step in jobs:
         if name in LOCAL_COVER:
             continue                              # 검증용 운량은 없어도 발행한다
-        want.setdefault(step, set()).add(({**LOCAL_WATER, "GPH": "gh"}.get(name, name[0]), level))
+        want.setdefault(step, set()).add(({**LOCAL_WATER, "GPH": "gh", "CLDFRA": "cf"}.get(name, name[0]), level))
     frames = {}
     for step in steps:
         f = dict(got[step])

@@ -34,7 +34,7 @@
   };
   const TINT_N = 25;                               // 셰이더에 넘기는 색 표: 0~12km 를 0.5km 간격으로
   const THICK = [Math.log(2), Math.log(40)];       // 층 광학두께 2 → 40 을 로그 눈금으로: 밝은 색 → 진한 색
-  const THIN = 0.6;                                // 국지: 물·얼음·눈이 있으면(0.0001 g/kg 이상) 적어도 이만큼(1/km)은 보이게 한다. 상층 얼음이 매우 적어 그대로면 투명하다
+  const THIN = 0.6;                                // 국지 상층(450hPa 위): 얼음이 매우 적어 그대로면 투명하므로 층별 운량 100% 인 곳은 적어도 이만큼(1/km) 보이게 한다
   const FOCUS_HALF = 1.2;                          // 고도 강조: 고른 높이 ±1.2km 만 또렷하게
 
   // ── 순수 계산 ──
@@ -89,17 +89,18 @@
     const ref = fields.get((water ? 'clw' : 'cc') + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
     const src = water ? null : levels.map(l => fields.get('cc' + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
     const snow = fields.has('snow' + levels[0]) ? levels.map(l => fields.get('snow' + l)) : null;
+    const cf = levels.some(l => fields.has('cf' + l)) ? levels.map(l => fields.get('cf' + l) || null) : null;
     const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl);
     let missing = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const c = j * nx + i, fx = i / (nx - 1), fy = j / (ny - 1);
-      let any = false; for (let k = 0; k < nl && !any; k++) any = src ? src[k][c] !== 0 : liq[k][c] !== 0 || ice[k][c] !== 0 || (snow !== null && snow[k][c] !== 0);
+      let any = false; for (let k = 0; k < nl && !any; k++) any = src ? src[k][c] !== 0 : liq[k][c] !== 0 || ice[k][c] !== 0 || (snow !== null && snow[k][c] !== 0) || (cf !== null && cf[k] !== null && cf[k][c] !== 0);
       if (!any) continue;                                      // 구름이 전혀 없는 기둥 (결측 NaN 은 여기 걸리지 않는다)
       for (let k = 0; k < g.length; k++) g[k] = sample(gh[k], gh[k].nx, gh[k].ny, fx, fy);
       heightsAt(levels, ghLv, g, z, t);
       if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
       else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k], snow ? snow[k][c] : 0);
-      if (snow) for (let k = 0; k < nl; k++) if (liq[k][c] + ice[k][c] + snow[k][c] > 0) e[k] = Math.max(e[k], THIN);
+      if (cf) for (let k = 0; k < nl; k++) if (cf[k]) e[k] = Math.max(e[k], cf[k][c] / 100 * THIN);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
       for (let k = 0; k < NZ; k++) {
@@ -253,7 +254,7 @@
     $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
     $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다. 국지의 상층운은 얼음이 매우 적어 거의 투명하므로, 있는 곳이 보이도록 최소한의 진하기를 주었습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다. 국지의 상층운은 얼음이 매우 적어 거의 투명하므로, 450hPa 위는 모델의 층별 운량으로 옅게 표시합니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
