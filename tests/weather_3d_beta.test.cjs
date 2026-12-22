@@ -35,7 +35,7 @@ const at = (v, km) => v.vol[Math.floor(km / B.constants.TOP_KM * B.constants.NZ)
 
 test('GFS 볼륨: 구름물이 있는 높이에만 구름이 생긴다', () => {
   const v = B.buildVolume('GFS', ...frame('GFS', (n, l) => n === 'clw' && l === 850 ? 0.2 : 0), () => 0);
-  assert.ok(at(v, 1.5) > 100); assert.equal(at(v, 5), 0); assert.equal(at(v, 9), 0); assert.ok(v.tau[4] > 5); assert.equal(v.missing, 0);
+  assert.ok(at(v, 1.5) > 100); assert.equal(at(v, 5), 0); assert.equal(at(v, 9), 0); assert.ok(v.tau[4] > 5 && Math.abs(v.bands[12] - v.tau[4]) < 1e-3, '하층 두께로만 센다'); assert.equal(v.missing, 0);
 });
 
 test('KIM 볼륨: 구름 있는 층끼리는 이어지고, 맑은 층은 비고, 지형 아래는 그리지 않는다', () => {
@@ -62,6 +62,8 @@ test('구름 색: 높이에 따라 끊김 없이 이어지고, 고도 강조는 
   }
   const warm = km => { const [r, , b] = B.cloudColor(km, 'layer'); return r - b; };
   assert.ok(warm(1) > 100 && warm(9) < -80 && Math.abs(warm(5)) < 40, '층별: 하층 따뜻하게, 상층 파랗게, 중층은 중간');
+  assert.deepEqual(Object.keys(B.constants.PALETTES), ['layer', 'white']);
+  assert.equal(B.thickness([40, 0, 0.5], 1.5), 1, '두꺼운 하층은 진하게'); assert.equal(B.thickness([40, 0, 0.5], 9), 0, '그 위의 얇은 상층은 하얗게');
   assert.equal(B.focusWeight(9, -1), 1); assert.equal(B.focusWeight(3, 3), 1); near(B.focusWeight(9, 3), 0.12, 1e-9);
 });
 

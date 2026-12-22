@@ -26,15 +26,12 @@
   // 층별: 하층 따뜻한 색, 중층 옅은 중간색, 상층 파란색. 하층과 상층이 겹쳐 비치면 중층 같은 옅은 색이 되어 딴 색이 생기지 않는다.
   // 층 경계는 기상청 층별 운량 정의(680·440hPa)의 표준대기 높이이고, 그 앞뒤 0.5km 에서 색이 넘어간다.
   const LAYER_EDGES = [3.2, 6.5];
-  const even = list => list.map((c, i) => [i * 3, c]);
   const PALETTES = {
     layer: {name: '층별', stops: [[0, [224, 98, 62]], [2.7, [255, 180, 112]], [3.7, [252, 216, 214]], [6, [216, 204, 242]], [7, [104, 168, 255]], [12, [178, 226, 255]]]},
-    dusk: {name: '노을', stops: even([[236, 142, 100], [246, 184, 150], [250, 220, 204], [238, 238, 248], [206, 230, 255]])},
-    mono: {name: '농담', stops: even([[84, 116, 160], [122, 152, 190], [166, 190, 218], [212, 227, 241], [255, 255, 255]])},
-    plasma: {name: '플라스마', stops: even([[122, 78, 176], [196, 84, 152], [240, 122, 108], [252, 184, 118], [255, 240, 196]])},
     white: {name: '흰색', stops: null}
   };
   const TINT_N = 25;                               // 셰이더에 넘기는 색 표: 0~12km 를 0.5km 간격으로
+  const THICK = [Math.log(2), Math.log(40)];       // 층 광학두께 2 → 40 을 로그 눈금으로: 밝은 색 → 진한 색
   const FOCUS_HALF = 1.2;                          // 고도 강조: 고른 높이 ±1.2km 만 또렷하게
 
   // ── 순수 계산 ──
@@ -83,7 +80,7 @@
   /** 프레임 → 볼륨(소산계수의 제곱근 부호화, 아래→위·북→남) + 기둥 광학두께 + 평균 층 높이 */
   function buildVolume(model, planes, fields, elevKm) {
     const levels = levelsOf(planes, 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
-    const ref = fields.get('cc' + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n);
+    const ref = fields.get('cc' + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
     const src = model === 'KIM' ? levels.map(l => fields.get('cc' + l)) : null, liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
     const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl), mean = new Float64Array(nl);
     let missing = 0;
@@ -100,19 +97,25 @@
         const h = (k + 0.5) * DZ; if (h < ground) continue;
         while (q < nl - 2 && h > z[q + 1]) q++;
         const v = h > z[nl - 1] + 0.6 ? 0 : e[q] + (e[q + 1] - e[q]) * clamp((h - z[q]) / (z[q + 1] - z[q]), 0, 1);
-        if (v > 0) { vol[k * n + c] = Math.round(Math.sqrt(Math.min(v, 80) / 80) * 255); s += v * DZ; }
+        if (v > 0) { vol[k * n + c] = Math.round(Math.sqrt(Math.min(v, 80) / 80) * 255); s += v * DZ; bands[c * 3 + (h < LAYER_EDGES[0] ? 0 : h < LAYER_EDGES[1] ? 1 : 2)] += v * DZ; }
       }
       tau[c] = s;
     }
-    return {vol, tau, nx, ny, levels, heights: Array.from(mean, v => v / Math.max(1, n - missing)), missing: missing / n};
+    return {vol, tau, bands, nx, ny, levels, heights: Array.from(mean, v => v / Math.max(1, n - missing)), missing: missing / n};
   }
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   /** 높이(km) → 구름 색 [r,g,b] (셰이더의 tint 와 같은 식) */
   function cloudColor(km, palette) {
     const st = PALETTES[palette].stops; if (!st) return [255, 255, 255];
     const xs = st.map(q => q[0]); return [0, 1, 2].map(k => interp(km, xs, st.map(q => q[1][k])));
   }
-  /** 가장 두꺼운 구름의 밝기. 색이 있으면 덜 어둡게 해야 하층운이 갈색으로 탁해지지 않는다 */
-  const thickShade = () => PALETTES[S.palette].stops ? 0.82 : 0.62;
+  /** 가장 두꺼운 구름의 밝기. 흰색은 진한 회색까지, 층별 색은 탁해지지 않을 만큼만 어둡게 */
+  const thickShade = () => PALETTES[S.palette].stops ? 0.82 : 0.3;
+  /** 그 높이가 속한 층(하·중·상)의 광학두께 → 0(얇음)~1(두꺼움). bands: 층마다 한 값 (셰이더의 thickness 와 같은 식) */
+  function thickness(bands, km) {
+    const m = smooth(LAYER_EDGES[0] - 0.5, LAYER_EDGES[0] + 0.5, km), h = smooth(LAYER_EDGES[1] - 0.5, LAYER_EDGES[1] + 0.5, km);
+    return smooth(...THICK, Math.log(Math.max(0.1, (bands[0] + (bands[1] - bands[0]) * m) * (1 - h) + bands[2] * h)));
+  }
   /** 고도 강조 가중치: 고른 높이에서 1, 벗어나면 0.12 까지 흐려진다 */
   const focusWeight = (km, focus) => focus < 0 ? 1 : 1 - 0.88 * clamp((Math.abs(km - focus) - FOCUS_HALF) / 0.6, 0, 1);
   /** 입자 이류. 약한 바람도 보이게 속도 차를 줄인다(색은 실제 풍속) */
@@ -230,13 +233,14 @@
     S.root.querySelectorAll('[data-palette]').forEach(b => { const on = b.dataset.palette === S.palette; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const pct = km => (km / TOP_KM * 100).toFixed(1), stops = PALETTES[S.palette].stops, [e1, e2] = LAYER_EDGES;
     $('w3bScale').innerHTML = stops ? `<span>0km</span><i style="background:linear-gradient(90deg,${stops.map(([km, c]) => `rgb(${c}) ${pct(km)}%`)})">${
-      [['하층', 0, e1], ['중층', e1, e2], ['상층', e2, TOP_KM]].map(([n, a, b]) => `<b style="left:${pct(a)}%;width:${pct(b - a)}%">${n}</b>`).join('')}</i><span>12km</span>` : '';
+      [['하층', 0, e1], ['중층', e1, e2], ['상층', e2, TOP_KM]].map(([n, a, b]) => `<b style="left:${pct(a)}%;width:${pct(b - a)}%">${n}</b>`).join('')}</i><span>12km</span>`
+      : `<span>얇음</span><i style="background:linear-gradient(90deg,#fff,rgb(${[1, 1, 1].map(() => Math.round(255 * thickShade()))}))"></i><span>두꺼움</span>`;
     if (!f) return;
     const kim = f.model === 'KIM', hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
     $('w3bTag').textContent = `${kim ? 'KIM 전구 층별 운량' : 'GFS 층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
-    $('w3bNote').textContent = (kim ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 짙기는 운량과 기온으로 어림한 값입니다.'
-      : 'GFS가 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 짙을수록 물이 많은 구름입니다.') + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+    $('w3bNote').textContent = (kim ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
+      : 'GFS가 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.') + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
@@ -299,6 +303,10 @@ const vec3 B = vec3(${w.toFixed(4)}, ${(TOP_KM * EX).toFixed(4)}, ${h.toFixed(4)
 float ground(vec2 p) { return texture(E, p / B.xz).r * ${EX.toFixed(3)}; }
 float ext(vec3 p) { float v = texture(V, vec3(p.x / B.x, p.z / B.z, p.y / B.y)).r; return v * v * 80.; }
 vec3 tint(float km) { float x = clamp(km / ${TOP_KM.toFixed(1)}, 0., 1.) * ${(TINT_N - 1).toFixed(1)}; int i = min(${TINT_N - 2}, int(x)); return mix(P[i], P[i + 1], x - float(i)); }
+float thickness(vec3 t, float km) {
+  float v = mix(mix(t.r, t.g, smoothstep(${LAYER_EDGES.map(e => `${(e - 0.5).toFixed(1)}, ${(e + 0.5).toFixed(1)}`)[0]}, km)), t.b, smoothstep(${LAYER_EDGES.map(e => `${(e - 0.5).toFixed(1)}, ${(e + 0.5).toFixed(1)}`)[1]}, km));
+  return smoothstep(${THICK.map(v => v.toFixed(4)).join(', ')}, log(max(.1, v)));
+}
 float focus(float km) { return F < 0. ? 1. : 1. - .88 * clamp((abs(km - F) - ${FOCUS_HALF.toFixed(1)}) / .6, 0., 1.); }
 void main() {
   vec2 q = (gl_FragCoord.xy * 2. - R) / R.y; vec3 r = normalize(X * q.x * .42 + Y * q.y * .42 + Z);
@@ -315,7 +323,7 @@ void main() {
     float km = p.y / ${EX.toFixed(3)}, v = ext(p) * focus(km);
     if (v > .03) {
       float al = 1. - exp(-v * .16 * s / ${EX.toFixed(3)});
-      float thick = smoothstep(3., 22., texture(T, p.xz / B.xz).r * 60.);
+      float thick = thickness(texture(T, p.xz / B.xz).rgb * 60., km);
       vec3 c = tint(km) * mix(1., D, thick);
       c *= mix(1.12, .72, 1. - exp(-ext(p + vec3(-.06, .11, -.05)) * .16)) * M;
       C += (1. - A) * al * c; A += (1. - A) * al; if (A > .985) break;
@@ -350,7 +358,7 @@ void main() {
   function upload() {
     const gl = S.gl, f = S.frame; if (!gl || !f) return;
     gl.activeTexture(gl.TEXTURE0); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, f.nx, f.ny, NZ, 0, gl.RED, gl.UNSIGNED_BYTE, f.vol);
-    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, f.nx, f.ny, 0, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(f.tau, v => Math.min(255, v / 60 * 255)));
+    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, f.nx, f.ny, 0, gl.RGB, gl.UNSIGNED_BYTE, Uint8Array.from(f.bands, v => Math.min(255, v / 60 * 255)));
   }
   function camera() {
     const st = $('w3bStage'), w = st.clientWidth, h = st.clientHeight, c = [S.W / 2, 0.5, S.H / 2], d = S.dist * (w < 600 ? 1.16 : 1);
@@ -465,10 +473,10 @@ void main() {
     if (f) {
       const o = host.document.createElement('canvas'); o.width = f.nx * 2; o.height = NZ; const ox = o.getContext('2d'), im = ox.createImageData(o.width, NZ), n = f.nx * f.ny, tints = Array.from({length: NZ}, (_, k) => cloudColor((k + 0.5) * DZ, S.palette));
       for (let i = 0; i < o.width; i++) {
-        const u = i / (o.width - 1), d = clamp((sample(f.tau, f.nx, f.ny, u, row) - 3) / 19, 0, 1);
+        const u = i / (o.width - 1), near = (Math.round(row * (f.ny - 1)) * f.nx + Math.round(u * (f.nx - 1))) * 3, bands = f.bands.subarray(near, near + 3);
         for (let k = 0; k < NZ; k++) {
           const v = sample(f.vol.subarray(k * n, (k + 1) * n), f.nx, f.ny, u, row) / 255, q = ((NZ - 1 - k) * o.width + i) * 4;
-          const c = tints[k], dim = 1 - thickShade();
+          const c = tints[k], d = thickness(bands, (k + 0.5) * DZ), dim = 1 - thickShade();
           for (let n3 = 0; n3 < 3; n3++) im.data[q + n3] = c[n3] * (1 - dim * d);
           im.data[q + 3] = 255 * (1 - Math.exp(-v * v * 80 * 0.8 * focusWeight((k + 0.5) * DZ, S.focus)));
         }
@@ -528,7 +536,7 @@ void main() {
   function activate() { S.active = true; if (!S.mounted) return mount(); request(); }
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
-  const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, focusWeight, speedClass, speedLegend,
+  const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, thickness, focusWeight, speedClass, speedLegend,
     kst, runEpoch, nearestStep, checkIndex, checkMeta, constants: {NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
