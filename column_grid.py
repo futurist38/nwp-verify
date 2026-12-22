@@ -4,9 +4,9 @@
 
 받는 것 (화면에 필요한 변수만, 약 12km 인 200hPa 까지):
   · GFS 0.25° (NOMADS grib filter): 19개 기압면의 운량·구름물·구름얼음 = **모델 값 그대로**
-  · KIM 전구 NE57 1/12° (API허브 NC 조회, 기관키): 20개 기압면의 습도 + 하·중·상층 운량.
-    KIM 전구 등압면 변수표(기상청 데이터위키)에는 구름물·운량이 없다 → 브라우저가 "양은 모델 층별 운량,
-    높이는 습도"로 나눠 그리고 화면에 추정이라고 적는다. 여기서는 추정하지 않고 원자료만 저장한다.
+  · KIM 전구 NE57 1/12° (API허브 NC 조회, 기관키): 20개 기압면의 운량 `cld`(0~1) = **모델 값 그대로**.
+    2026-12-22 실측: 옛 GRIB 변수표에는 없던 `cld` 가 NC 등압면에는 있다. 구름물(qc·qi 등)은 조회되지 않아
+    짙기는 브라우저가 운량과 기온으로 어림한다.
   · 공통: 유선용 바람(지상 부근 + 5개 기압면)과 높이 계산용 지위고도 8개 층 (0.25°)
 
 저장: column/{model}_{run}/fNNN_{sha12}.u8.gz — 스텝마다 파일 하나, 면(plane)들을 uint8 로 이어 붙여 gzip.
@@ -34,7 +34,7 @@ import numpy as np
 
 from config import LON_MIN, LON_MAX, LAT_MIN, LAT_MAX, model_steps
 
-VERSION = 1
+VERSION = 2                                       # 2: KIM 을 습도에서 층별 운량으로 바꿈
 END_STEP = 240
 GFS_LEVELS = (1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200)
 KIM_LEVELS = (1000, 975, 950, 925, 900, 875, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200)
@@ -66,8 +66,7 @@ def layout(model):
         p = [dict(name="cc", level=lv, **COARSE, offset=0.0, scale=0.4) for lv in GFS_LEVELS]
         p += [dict(name=n, level=lv, **COARSE, enc="log") for n in ("clw", "ice") for lv in GFS_LEVELS]
     else:
-        p = [dict(name="rh", level=lv, **FINE, offset=0.0, scale=0.5) for lv in KIM_LEVELS]
-        p += [dict(name=n, level=0, **FINE, offset=0.0, scale=0.4) for n in ("lcc", "mcc", "hcc")]
+        p = [dict(name="cc", level=lv, **FINE, offset=0.0, scale=0.4) for lv in KIM_LEVELS]
     p += [dict(name="gh", level=lv, **COARSE, offset=float(STD_HEIGHT[lv] - 1016), scale=8.0) for lv in GH_LEVELS]
     p += [_wind_plane(n, lv) for lv in (0,) + WIND_LEVELS for n in ("u", "v")]
     return p
@@ -291,17 +290,15 @@ def fetch_kim_columns(out_dir, max_minutes, workers=4, end=END_STEP):
             log(f"KIM {u} 없음: {k._redact(e, key)[:120]}")
     jobs = []
     for step in steps:
-        jobs += [("P", "rh", lv, step, sub) for lv in KIM_LEVELS]
-        jobs += [("U", n, 0, step, sub) for n in ("lcld", "mcld", "hcld")]
+        jobs += [("P", "cld", lv, step, sub) for lv in KIM_LEVELS]
         jobs += [("P", "hgt", lv, step, sub) for lv in GH_LEVELS]
         jobs += [("P", n, lv, step, sub) for lv in WIND_LEVELS for n in ("u", "v")]
         jobs += [("U", n, 0, step, sub) for n in (sfc[:2] if sfc else ())]
     log(f"KIM {run}: {len(steps)} 스텝, 요청 {len(jobs)}건 (약 {len(jobs) * 0.374:.0f} MB), 지상 바람 {sfc and sfc[2]}")
     got, _ = k._run_jobs(jobs, key, run, workers, max_minutes)
-    names = {"lcld": ("lcc", 100.0), "mcld": ("mcc", 100.0), "hcld": ("hcc", 100.0), "hgt": ("gh", 1.0)}
+    names = {"cld": ("cc", 100.0), "hgt": ("gh", 1.0)}
     if sfc:
         names[sfc[0]], names[sfc[1]] = ("u", 1.0), ("v", 1.0)
-    fine = {"rh", "lcc", "mcc", "hcc"}
     frames = {}
     for step in steps:
         mine = [j for j in jobs if j[3] == step]
@@ -311,7 +308,7 @@ def fetch_kim_columns(out_dir, max_minutes, workers=4, end=END_STEP):
         for j in mine:
             name, factor = names.get(j[1], (j[1], 1.0))
             a = got[j][::-1] * factor             # API 는 남→북
-            f[(name, j[2])] = a if name in fine else a[::KIM_DECIMATE, ::KIM_DECIMATE]
+            f[(name, j[2])] = a if name == "cc" else a[::KIM_DECIMATE, ::KIM_DECIMATE]
         frames[step] = f
     write_run(out_dir, "KIM", run, frames, sfc[2] if sfc else None, steps)
 

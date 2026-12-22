@@ -10,7 +10,7 @@ import fetch_kim_nc as k  # noqa: E402
 
 BASE = "https://apihub-pub.kma.go.kr/api/"
 APIS = {"typ01": BASE + "typ01/cgi-bin/url/nph-kim_nc_xy_txt2", "typ06": BASE + "typ06/cgi-bin/url/nph-kim_nc_xy_txt2_std"}
-CLOUD = ("qc", "qi", "cld", "cldfra", "clwmr", "CLWMR", "clw", "ice", "FRACCC", "CLMR", "ICMR")
+CLOUD = ("QCLOUD", "QICE", "CLDFRA", "CLDFRC", "QC", "QI", "CLD", "CF", "RH", "rh", "Q", "q", "Z", "hgt", "HGT", "U", "u", "ql", "qw", "qcloud", "cwc", "clwc", "ciwc")
 
 
 def ask(session, key, api, group, nwp, name, run, sub):
@@ -28,8 +28,8 @@ def main():
     key, s = k._auth_key(), requests.Session()
     now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=9)
     run = now.strftime("%Y%m%d") + f"{now.hour // 6 * 6:02d}"
-    for group, nwp, sub, first in (("KIMG", "NE57", "1513,1513,1518,1518", "rh"), ("KIMR", "R030", "300,300,305,305", "T"), ("KIML", "L010", "300,300,305,305", "T")):
-        for api in APIS:
+    for group, nwp, sub, first in (("KIMG", "NE57", "1513,1513,1518,1518", "rh"), ("KIMR", "R030", "300,300,305,305", "T"), ("KIML", "L010", "300,300,305,305", "T"), ("KIMR", "R030", "300,300,305,305", "")):
+        for api in ("typ01",):
             base = ask(s, key, api, group, nwp, first, run, sub)
             print(f"[probe] {group} {api} {first}: {base}", flush=True)
             if "HTTP 200" not in base:

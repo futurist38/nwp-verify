@@ -136,8 +136,8 @@ KIM(API허브)은 스텝 병렬 4 로 원본 2.3→5.9MB/s(25스텝 1.9GB ≈ 5.
 ### 3D 기상장 α·β (2026-12-22, staging)
 
 - **α** (`site/weather-3d.js`): 기존 것. 하·중·상층 운량 3장을 고정 높이의 판으로 그린다.
-- **β** (`site/weather-3d-beta.js`): 기압면별 자료를 볼륨으로 그린다. GFS 는 모델 구름물·구름얼음 그대로, KIM 전구는 층별 구름이 없어
-  "양은 모델 층별 운량, 높이는 습도"로 나누고 화면에 추정이라고 적는다. 유선은 지상 부근과 925~300hPa.
+- **β** (`site/weather-3d-beta.js`): 기압면별 자료를 볼륨으로 그린다. GFS 는 모델 구름물·구름얼음 그대로, KIM 전구는 NC 등압면
+  운량 `cld` 그대로(구름물이 없어 짙기만 운량·기온으로 어림). 유선은 지상 부근과 925~300hPa.
 - 자료는 `column_grid.py` → `column/{model}_{run}/` (스텝마다 uint8 gzip 하나, 면 순서는 그 폴더의 index.json). 모델마다 최근 2개 날짜의 최신 런만 보관.
 - 지금은 `deploy-staging.yml` 에서만 받아 staging 저장소에 싣는다(운영 site-data 는 그대로). GitHub 예약 실행은 main 에서만 되므로
   **staging 자료는 push 나 수동 실행(Run workflow) 때만 갱신된다.** 이미 받은 런은 Actions 캐시에서 가져온다.

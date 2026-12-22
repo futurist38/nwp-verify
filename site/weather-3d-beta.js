@@ -1,6 +1,6 @@
 /* 3D 기상장 β — 기압면별 구름(볼륨) × 실측 DEM × 흐르는 바람 유선 × 연직 단면. 자료: column_grid.py 의 column/ 격자.
    - GFS: 모델이 준 층별 구름물·구름얼음을 그대로 그린다.
-   - KIM 전구: 층별 구름이 없어 "양은 모델 하·중·상층 운량, 높이는 습도"로 나눠 그리고 화면에 추정이라고 적는다.
+   - KIM 전구: 모델이 준 층별 운량을 그대로 그린다. 구름물이 없어 짙기만 운량과 기온으로 어림한다.
    - WebGL2 볼륨 광선 적분 + 2D 유선 캔버스. 외부 라이브러리·CDN 없음. 탭을 떠나면 그리기를 멈춘다.
    - 자료가 없으면 예시로 채우지 않고 없다고 표시한다. 기존 3D 기상장 α(weather-3d.js)와 독립이다. */
 (function (host) {
@@ -22,8 +22,6 @@
   ];
   const WIND_COLORS = ['226,242,255', '255,255,255', '255,236,150', '255,176,96'];
   const TRAIL = 64, STEP = 0.025;
-  // KIM 층별 운량의 경계 (기상청 정의: 하층 ~680, 중층 680~440, 상층 440hPa~)
-  const BANDS = [['lcc', lv => lv >= 680], ['mcc', lv => lv < 680 && lv >= 440], ['hcc', lv => lv < 440]];
 
   // ── 순수 계산 ──
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -54,12 +52,6 @@
     const x = clamp(fx, 0, 1) * (nx - 1), y = clamp(fy, 0, 1) * (ny - 1), i = Math.min(nx - 2, x | 0), j = Math.min(ny - 2, y | 0), u = x - i, v = y - j, k = j * nx + i;
     return (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + nx] * (1 - u) + a[k + nx + 1] * u) * v;
   }
-  /** 한 층대의 운량을 습도가 높은 층에 싣는다. 가장 습한 층은 모델 운량 그대로, 20%p 이상 건조하면 0 */
-  function placeBand(amount, rh, idx, out) {
-    let top = -1;
-    for (const i of idx) if (rh[i] > top) top = rh[i];
-    for (const i of idx) out[i] = top < 0 || !(amount > 0) ? 0 : amount / 100 * clamp((rh[i] - top + 20) / 15, 0, 1);
-  }
   /** 운량·기온으로 어림한 소산계수(1/km). 얼음구름일수록 얇게 */
   const opacityOf = tC => interp(tC, [-55, -40, -20, 0], [0.25, 0.6, 3, 8]);
   /** 구름물·구름얼음(g/kg) → 소산계수(1/km). 유효반지름 물 10µm, 얼음 40µm 가정 */
@@ -76,21 +68,17 @@
   const levelsOf = (planes, name) => planes.filter(p => p.name === name).map(p => p.level);
   /** 프레임 → 볼륨(소산계수의 제곱근 부호화, 아래→위·북→남) + 기둥 광학두께 + 평균 층 높이 */
   function buildVolume(model, planes, fields, elevKm) {
-    const native = model === 'KIM' ? 'rh' : 'cc', levels = levelsOf(planes, native), nl = levels.length, ghLv = levelsOf(planes, 'gh');
-    const ref = fields.get(native + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n);
-    const src = model === 'KIM' ? levels.map(l => fields.get('rh' + l)) : null, liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
-    const bands = BANDS.map(([name, test]) => [fields.get(name + 0), levels.map((l, i) => test(l) ? i : -1).filter(i => i >= 0)]);
-    const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), rh = new Array(nl), e = new Array(nl), mean = new Float64Array(nl);
+    const levels = levelsOf(planes, 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
+    const ref = fields.get('cc' + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n);
+    const src = model === 'KIM' ? levels.map(l => fields.get('cc' + l)) : null, liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
+    const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl), mean = new Float64Array(nl);
     let missing = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const c = j * nx + i, fx = i / (nx - 1), fy = j / (ny - 1);
       for (let k = 0; k < g.length; k++) g[k] = sample(gh[k], gh[k].nx, gh[k].ny, fx, fy);
       heightsAt(levels, ghLv, g, z, t);
-      if (src) {
-        for (let k = 0; k < nl; k++) rh[k] = src[k][c];
-        for (const [amount, idx] of bands) placeBand(amount[c], rh, idx, e);
-        for (let k = 0; k < nl; k++) e[k] *= opacityOf(t[k]);
-      } else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k]);
+      if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
+      else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k]);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
       for (let k = 0; k < nl; k++) mean[k] += z[k];
@@ -124,11 +112,11 @@
   /** 목록·런 정보는 형식이 맞을 때만 쓴다 (경로에 그대로 들어가므로) */
   function checkIndex(ix) {
     const out = {};
-    for (const m of MODELS) out[m] = ((ix && ix.version === 1 && ix.models && ix.models[m]) || []).filter(r => /^\d{10}$/.test(r));
+    for (const m of MODELS) out[m] = ((ix && ix.version === 2 && ix.models && ix.models[m]) || []).filter(r => /^\d{10}$/.test(r));
     return out;
   }
   function checkMeta(meta, model, run) {
-    if (!meta || meta.version !== 1 || meta.model !== model || meta.run !== run || !Array.isArray(meta.planes)) throw new Error('층별 자료 형식 오류');
+    if (!meta || meta.version !== 2 || meta.model !== model || meta.run !== run || !Array.isArray(meta.planes)) throw new Error('층별 자료 형식 오류');
     for (const [s, f] of Object.entries(meta.steps)) if (!/^\d+$/.test(s) || !/^f\d{3}_[0-9a-f]{12}\.u8\.gz$/.test(f.file)) throw new Error('층별 자료 경로 오류');
     return meta;
   }
@@ -189,7 +177,7 @@
       <p class="w3b-note" id="w3bNote"></p>
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
-      <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${m === 'KIM' ? 'KIM 전구 (추정)' : 'GFS (모델 구름)'} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
+      <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${m === 'KIM' ? 'KIM 전구' : 'GFS'} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
       <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 약 22배 과장했습니다. 출처: 기상청(API허브 KIM 전구), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
@@ -212,10 +200,10 @@
       b.disabled = i >= 0 && !!f && !f.winds[WINDS[i].level];
     });
     if (!f) return;
-    const est = f.model === 'KIM', hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
-    $('w3bTag').textContent = `${est ? 'KIM 전구 구름 (높이는 습도로 추정)' : 'GFS 모델 구름'}${alt}`;
+    const kim = f.model === 'KIM', hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
+    $('w3bTag').textContent = `${kim ? 'KIM 전구 층별 운량' : 'GFS 층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
-    $('w3bNote').textContent = (est ? 'KIM 전구는 층별 구름을 제공하지 않습니다. 구름의 양은 모델의 하·중·상층 운량 그대로이고, 어느 높이에 있는지는 층별 습도로 나눴습니다. 짙기는 운량과 기온으로 어림한 값입니다.'
+    $('w3bNote').textContent = (kim ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 짙기는 운량과 기온으로 어림한 값입니다.'
       : 'GFS가 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 짙을수록 물이 많은 구름입니다.') + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
@@ -502,7 +490,7 @@ void main() {
   function activate() { S.active = true; if (!S.mounted) return mount(); request(); }
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
-  const api = {activate, deactivate, valueTable, decodeFrame, sample, placeBand, extinctionOf, opacityOf, heightsAt, buildVolume, advect, speedClass, speedLegend,
+  const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, speedClass, speedLegend,
     kst, runEpoch, nearestStep, checkIndex, checkMeta, constants: {NZ, TOP_KM, WINDS, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;

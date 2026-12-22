@@ -51,8 +51,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: column
-          key: column-grid-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: column-grid-v1-
+          key: column-grid-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: column-grid-v2-
 
       - name: Fetch 3D column grids
         env:
@@ -74,7 +74,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: column
-          key: column-grid-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: column-grid-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Publish the staging snapshot
         env:

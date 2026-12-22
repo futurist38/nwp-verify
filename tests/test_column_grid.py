@@ -19,7 +19,7 @@ def frame(model, value=1.0):
 class ColumnGridTest(unittest.TestCase):
     def test_encoding_round_trip_and_missing(self):
         for p in cg.layout("GFS") + cg.layout("KIM"):
-            lo, hi = {"cc": (0, 100), "rh": (0, 110), "lcc": (0, 100), "mcc": (0, 100), "hcc": (0, 100)}.get(
+            lo, hi = {"cc": (0, 100)}.get(
                 p["name"], (p.get("offset", 0) + 1, p.get("offset", 0) + p.get("scale", 0) * 250))
             if p.get("enc") == "log":
                 a = np.geomspace(2e-4, 5, p["nx"] * p["ny"]).reshape(p["ny"], p["nx"])

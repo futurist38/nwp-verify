@@ -20,13 +20,6 @@ test('프레임 해석: 크기가 맞지 않으면 그리지 않고 오류', () 
   assert.throws(() => B.decodeFrame(planes, Uint8Array.of(0, 1, 2)), /크기 불일치/);
 });
 
-test('KIM 배치: 가장 습한 층은 모델 운량 그대로, 건조한 층과 운량 0 은 비운다', () => {
-  const e = [9, 9, 9, 9];
-  B.placeBand(80, [95, 92, 60, 99], [0, 1, 2], e);
-  assert.deepEqual([e[0], e[2], e[3]], [0.8, 0, 9]); assert.ok(e[1] > 0.75);
-  B.placeBand(0, [95, 92, 60], [0, 1, 2], e); assert.deepEqual(e.slice(0, 3), [0, 0, 0]);
-});
-
 test('높이·기온: 표준대기 지위고도에서 표준 기온이 나온다', () => {
   const z = [], t = []; B.heightsAt([850, 600, 500], GH, GH.map(p => STD[p]), z, t);
   near(z[0], 1.457, 1e-6); near(z[2], 5.574, 1e-6); near(z[1], 4.206, 0.12); near(t[0], 5.5, 1.5); near(t[2], -21.2, 2);
@@ -34,8 +27,7 @@ test('높이·기온: 표준대기 지위고도에서 표준 기온이 나온다
 
 function frame(model, set) {
   const levels = [1000, 950, 925, 850, 700, 600, 500, 400, 300, 200], fields = new Map(), planes = [], put = (name, level, v) => { const a = new Float32Array(9).fill(v); a.nx = a.ny = 3; fields.set(name + level, a); planes.push({name, level, nx: 3, ny: 3}); };
-  for (const l of levels) for (const n of model === 'KIM' ? ['rh'] : ['cc', 'clw', 'ice']) put(n, l, set(n, l));
-  if (model === 'KIM') for (const n of ['lcc', 'mcc', 'hcc']) put(n, 0, set(n, 0));
+  for (const l of levels) for (const n of model === 'KIM' ? ['cc'] : ['cc', 'clw', 'ice']) put(n, l, set(n, l));
   for (const l of GH) put('gh', l, STD[l]);
   return [planes, fields];
 }
@@ -46,10 +38,10 @@ test('GFS 볼륨: 구름물이 있는 높이에만 구름이 생긴다', () => {
   assert.ok(at(v, 1.5) > 100); assert.equal(at(v, 5), 0); assert.equal(at(v, 9), 0); assert.ok(v.tau[4] > 5); assert.equal(v.missing, 0);
 });
 
-test('KIM 볼륨: 습한 층끼리는 이어지고, 마른 층은 비고, 지형 아래는 그리지 않는다', () => {
-  const amount = {lcc: 100, mcc: 100, hcc: 0}, make = dry => B.buildVolume('KIM', ...frame('KIM', (n, l) => n === 'rh' ? (l === dry ? 20 : 97) : amount[n]), () => 1);
+test('KIM 볼륨: 구름 있는 층끼리는 이어지고, 맑은 층은 비고, 지형 아래는 그리지 않는다', () => {
+  const make = dry => B.buildVolume('KIM', ...frame('KIM', (n, l) => l === dry || l < 440 ? 0 : 100), () => 1);
   const wet = make(0), gap = make(700);
-  assert.ok(at(wet, 3) > 50, '하층과 중층 사이가 이어진다'); assert.ok(at(gap, 3) < at(wet, 3) * 0.6, '마른 층에서는 끊긴다'); assert.equal(at(wet, 0.5), 0); assert.equal(at(wet, 10), 0);
+  assert.ok(at(wet, 3) > 50, '하층과 중층 사이가 이어진다'); assert.ok(at(gap, 3) < at(wet, 3) * 0.6, '맑은 층에서는 끊긴다'); assert.equal(at(wet, 0.5), 0); assert.equal(at(wet, 10), 0);
 });
 
 test('결측은 0 구름이 아니라 결측 비율로 남는다', () => {
@@ -63,9 +55,9 @@ test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한
 });
 
 test('목록·경로 검증과 같은 유효시각 찾기', () => {
-  assert.deepEqual(B.checkIndex({version: 1, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], GFS: ['2026122200']});
+  assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], GFS: ['2026122200']});
   assert.deepEqual(B.checkIndex(null), {KIM: [], GFS: []});
-  const meta = {version: 1, model: 'GFS', run: '2026122200', planes: [], steps: {3: {file: 'f003_0123456789ab.u8.gz'}, 6: {file: 'f006_0123456789ab.u8.gz'}}};
+  const meta = {version: 2, model: 'GFS', run: '2026122200', planes: [], steps: {3: {file: 'f003_0123456789ab.u8.gz'}, 6: {file: 'f006_0123456789ab.u8.gz'}}};
   assert.equal(B.checkMeta(meta, 'GFS', '2026122200'), meta); assert.equal(B.nearestStep(meta, Date.UTC(2026, 11, 22, 7)), 6);
   assert.throws(() => B.checkMeta({...meta, steps: {3: {file: '../../evil'}}}, 'GFS', '2026122200'), /경로 오류/);
   assert.equal(B.kst(Date.UTC(2026, 11, 22, 15)), '12-23(수) 00시');
