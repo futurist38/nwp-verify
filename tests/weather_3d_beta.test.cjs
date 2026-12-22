@@ -55,6 +55,11 @@ test('국지: 구름물이 있으면 운량 면이 없어도 구름물로 그리
   assert.ok(at(v, 1.5) > 100); assert.equal(v.tau[0], 0); assert.equal(v.heights.length, 10); near(v.heights[3], 1.457, 1e-6);
 });
 
+test('국지: 눈으로 분류된 상층 얼음도 구름으로 그린다', () => {
+  const [planes, fields] = frame('GFS', () => 0); for (const p of planes.filter(q => q.name === 'ice')) { const v = new Float32Array(9).fill(p.level === 400 ? 0.2 : 0); v.nx = v.ny = 3; fields.set('snow' + p.level, v); }
+  assert.ok(at(B.buildVolume(planes, fields, () => 0), 7.2) > 40); assert.ok(B.extinctionOf(0, 0, 400, -30, 0.1) < B.extinctionOf(0, 0.1, 400, -30));
+});
+
 test('유선: 바람 방향으로 움직이고 실제 풍속으로 색을 정한다', () => {
   const w = B.constants.WINDS[0], [lo, la, sp] = B.advect(127, 37, 10, -10, 0.1, w);
   assert.ok(lo > 127 && la < 37); near(sp, 14.142, 1e-3); assert.equal(B.speedClass(sp, w.lim), 3); assert.equal(B.speedClass(3, w.lim), 0);

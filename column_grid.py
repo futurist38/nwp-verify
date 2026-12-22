@@ -7,7 +7,8 @@
   · KIM 전구 NE57 1/12° (API허브 NC 조회, 기관키): 20개 기압면의 운량 `cld`(0~1) = **모델 값 그대로**.
     2026-12-22 실측: 옛 GRIB 변수표에는 없던 `cld` 가 NC 등압면에는 있다. 구름물(qc·qi 등)은 조회되지 않아
     짙기는 브라우저가 운량과 기온으로 어림한다.
-  · KIM 국지 L010 1km (같은 API, group=KIML): 20개 기압면의 구름물 QCLOUD·구름얼음 QICE = **모델 값 그대로**, 48h 까지.
+  · KIM 국지 L010 1km (같은 API, group=KIML): 20개 기압면의 구름물 QCLOUD·구름얼음 QICE·눈 QSNOW = **모델 값 그대로**, 48h 까지.
+    상층운의 얼음이 대부분 QSNOW 로 분류되므로 빼면 중·상층운이 거의 사라진다. 검증용으로 모델 층별 운량도 함께 둔다.
     남한 주변(LOCAL_BOX)만 이진(disp=B)으로 잘라 받아 0.02°(약 2km)로 평균한다. 높이 GPH, 바람 U·V·U10·V10.
   · 공통: 유선용 바람(지상 부근 + 5개 기압면)과 높이 계산용 지위고도 8개 층 (0.25°)
 
@@ -74,7 +75,8 @@ def layout(model):
     coarse = COARSE
     if model == "KIML":
         coarse = LOCAL_COARSE
-        p = [dict(name=n, level=lv, **LOCAL_FINE, enc="log") for n in ("clw", "ice") for lv in KIM_LEVELS]
+        p = [dict(name=n, level=lv, **LOCAL_FINE, enc="log") for n in ("clw", "ice", "snow") for lv in KIM_LEVELS]
+        p += [dict(name=n, level=0, **coarse, offset=0.0, scale=0.4) for n in ("lcc", "mcc", "hcc")]
     elif model == "GFS":
         p = [dict(name="cc", level=lv, **COARSE, offset=0.0, scale=0.4) for lv in GFS_LEVELS]
         p += [dict(name=n, level=lv, **COARSE, enc="log") for n in ("clw", "ice") for lv in GFS_LEVELS]
@@ -146,7 +148,8 @@ def read_run(path):
     try:
         m = RUN_DIR.fullmatch(Path(path).name)
         meta = json.loads((Path(path) / "index.json").read_text(encoding="utf-8"))
-        if not m or meta["version"] != VERSION or meta["model"].lower() != m[1] or meta["run"] != m[2] or not meta["steps"]:
+        if not m or meta["version"] != VERSION or meta["model"].lower() != m[1] or meta["run"] != m[2] or not meta["steps"] \
+                or meta["planes"] != layout(meta["model"]):       # 받는 변수가 바뀌었으면 새로 받는다
             return None
         for step, f in meta["steps"].items():
             if not re.fullmatch(rf"f{int(step):03d}_[0-9a-f]{{12}}\.u8\.gz", f["file"]) or not (Path(path) / f["file"]).is_file():
@@ -345,6 +348,10 @@ def fetch_kim_columns(out_dir, max_minutes, workers=4, end=END_STEP):
 
 
 # ── KIM 국지 ──
+LOCAL_WATER = {"QCLOUD": "clw", "QICE": "ice", "QSNOW": "snow"}
+LOCAL_COVER = {"LCLD": "lcc", "MCLD": "mcc", "HCLD": "hcc"}
+
+
 def lcc_index(lon, lat):
     """위경도 → 국지 격자 번호 (1부터, 실수)."""
     c = LCC
@@ -453,9 +460,9 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
     jobs = []
     for step in steps:
         # 250hPa 위의 물방울, 950hPa 아래의 얼음은 받지 않고 0 으로 둔다
-        jobs += [("P", "QCLOUD", lv, step) for lv in KIM_LEVELS if lv >= 300] + [("P", "QICE", lv, step) for lv in KIM_LEVELS if lv <= 925]
+        jobs += [("P", "QCLOUD", lv, step) for lv in KIM_LEVELS if lv >= 300] + [("P", n, lv, step) for lv in KIM_LEVELS if lv <= 925 for n in ("QICE", "QSNOW")]
         jobs += [("P", "GPH", lv, step) for lv in GH_LEVELS] + [("P", n, lv, step) for lv in WIND_LEVELS for n in "UV"]
-        jobs += [("U", "U10", 0, step), ("U", "V10", 0, step)]
+        jobs += [("U", n, 0, step) for n in ("U10", "V10", "LCLD", "MCLD", "HCLD")]
     log(f"KIML {run}: {len(steps)} 스텝, 요청 {len(jobs)}건 (약 {len(jobs) * 1.5:.0f} MB)")
     local, stop, t0, fails = threading.local(), threading.Event(), time.time(), []
     got = {step: {} for step in steps}
@@ -467,8 +474,10 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
             local.s = requests.Session()
         data, name, level, step = job
         a = _get_local(local.s, k, key, run, step, data, name, level)
-        if name in ("QCLOUD", "QICE"):            # kg/kg → g/kg
-            got[step]["clw" if name == "QCLOUD" else "ice", level] = grid.regrid(np.maximum(a, 0) * 1000.0, LOCAL_FINE)
+        if name in LOCAL_WATER:                   # kg/kg → g/kg
+            got[step][LOCAL_WATER[name], level] = grid.regrid(np.maximum(a, 0) * 1000.0, LOCAL_FINE)
+        elif name in LOCAL_COVER:                 # 0~1 → %
+            got[step][LOCAL_COVER[name], 0] = grid.regrid(a * 100.0, LOCAL_COARSE)
         elif name == "GPH":
             got[step]["gh", level] = grid.regrid(a, LOCAL_COARSE)
         else:
@@ -501,7 +510,9 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
     log(f"KIML 수신 {time.time() - t0:.0f}초, 실패 {len(fails)}건")
     want = {}
     for data, name, level, step in jobs:
-        want.setdefault(step, set()).add(({"QCLOUD": "clw", "QICE": "ice", "GPH": "gh"}.get(name, name[0]), level))
+        if name in LOCAL_COVER:
+            continue                              # 검증용 운량은 없어도 발행한다
+        want.setdefault(step, set()).add(({**LOCAL_WATER, "GPH": "gh"}.get(name, name[0]), level))
     frames = {}
     for step in steps:
         f = dict(got[step])
@@ -511,8 +522,10 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
             u, v = grid.to_earth(f.pop(("U", lv)), f.pop(("V", lv)))
             f["u", lv], f["v", lv] = grid.regrid(u, LOCAL_COARSE), grid.regrid(v, LOCAL_COARSE)
         for p in layout("KIML"):
-            if p["name"] in ("clw", "ice"):
+            if p["name"] in ("clw", "ice", "snow"):
                 f.setdefault((p["name"], p["level"]), np.zeros((p["ny"], p["nx"])))
+        for name in LOCAL_COVER.values():
+            f.setdefault((name, 0), np.full((LOCAL_COARSE["ny"], LOCAL_COARSE["nx"]), np.nan))
         frames[step] = f
     write_run(out_dir, "KIML", run, frames, "10m", steps, LOCAL_GATE, LOCAL_BOX)
 

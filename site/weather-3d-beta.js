@@ -11,7 +11,7 @@
   const MODELS = ['KIM', 'KIML', 'GFS'];
   const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지', GFS: 'GFS'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
-  const EX = 0.2;                                  // 1 km → 0.2 unit (수평 위도 1° = 1 unit, 약 22배 강조)
+  const EX = 0.2, EX_NEAR = 0.1;                   // 1 km → 0.2 unit (수평 위도 1° = 1 unit, 약 22배 강조). 가까이 보는 국지는 절반(약 11배)
   const COS_MID = Math.cos(37.5 * Math.PI / 180);
   const CITIES = [['서울', 126.978, 37.566], ['강릉', 128.876, 37.752], ['대전', 127.385, 36.351], ['대구', 128.601, 35.871],
     ['광주', 126.853, 35.160], ['부산', 129.075, 35.180], ['제주', 126.531, 33.500]];
@@ -67,10 +67,10 @@
   }
   /** 운량·기온으로 어림한 소산계수(1/km). 얼음구름일수록 얇게 */
   const opacityOf = tC => interp(tC, [-55, -40, -20, 0], [0.25, 0.6, 3, 8]);
-  /** 구름물·구름얼음(g/kg) → 소산계수(1/km). 유효반지름 물 10µm, 얼음 40µm 가정 */
-  function extinctionOf(liquid, ice, hPa, tC) {
+  /** 구름물·구름얼음(g/kg) → 소산계수(1/km). 유효반지름 물 10µm, 얼음 40µm, 눈 120µm 가정 */
+  function extinctionOf(liquid, ice, hPa, tC, snow = 0) {
     const rho = hPa * 100 / (287.05 * (tC + 273.15));          // kg/m³, 혼합비 g/kg × rho = g/m³
-    return (liquid * 150 + ice * 37.5) * rho;
+    return (liquid * 150 + ice * 37.5 + snow * 12.5) * rho;
   }
   /** 지위고도 층(ghLv)에서 임의 기압면의 높이(km)와 기온(℃, 층후로 계산) */
   function heightsAt(levels, ghLv, gh, z, t) {
@@ -87,16 +87,17 @@
     const water = planes.some(p => p.name === 'clw'), levels = levelsOf(planes, water ? 'clw' : 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
     const ref = fields.get((water ? 'clw' : 'cc') + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
     const src = water ? null : levels.map(l => fields.get('cc' + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
+    const snow = fields.has('snow' + levels[0]) ? levels.map(l => fields.get('snow' + l)) : null;
     const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl);
     let missing = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const c = j * nx + i, fx = i / (nx - 1), fy = j / (ny - 1);
-      let any = false; for (let k = 0; k < nl && !any; k++) any = src ? src[k][c] !== 0 : liq[k][c] !== 0 || ice[k][c] !== 0;
+      let any = false; for (let k = 0; k < nl && !any; k++) any = src ? src[k][c] !== 0 : liq[k][c] !== 0 || ice[k][c] !== 0 || (snow !== null && snow[k][c] !== 0);
       if (!any) continue;                                      // 구름이 전혀 없는 기둥 (결측 NaN 은 여기 걸리지 않는다)
       for (let k = 0; k < g.length; k++) g[k] = sample(gh[k], gh[k].nx, gh[k].ny, fx, fy);
       heightsAt(levels, ghLv, g, z, t);
       if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
-      else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k]);
+      else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k], snow ? snow[k][c] : 0);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
       for (let k = 0; k < NZ; k++) {
@@ -158,6 +159,7 @@
     frame: null, wind: 0, palette: 'layer', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
+  const tall = () => S.frame && S.frame.geo.lon0 > S.geo.lon0 ? EX_NEAR : EX;
   const geoOf = m => ({lon0: m.lon0, lon1: m.lon1, lat0: m.lat0, lat1: m.lat1});
   const within = (g, lo, la) => [(lo - g.lon0) / (g.lon1 - g.lon0), (g.lat0 - la) / (g.lat0 - g.lat1)];       // 자료 영역 안의 위치 0~1
   const lon = fx => S.geo.lon0 + fx * (S.geo.lon1 - S.geo.lon0), lat = fy => S.geo.lat0 - fy * (S.geo.lat0 - S.geo.lat1);
@@ -216,7 +218,7 @@
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
       <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${LABEL[m]} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
-      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 약 22배 과장했습니다. 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
+      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(전구 모델 약 22배, 국지 약 11배). 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
@@ -249,7 +251,7 @@
     $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
     $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
@@ -268,7 +270,7 @@
   /** 자료 영역에 맞춰 화면 중심과 거리를 옮긴다 (국지는 남한 주변만 있으므로 가까이) */
   function aim(g) {
     const [a, b] = [fx(g.lon0) * S.W, fx(g.lon1) * S.W], [c, d] = [fy(g.lat0) * S.H, fy(g.lat1) * S.H];
-    S.target = [(a + b) / 2, 0.5, (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H); paintGround();
+    S.target = [(a + b) / 2, 2.5 * tall(), (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H); paintGround();
   }
   function goStep(i) { const list = steps(); if (list.length) return showStep(list[clamp(i, 0, list.length - 1)]); }
   async function showStep(step) {
@@ -316,9 +318,9 @@
   const VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
   const fragment = (w, h) => `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D; uniform vec4 Q; uniform vec3 P[${TINT_N}]; out vec4 o;
-const vec3 B = vec3(${w.toFixed(4)}, ${(TOP_KM * EX).toFixed(4)}, ${h.toFixed(4)});
-float ground(vec2 p) { return texture(E, p / B.xz).r * ${EX.toFixed(3)}; }
+uniform sampler3D V; uniform sampler2D G, E, T; uniform vec2 R; uniform vec3 O, X, Y, Z; uniform float M, F, D, L; uniform vec4 Q;          // L: 1km 의 화면 높이 uniform vec3 P[${TINT_N}]; out vec4 o;
+#define B vec3(${w.toFixed(4)}, ${TOP_KM.toFixed(1)} * L, ${h.toFixed(4)})
+float ground(vec2 p) { return texture(E, p / B.xz).r * L; }
 vec2 area(vec2 p) { return (p - Q.xy) * Q.zw; }           // 자료 영역 안의 위치
 float ext(vec3 p) {
   vec2 a = area(p.xz); if (min(a.x, a.y) < 0. || max(a.x, a.y) > 1.) return 0.;
@@ -342,12 +344,12 @@ void main() {
       float l = t - s, h = t; for (int k = 0; k < 5; k++) { float c = (l + h) * .5; vec3 e = O + r * c; if (e.y <= ground(e.xz)) h = c; else l = c; }
       t = h; hit = true; break;
     }
-    float km = p.y / ${EX.toFixed(3)}, v = ext(p) * focus(km);
+    float km = p.y / L, v = ext(p) * focus(km);
     if (v > .03) {
-      float al = 1. - exp(-v * .16 * s / ${EX.toFixed(3)});
+      float al = 1. - exp(-v * .16 * s / L);
       float thick = thickness(texture(T, area(p.xz)).rgb * 60., km);
       vec3 c = tint(km) * mix(1., D, thick);
-      c *= mix(1.12, .72, 1. - exp(-ext(p + vec3(-.06, .11, -.05)) * .16)) * M;
+      c *= mix(1.12, .72, 1. - exp(-ext(p + vec3(-.06, .55 * L, -.05)) * .16)) * M;
       C += (1. - A) * al * c; A += (1. - A) * al; if (A > .985) break;
     }
     t += s; if (t > t1) break;
@@ -366,7 +368,7 @@ void main() {
       gl.attachShader(p, sh);
     }
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
-    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDPQ'].map(k => [k, gl.getUniformLocation(p, k)]));
+    gl.useProgram(p); S.u = Object.fromEntries([...'VGETROXYZMFDPQL'].map(k => [k, gl.getUniformLocation(p, k)]));
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     [gl.TEXTURE_3D, gl.TEXTURE_2D, gl.TEXTURE_2D, gl.TEXTURE_2D].forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(t, gl.createTexture());
@@ -399,13 +401,13 @@ void main() {
     if (gl) {
       c.width = Math.max(1, w * k | 0); c.height = Math.max(1, h * k | 0); gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(S.u.R, c.width, c.height); gl.uniform3fv(S.u.O, O); gl.uniform3fv(S.u.X, X); gl.uniform3fv(S.u.Y, Y); gl.uniform3fv(S.u.Z, Z); gl.uniform1f(S.u.M, S.particles.length ? 0.88 : 1); if (S.frame) { const g = S.frame.geo, x0 = fx(g.lon0) * S.W, z0 = fy(g.lat0) * S.H; gl.uniform4f(S.u.Q, x0, z0, 1 / (fx(g.lon1) * S.W - x0), 1 / (fy(g.lat1) * S.H - z0)); }
-      gl.uniform1f(S.u.F, S.focus); gl.uniform1f(S.u.D, thickShade());
+      gl.uniform1f(S.u.L, tall()); gl.uniform1f(S.u.F, S.focus); gl.uniform1f(S.u.D, thickShade());
       gl.uniform3fv(S.u.P, Array.from({length: TINT_N}, (_, i) => cloudColor(i * TOP_KM / (TINT_N - 1), S.palette)).flat().map(v => v / 255));
       if (S.frame) gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     const put = [];
     [...$('w3bCities').children].forEach((el, i) => {
-      const [, lo, la] = CITIES[i], p = project(fx(lo) * S.W, elev(lo, la) * EX, fy(la) * S.H), hide = !p || put.some(q => Math.abs(q[0] - p[0]) < 34 && Math.abs(q[1] - p[1]) < 19);
+      const [, lo, la] = CITIES[i], p = project(fx(lo) * S.W, elev(lo, la) * tall(), fy(la) * S.H), hide = !p || put.some(q => Math.abs(q[0] - p[0]) < 34 && Math.abs(q[1] - p[1]) < 19);
       el.style.visibility = hide ? 'hidden' : 'visible'; if (hide) return; put.push(p); el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px';
     });
   }
@@ -430,7 +432,7 @@ void main() {
       const at = within(g, p.lo, p.la), ground = elev(p.lo, p.la), u = sample(f[0], f[0].nx, f[0].ny, ...at), v = sample(f[1], f[1].nx, f[1].ny, ...at);
       if (p.age > p.life || p.lo < g.lon0 || p.lo > g.lon1 || p.la < g.lat1 || p.la > g.lat0 || (w.level && ground > km) || !Number.isFinite(u + v)) { spawn(p); continue; }
       [p.lo, p.la, p.speed] = advect(p.lo, p.la, u, v, STEP * slow, w);
-      p.trail.push(fx(p.lo) * S.W, (w.level ? km : elev(p.lo, p.la) + 0.12) * EX, fy(p.la) * S.H);
+      p.trail.push(fx(p.lo) * S.W, (w.level ? km : elev(p.lo, p.la) + 0.12) * tall(), fy(p.la) * S.H);
       if (p.trail.length > TRAIL * 3) p.trail.splice(0, 3);
     }
   }
