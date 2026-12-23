@@ -57,7 +57,7 @@ test('국지: 구름물이 있으면 운량 면이 없어도 구름물로 그리
 
 test('국지: 눈으로 분류된 상층 얼음도 구름으로 그린다', () => {
   const [planes, fields] = frame('GFS', () => 0); for (const p of planes.filter(q => q.name === 'ice')) { const v = new Float32Array(9).fill(p.level === 400 ? 0.2 : 0); v.nx = v.ny = 3; fields.set('snow' + p.level, v); }
-  assert.ok(at(B.buildVolume(planes, fields, () => 0), 7.2) > 25); for (let i = 0; i < 9; i++) fields.get('snow400')[i] = 0; assert.equal(at(B.buildVolume(planes, fields, () => 0), 7.2), 0); const cf = new Float32Array(9).fill(100); cf.nx = cf.ny = 3; fields.set('cf400', cf); const faint = at(B.buildVolume(planes, fields, () => 0), 7.2); assert.ok(faint > 10 && faint < 30, '물·얼음이 거의 없어도 층별 운량이 있으면 옅게 보인다'); assert.equal(at(B.buildVolume(planes, fields, () => 0), 3), 0);
+  assert.ok(at(B.buildVolume(planes, fields, () => 0), 7.2) > 25); for (let i = 0; i < 9; i++) fields.get('snow400')[i] = 0; assert.equal(at(B.buildVolume(planes, fields, () => 0), 7.2), 0); const cf = new Float32Array(9).fill(100); cf.nx = cf.ny = 3; fields.set('cf400', cf); const faint = at(B.buildVolume(planes, fields, () => 0), 7.2); const low = B.buildVolume(planes, fields, () => 0, 6.5); assert.equal(at(low, 7.2), 0, '국지는 상층을 그리지 않는다'); assert.equal(low.bands[2], 0); assert.ok(faint > 10 && faint < 30, '물·얼음이 거의 없어도 층별 운량이 있으면 옅게 보인다'); assert.equal(at(B.buildVolume(planes, fields, () => 0), 3), 0);
   assert.ok(B.extinctionOf(0, 0, 400, -30, 0.1) < B.extinctionOf(0, 0.1, 400, -30));
 });
 

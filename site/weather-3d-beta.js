@@ -9,7 +9,7 @@
 
   // ── 상수 ──
   const MODELS = ['KIM', 'KIML', 'GFS'];
-  const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지', GFS: 'GFS'};
+  const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지(중·하층)', GFS: 'GFS'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
   // 보는 범위. 화면 중심·거리·높이 과장·잘라내기가 모델이 아니라 범위로만 정해져, 모델을 바꿔도 같은 장면이다
   // tall: 1 km → 화면 단위 (위도 1° = 1). 0.2 는 약 22배, 0.1 은 약 11배 강조
@@ -34,6 +34,7 @@
     layer: {name: '층별', stops: [[0, [224, 98, 62]], [2.7, [255, 180, 112]], [3.7, [252, 216, 214]], [6, [216, 204, 242]], [7, [104, 168, 255]], [12, [178, 226, 255]]]},
     white: {name: '흰색', stops: null}
   };
+  const TOP_OF = {KIML: LAYER_EDGES[1]};            // 국지는 중·하층만 그린다: GK2A 검증에서 상층운을 절반쯤 놓치고 너무 투명했다(README, 2026-12-22)
   const TINT_N = 25;                               // 셰이더에 넘기는 색 표: 0~12km 를 0.5km 간격으로
   const THICK = [Math.log(2), Math.log(40)];       // 층 광학두께 2 → 40 을 로그 눈금으로: 밝은 색 → 진한 색
   const THIN = 0.6;                                // 국지 상층(450hPa 위): 얼음이 매우 적어 그대로면 투명하므로 층별 운량 100% 인 곳은 적어도 이만큼(1/km) 보이게 한다
@@ -86,7 +87,7 @@
     const z = [], avg = gh.map(a => a.reduce((s, v) => s + v, 0) / a.length); heightsAt(levels, ghLv, avg, z, []); return z;
   }
   /** 프레임 → 볼륨(소산계수의 제곱근 부호화, 아래→위·북→남) + 기둥 광학두께 + 평균 층 높이 */
-  function buildVolume(planes, fields, elevKm) {
+  function buildVolume(planes, fields, elevKm, top = Infinity) {
     const water = planes.some(p => p.name === 'clw'), levels = levelsOf(planes, water ? 'clw' : 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
     const ref = fields.get((water ? 'clw' : 'cc') + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
     const src = water ? null : levels.map(l => fields.get('cc' + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
@@ -106,7 +107,7 @@
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
       const ground = elevKm(fx, fy); let s = 0, q = 0;
       for (let k = 0; k < NZ; k++) {
-        const h = (k + 0.5) * DZ; if (h < ground) continue;
+        const h = (k + 0.5) * DZ; if (h < ground) continue; if (h > top) break;
         while (q < nl - 2 && h > z[q + 1]) q++;
         const v = h > z[nl - 1] + 0.6 ? 0 : e[q] + (e[q + 1] - e[q]) * clamp((h - z[q]) / (z[q + 1] - z[q]), 0, 1);
         if (v > 0) { vol[k * n + c] = Math.round(Math.sqrt(Math.min(v, 80) / 80) * 255); s += v * DZ; bands[c * 3 + (h < LAYER_EDGES[0] ? 0 : h < LAYER_EDGES[1] ? 1 : 2)] += v * DZ; }
@@ -192,7 +193,7 @@
     if (S.cache.has(key)) { const v = S.cache.get(key); S.cache.delete(key); S.cache.set(key, v); return v; }
     const task = readBytes(`column/${model.toLowerCase()}_${meta.run}/${meta.steps[step].file}`).then(bytes => {
       const g = geoOf(meta), fields = decodeFrame(meta.planes, bytes), winds = {};
-      const v = buildVolume(meta.planes, fields, (x, y) => elev(g.lon0 + x * (g.lon1 - g.lon0), g.lat0 - y * (g.lat0 - g.lat1)));
+      const v = buildVolume(meta.planes, fields, (x, y) => elev(g.lon0 + x * (g.lon1 - g.lon0), g.lat0 - y * (g.lat0 - g.lat1)), TOP_OF[meta.model]);
       for (const w of WINDS) { const u = fields.get('u' + w.level), q = fields.get('v' + w.level); if (u && q && !u.every(Number.isNaN)) winds[w.level] = [u, q]; }
       const ghLv = levelsOf(meta.planes, 'gh'), avg = a => a.reduce((s, x) => s + x, 0) / a.length / 1000;
       return Object.assign(v, {model, geo: g, run: meta.run, step, valid: runEpoch(meta.run) + step * 3600e3, winds, sfcWind: meta.sfc_wind,
@@ -261,7 +262,7 @@
     $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
     $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : `${LABEL[f.model]}${f.model === 'GFS' ? '가' : '(1km)가'} 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 남한 주변 자료만 받아 약 2km 간격으로 평균했고, 흰 점선 밖에는 자료가 없습니다. 국지의 상층운은 얼음이 매우 적어 거의 투명하므로, 450hPa 위는 모델의 층별 운량으로 옅게 표시합니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+      : `${LABEL[f.model]}가 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 상층운(약 6.5km 위)은 위성과 비교해 절반쯤 빠져 있어 표시하지 않습니다. 비어 보여도 상층운이 있을 수 있습니다. 남한 주변만 약 2km 간격으로 평균한 자료이고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
