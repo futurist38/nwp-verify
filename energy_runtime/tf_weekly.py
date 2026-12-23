@@ -123,7 +123,7 @@ def collect(slot,daily=None):
     if stamp.hour==8 and slot not in used:raise ValueError('08 village issue has no usable TF values')
     normals=json.loads((ROOT/'energy_normals.json').read_text())
     print('TF short issues: '+(','.join(sorted(used)) or '없음(중기만 사용)'),flush=True)
-    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used,default=None),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used,default=None),'short_issues_kst':sorted(used) or [None],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
 
 def recover_daily_05(slot,daily):
     """Recover an exact Monday 05 issuance from the validated 07 daily report.
