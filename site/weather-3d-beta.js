@@ -1,15 +1,15 @@
 /* 3D 기상장 β — 기압면별 구름(볼륨) × 실측 DEM × 흐르는 바람 유선 × 연직 단면. 자료: column_grid.py 의 column/ 격자.
    - GFS: 모델이 준 층별 구름물·구름얼음을 그대로 그린다.
    - KIM 국지(1km → 약 2km 로 평균): 모델이 준 층별 구름물·구름얼음을 그대로 그린다. 남한 주변만, 48시간까지.
-   - KIM 전구: 모델이 준 층별 운량을 그대로 그린다. 구름물이 없어 짙기만 운량과 기온으로 어림한다.
+   - KIM국지+GFS 위성보정(BLEND): cloud_blend.py 가 만든 층별 소산계수(ext)를 그대로 그린다. 높이는 모델, 전체 두께는 GK2A 로 학습한 값.
    - WebGL2 볼륨 광선 적분 + 2D 유선 캔버스. 외부 라이브러리·CDN 없음. 탭을 떠나면 그리기를 멈춘다.
    - 자료가 없으면 예시로 채우지 않고 없다고 표시한다. 기존 3D 기상장 α(weather-3d.js)와 독립이다. */
 (function (host) {
   'use strict';
 
   // ── 상수 ──
-  const MODELS = ['KIM', 'KIML', 'GFS'];
-  const LABEL = {KIM: 'KIM 전구', KIML: 'KIM 국지(중·하층)', GFS: 'GFS'};
+  const MODELS = ['BLEND', 'KIML', 'GFS'];
+  const LABEL = {BLEND: 'KIM국지+GFS 위성보정', KIML: 'KIM 국지(중·하층)', GFS: 'GFS 원본'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
   // 보는 범위. 화면 중심·거리·높이 과장·잘라내기가 모델이 아니라 범위로만 정해져, 모델을 바꿔도 같은 장면이다
   // tall: 1 km → 화면 단위 (위도 1° = 1). 0.2 는 약 22배, 0.1 은 약 11배 강조
@@ -88,9 +88,9 @@
   }
   /** 프레임 → 볼륨(소산계수의 제곱근 부호화, 아래→위·북→남) + 기둥 광학두께 + 평균 층 높이 */
   function buildVolume(planes, fields, elevKm, top = Infinity) {
-    const water = planes.some(p => p.name === 'clw'), levels = levelsOf(planes, water ? 'clw' : 'cc'), nl = levels.length, ghLv = levelsOf(planes, 'gh');
-    const ref = fields.get((water ? 'clw' : 'cc') + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
-    const src = water ? null : levels.map(l => fields.get('cc' + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
+    const kind = ['ext', 'clw', 'cc'].find(n => planes.some(p => p.name === n)), levels = levelsOf(planes, kind), nl = levels.length, ghLv = levelsOf(planes, 'gh');
+    const ref = fields.get(kind + levels[0]), nx = ref.nx, ny = ref.ny, n = nx * ny, vol = new Uint8Array(n * NZ), tau = new Float32Array(n), bands = new Float32Array(n * 3);
+    const src = kind === 'clw' ? null : levels.map(l => fields.get(kind + l)), liq = src ? null : levels.map(l => fields.get('clw' + l)), ice = src ? null : levels.map(l => fields.get('ice' + l));
     const snow = fields.has('snow' + levels[0]) ? levels.map(l => fields.get('snow' + l)) : null;
     const cf = levels.some(l => fields.has('cf' + l)) ? levels.map(l => fields.get('cf' + l) || null) : null;
     const gh = ghLv.map(l => fields.get('gh' + l)), g = new Array(ghLv.length), z = new Array(nl), t = new Array(nl), e = new Array(nl);
@@ -101,7 +101,7 @@
       if (!any) continue;                                      // 구름이 전혀 없는 기둥 (결측 NaN 은 여기 걸리지 않는다)
       for (let k = 0; k < g.length; k++) g[k] = sample(gh[k], gh[k].nx, gh[k].ny, fx, fy);
       heightsAt(levels, ghLv, g, z, t);
-      if (src) for (let k = 0; k < nl; k++) e[k] = src[k][c] / 100 * opacityOf(t[k]);
+      if (src) for (let k = 0; k < nl; k++) e[k] = kind === 'ext' ? src[k][c] * 10 : src[k][c] / 100 * opacityOf(t[k]);
       else for (let k = 0; k < nl; k++) e[k] = extinctionOf(liq[k][c], ice[k][c], levels[k], t[k], snow ? snow[k][c] : 0);
       if (cf) for (let k = 0; k < nl; k++) if (cf[k]) e[k] = Math.max(e[k], cf[k][c] / 100 * THIN);
       if (e.some(v => !Number.isFinite(v)) || !Number.isFinite(z[0])) { missing++; continue; }
@@ -161,7 +161,7 @@
   }
 
   // ── 상태 ──
-  const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'KIM', run: null, meta: null, step: 0,
+  const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'BLEND', run: null, meta: null, step: 0,
     frame: null, wind: 0, palette: 'layer', region: 'near', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
@@ -196,7 +196,7 @@
       const v = buildVolume(meta.planes, fields, (x, y) => elev(g.lon0 + x * (g.lon1 - g.lon0), g.lat0 - y * (g.lat0 - g.lat1)), TOP_OF[meta.model]);
       for (const w of WINDS) { const u = fields.get('u' + w.level), q = fields.get('v' + w.level); if (u && q && !u.every(Number.isNaN)) winds[w.level] = [u, q]; }
       const ghLv = levelsOf(meta.planes, 'gh'), avg = a => a.reduce((s, x) => s + x, 0) / a.length / 1000;
-      return Object.assign(v, {model, geo: g, run: meta.run, step, valid: runEpoch(meta.run) + step * 3600e3, winds, sfcWind: meta.sfc_wind,
+      return Object.assign(v, {model, geo: g, run: meta.run, step, valid: runEpoch(meta.run) + step * 3600e3, winds, sfcWind: meta.sfc_wind, blend: meta.blend || null,
         windKm: Object.fromEntries(ghLv.map(l => [l, avg(fields.get('gh' + l))]))});
     });
     task.catch(() => S.cache.delete(key));
@@ -227,7 +227,7 @@
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
       <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${LABEL[m]} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
-      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(남한 약 11배, 한반도 전체 약 22배). 세 모델은 같은 범위와 배율로 그립니다. 출처: 기상청(API허브 KIM 전구·국지), NOAA/NCEP(GFS 0.25°).</p>`;
+      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(남한 약 11배, 한반도 전체 약 22배). 세 모델은 같은 범위와 배율로 그립니다. 출처: 기상청(API허브 KIM 국지), 국가기상위성센터(천리안 2A호, 보정 학습), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
@@ -244,6 +244,20 @@
     bindPointer();
   }
   function setStatus(text, err) { const e = $('w3bStatus'); e.textContent = text; e.hidden = !text; e.classList.toggle('err', !!err); }
+  /** 위성보정은 국지 예보가 끝난 뒤로 GFS 만 쓴다 */
+  const withLocal = f => !!f.blend && Array.isArray(f.blend.both) && f.blend.both.includes(f.step);
+  const nameOf = f => f.model === 'BLEND' && !withLocal(f) ? 'GFS 위성보정(국지 예보 없음)' : LABEL[f.model];
+  function noteOf(f) {
+    if (f.model === 'BLEND') {
+      const h = new Date(f.valid + 9 * 3600e3).getUTCHours();
+      return (withLocal(f) ? '구름의 높이와 모양은 KIM 국지(중·하층)와 GFS에서 가져오고, 전체 두께는 천리안 2A호 위성에 맞춰 보정했습니다.'
+        : 'KIM 국지 예보는 48시간까지라, 이 시각은 GFS만 위성에 맞춰 보정했습니다.')
+        + ' 두 모델에 모두 없는 구름은 나타나지 않습니다.' + (h < 9 || h > 16 ? ' 밤에는 낮 자료로 배운 보정을 그대로 써서, 두께를 위성으로 확인하지 못했습니다.' : '')
+        + (f.step > 75 ? ' 75시간 이후 예보는 보정 효과를 확인하지 않았습니다.' : '');
+    }
+    return f.model === 'KIML' ? 'KIM 국지가 계산한 층별 구름물과 구름얼음, 눈을 그대로 그렸습니다. 상층운(약 6.5km 위)은 위성과 비교해 절반쯤 빠져 있어 표시하지 않습니다. 비어 보여도 상층운이 있을 수 있습니다. 남한 주변만 약 2km 간격으로 평균한 자료입니다.'
+      : 'GFS가 계산한 층별 구름물과 구름얼음을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.';
+  }
   function syncUI() {
     const f = S.frame, w = WINDS[S.wind];
     S.root.querySelectorAll('[data-model]').forEach(b => { b.classList.toggle('on', b.dataset.model === S.model); b.setAttribute('aria-pressed', b.dataset.model === S.model); b.disabled = !S.runs || !S.runs[b.dataset.model].length; });
@@ -259,10 +273,9 @@
       : `<span>얇음</span><i style="background:linear-gradient(90deg,#fff,rgb(${[1, 1, 1].map(() => Math.round(255 * thickShade()))}))"></i><span>두꺼움</span>`;
     if (!f) return;
     const hasWind = w && f.winds[w.level], alt = !w || !hasWind ? '' : w.level ? ` · ${w.level}hPa 바람(약 ${f.windKm[w.level].toFixed(1)}km)` : ` · 지상 ${f.sfcWind} 바람`;
-    $('w3bTag').textContent = `${LABEL[f.model]} ${f.model === 'KIM' ? '층별 운량' : '층별 구름물'}${alt}`;
+    $('w3bTag').textContent = `${nameOf(f)}${alt}`;
     $('w3bKey').innerHTML = hasWind ? '<b>바람</b>' + speedLegend(w.lim).map((t, i) => `<span><i style="background:rgb(${WIND_COLORS[i]})"></i>${t}</span>`).join('') : '';
-    $('w3bNote').textContent = (f.model === 'KIM' ? 'KIM 전구가 계산한 기압면별 운량을 그대로 그렸습니다. 구름물은 제공되지 않아, 두께에 따른 진하기는 운량과 기온으로 어림한 값입니다.'
-      : `${LABEL[f.model]}가 계산한 층별 구름물과 구름얼음${f.model === 'KIML' ? ', 눈' : ''}을 그대로 그렸습니다. 진할수록 물이 많은 두꺼운 구름입니다.${f.model === 'KIML' ? ' 상층운(약 6.5km 위)은 위성과 비교해 절반쯤 빠져 있어 표시하지 않습니다. 비어 보여도 상층운이 있을 수 있습니다. 남한 주변만 약 2km 간격으로 평균한 자료이고, 흰 점선 밖에는 자료가 없습니다.' : ''}`) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
+    $('w3bNote').textContent = noteOf(f) + (f.missing > 0.001 ? ` 결측 ${(f.missing * 100).toFixed(1)}%는 비워 두었습니다.` : '');
   }
 
   // ── 선택과 시각 이동 ──
@@ -500,7 +513,7 @@ void main() {
         } catch (e) { text = e.message; }
       }
       if (token !== S.token) return;
-      $('w3bSecT' + m).textContent = f ? `${f.run.slice(4, 6)}-${f.run.slice(6, 8)} ${f.run.slice(8)}UTC 발표` : '';
+      $('w3bSecT' + m).textContent = f ? `${f.run.slice(4, 6)}-${f.run.slice(6, 8)} ${f.run.slice(8)}UTC 발표${m === 'BLEND' && !withLocal(f) ? ' · 이 시각은 GFS만' : ''}` : '';
       drawSection($('w3bSec' + m), f, text);
     }
   }
@@ -580,7 +593,7 @@ void main() {
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
   const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, thickness, focusWeight, speedClass, speedLegend,
-    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, constants: {REGIONS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
+    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, withLocal, nameOf, noteOf, constants: {REGIONS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
 })(typeof window === 'undefined' ? globalThis : window);

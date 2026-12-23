@@ -80,8 +80,8 @@ test('구름 색: 높이에 따라 끊김 없이 이어지고, 고도 강조는 
 });
 
 test('목록·경로 검증과 같은 유효시각 찾기', () => {
-  assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {KIM: [], KIML: [], GFS: ['2026122200']});
-  assert.deepEqual(B.checkIndex(null), {KIM: [], KIML: [], GFS: []});
+  assert.deepEqual(B.checkIndex({version: 2, models: {GFS: ['2026122200', '../x'], KIM: null}}), {BLEND: [], KIML: [], GFS: ['2026122200']});
+  assert.deepEqual(B.checkIndex(null), {BLEND: [], KIML: [], GFS: []});
   const meta = {version: 2, model: 'GFS', run: '2026122200', planes: [], steps: {3: {file: 'f003_0123456789ab.u8.gz'}, 6: {file: 'f006_0123456789ab.u8.gz'}}};
   assert.equal(B.checkMeta(meta, 'GFS', '2026122200'), meta); assert.equal(B.nearestStep(meta, Date.UTC(2026, 11, 22, 7)), 6);
   assert.throws(() => B.checkMeta({...meta, steps: {3: {file: '../../evil'}}}, 'GFS', '2026122200'), /경로 오류/);
@@ -109,4 +109,16 @@ test('보는 범위는 모델이 아니라 범위 단추로만 정해진다', ()
 test('유선은 기기의 애니메이션 줄이기 설정과 상관없이 움직인다', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../site/weather-3d-beta.js'), 'utf8');
   assert.ok(!src.includes('prefers-reduced-motion'));
+});
+
+test('위성보정: 저장한 소산계수를 그대로 쓰고, 48시간 뒤와 밤에는 안내가 바뀐다', () => {
+  const planes = [], fields = new Map(), put = (name, level, v) => { const a = new Float32Array(9).fill(v); a.nx = a.ny = 3; planes.push({name, level, nx: 3, ny: 3}); fields.set(name + level, a); };
+  for (const l of [1000, 925, 850, 700, 500, 400, 300, 200]) put('ext', l, l === 850 ? 0.4 : 0);
+  GH.forEach(l => put('gh', l, STD[l]));
+  const v = B.buildVolume(planes, fields, () => 0), k = Math.floor(1.457 / 0.3), e = (v.vol[k * 9] / 255) ** 2 * 80;
+  assert.ok(e > 3 && e < 4.2, `0.4 × 10 = 4/km 근처: ${e}`); assert.equal(v.bands[2], 0);
+  const f = {model: 'BLEND', step: 27, valid: Date.UTC(2026, 11, 23, 3), blend: {both: [24, 27]}};
+  assert.equal(B.nameOf(f), 'KIM국지+GFS 위성보정'); assert.ok(!B.noteOf(f).includes('밤에는'));
+  assert.ok(B.nameOf({...f, step: 51}).startsWith('GFS 위성보정')); assert.ok(B.noteOf({...f, step: 51}).includes('48시간'));
+  assert.ok(B.noteOf({...f, valid: Date.UTC(2026, 11, 23, 15)}).includes('밤에는'));
 });

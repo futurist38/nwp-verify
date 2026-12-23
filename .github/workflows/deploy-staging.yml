@@ -45,7 +45,7 @@ jobs:
           cd "$backend"
           timeout 300 python fetch_ens.py --source aws || timeout 300 python fetch_ens.py --source ecmwf || echo "::warning::ECMWF 앙상블 수신 지연 — 계속"
 
-      # 3D 기상장 β 층별 격자 (GFS·KIM 전구). 운영 site-data 에는 없고 staging 에만 싣는다.
+      # 3D 기상장 β 층별 격자 (GFS·KIM 국지, 둘을 합친 위성보정). 운영 site-data 에는 없고 staging 에만 싣는다.
       # 캐시에 이전 런이 남아 있으므로, 이미 받은 런이면 건너뛰고 한 모델이 실패해도 나머지로 배포한다.
       - name: Restore 3D column grids
         uses: actions/cache/restore@v4
@@ -59,10 +59,11 @@ jobs:
           KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
         run: |
           python -m pip install -q numpy eccodes requests truststore
-          python -m unittest tests/test_column_grid.py
+          python -m unittest tests/test_column_grid.py tests/test_cloud_blend.py
+          rm -rf column/kim_*     # KIM 전구는 2026-12-23 부터 싣지 않는다 (검증에서 합성에 도움이 거의 없었다)
           timeout 720 python column_grid.py --model GFS --out column --max-minutes 9 || echo "::warning::GFS 층별 자료 수신 실패 — 이전 자료로 계속"
-          timeout 840 python column_grid.py --model KIM --out column --max-minutes 11 || echo "::warning::KIM 층별 자료 수신 실패 — 이전 자료로 계속"
           timeout 1620 python column_grid.py --model KIML --out column --max-minutes 25 || echo "::warning::KIM 국지 층별 자료 수신 실패 — 이전 자료로 계속"
+          timeout 600 python cloud_blend.py --out column || echo "::warning::국지+GFS 위성보정 합성 실패 — 이전 자료로 계속"
 
       - name: Save 3D column grids
         if: hashFiles('column/index.json') != ''

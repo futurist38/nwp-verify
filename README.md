@@ -136,8 +136,11 @@ KIM(API허브)은 스텝 병렬 4 로 원본 2.3→5.9MB/s(25스텝 1.9GB ≈ 5.
 ### 3D 기상장 α·β (2026-12-22, staging)
 
 - **α** (`site/weather-3d.js`): 기존 것. 하·중·상층 운량 3장을 고정 높이의 판으로 그린다.
-- **β** (`site/weather-3d-beta.js`): 기압면별 자료를 볼륨으로 그린다. GFS 는 모델 구름물·구름얼음 그대로, KIM 전구는 NC 등압면
-  운량 `cld` 그대로(구름물이 없어 짙기만 운량·기온으로 어림). 유선은 지상 부근과 925~300hPa.
+- **β** (`site/weather-3d-beta.js`): 기압면별 자료를 볼륨으로 그린다. 화면 셋: **KIM국지+GFS 위성보정**(기본) · KIM 국지(중·하층) · GFS 원본. 유선은 지상 부근과 925~300hPa.
+- **위성보정** (`cloud_blend.py`, 2026-12-23): 0.25° 칸마다 국지·GFS 구름으로 GK2A 낮 구름 반사도를 예측하고(`models/cloud_blend.json`), 그 두께에 맞춰 기둥 전체에 같은 배율을 곱한다.
+  높이와 층별 모양은 모델에서: 중·하층은 국지와 GFS 평균, 440hPa 위는 GFS. 둘 다 구름이 없는 곳에는 만들지 않는다. 국지가 끝나는 48h 뒤로는 GFS 만 보정, 120h 까지.
+  교차검증 RMSE 0.144(GFS 만 0.154, 원본 GFS 0.213·국지 0.200). 밤은 낮 보정을 그대로 적용. 다시 학습: `verify_cloud_thickness.py`·`verify_day_night.py` 로 `vct/` 를 모은 뒤 `tools/train_cloud_blend.py`.
+- KIM 전구는 2026-12-23 부터 받지 않는다(수신 코드는 `column_grid.py` 에 남아 있음).
   구름 색은 높이(층별: 하층 따뜻한 색·중층 옅은 색·상층 파란색, 경계 680·440hPa / 흰색: 층마다 두꺼울수록 진한 회색), 진하기는 두께. 고도 강조 슬라이더로 한 높이만 볼 수 있다.
 - 자료는 `column_grid.py` → `column/{model}_{run}/` (스텝마다 uint8 gzip 하나, 면 순서는 그 폴더의 index.json). 모델마다 최근 2개 날짜의 최신 런만 보관.
 - 지금은 `deploy-staging.yml` 에서만 받아 staging 저장소에 싣는다(운영 site-data 는 그대로). GitHub 예약 실행은 main 에서만 되므로
