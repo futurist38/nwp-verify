@@ -15,6 +15,7 @@
   // tall: 1 km → 화면 단위 (위도 1° = 1, 약 111km). '높이' 단추 보통·크게·더 크게 순서. 0.1 이 약 11배 강조
   const REGIONS = {near: {name: '남한', tall: [0.1, 0.25, 0.4], box: {lon0: 124.5, lon1: 130.5, lat0: 39, lat1: 33}}, wide: {name: '한반도 전체', tall: [0.2, 0.35, 0.5], box: null}};
   const HEIGHTS = ['보통', '크게', '더 크게'];
+  const MARKS = [850, 500, 300];                   // 높이를 표시하는 대표 기압면 (hPa)
   const COS_MID = Math.cos(37.5 * Math.PI / 180);
   const CITIES = [['서울', 126.978, 37.566], ['강릉', 128.876, 37.752], ['대전', 127.385, 36.351], ['대구', 128.601, 35.871],
     ['광주', 126.853, 35.160], ['부산', 129.075, 35.180], ['제주', 126.531, 33.500]];
@@ -165,7 +166,7 @@
   // ── 상태 ──
   const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'BLEND', run: null, meta: null, step: 0,
     frame: null, wind: 0, palette: 'layer', region: 'near', height: 1, midKm: VIEWS.default[3], focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
-    pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
+    pointers: new Map(), pinch: 0, token: 0, play: 0, latTimer: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
   const tall = () => REGIONS[S.region].tall[S.height], regionBox = () => REGIONS[S.region].box || S.geo;
   const clipBox = (a, b) => ({lon0: Math.max(a.lon0, b.lon0), lon1: Math.min(a.lon1, b.lon1), lat0: Math.min(a.lat0, b.lat0), lat1: Math.max(a.lat1, b.lat1)});
@@ -243,7 +244,8 @@
     $('w3bStep').oninput = e => goStep(+e.target.value);
     $('w3bPrev').onclick = () => goStep(stepIndex() - 1); $('w3bNext').onclick = () => goStep(stepIndex() + 1);
     $('w3bPlay').onclick = () => S.play ? stopPlay() : startPlay();
-    $('w3bLat').oninput = e => { S.lat = +e.target.value; paintGround(); drawSections(); request(); };
+    $('w3bLat').oninput = e => {
+      S.lat = +e.target.value; host.clearTimeout(S.latTimer); S.latTimer = host.setTimeout(() => { S.latTimer = 0; paintGround(); request(); }, 2000); paintGround(); drawSections(); request(); };
     $('w3bCities').innerHTML = CITIES.map(c => `<span>${c[0]}</span>`).join('');
     bindPointer();
   }
@@ -341,7 +343,9 @@
       x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.6; x.setLineDash([3, 5]);
       x.strokeRect(fx(g.lon0) * w, fy(g.lat0) * h, (fx(g.lon1) - fx(g.lon0)) * w, (fy(g.lat1) - fy(g.lat0)) * h); x.lineWidth = 2;
     }
-    x.strokeStyle = '#fff'; x.setLineDash([10, 7]); x.beginPath(); x.moveTo(0, fy(S.lat) * h); x.lineTo(w, fy(S.lat) * h); x.stroke(); x.setLineDash([]);
+    // 단면을 자르는 위도. 늘 보이면 38선 같은 경계로 읽혀서 위도를 옮기는 동안만 보인다
+    if (S.latTimer) { x.strokeStyle = '#fff'; x.setLineDash([10, 7]); x.beginPath(); x.moveTo(0, fy(S.lat) * h); x.lineTo(w, fy(S.lat) * h); x.stroke(); }
+    x.setLineDash([]);
     if (S.gl) { const gl = S.gl; gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); }
   }
 
@@ -469,10 +473,29 @@ void main() {
       if (p.trail.length > TRAIL * 3) p.trail.splice(0, 3);
     }
   }
+  /** 850·500·300hPa 높이: 자료 영역의 뒤쪽 테두리를 그 높이에 가는 선으로 긋고, 왼쪽 모서리 기둥에 이름을 단다 */
+  function drawMarks(x) {
+    if (!S.frame || S.pitch > 1.2) return;          // 위에서 볼 때는 높이가 보이지 않는다
+    const g = viewBox(), {w, O, Z} = S.cam, high = S.frame.windKm[MARKS[2]], box = [[g.lon0, g.lat0], [g.lon1, g.lat0], [g.lon1, g.lat1], [g.lon0, g.lat1]].map(([lo, la]) => [fx(lo) * S.W, fy(la) * S.H]);
+    const depth = (a, b) => (a - O[0]) * Z[0] + (b - O[2]) * Z[2], mid = depth((box[0][0] + box[2][0]) / 2, (box[0][1] + box[2][1]) / 2);
+    const far = [0, 1, 2, 3].filter(i => { const a = box[i], b = box[(i + 1) % 4]; return depth((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) > mid + 0.05; });
+    const at = (c, km) => project(c[0], km * tall(), c[1]), foot = i => at(box[i], 0), fits = q => q && q[0] > 6 && q[0] < w - 70;
+    const ends = [...new Set(far.flatMap(i => [i, (i + 1) % 4]))].filter(i => fits(foot(i)) && fits(at(box[i], high))).sort((a, b) => foot(a)[0] - foot(b)[0]);
+    const top = ends.length && at(box[ends[0]], high + 1); if (!top || foot(ends[0])[1] - top[1] < 28) return;
+    const line = (a, b) => { if (a && b) { x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); } }, pole = box[ends[0]];
+    x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.8)'; line(foot(ends[0]), top);
+    x.font = '700 12px system-ui, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.lineJoin = 'round';
+    for (const l of MARKS) {
+      const km = S.frame.windKm[l], q = at(pole, km); if (!q || q[1] < 34) continue;           // 위쪽 제목과 겹치면 뺀다
+      x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = 1; x.setLineDash([2, 4]); for (const i of far) line(at(box[i], km), at(box[(i + 1) % 4], km)); x.setLineDash([]);
+      x.strokeStyle = '#fff'; x.lineWidth = 2; line([q[0] - 4, q[1]], [q[0] + 4, q[1]]);
+      const text = w < 600 ? `${l}hPa` : `${l}hPa ${km.toFixed(1)}km`; x.strokeStyle = 'rgba(8,20,32,.75)'; x.lineWidth = 3; x.strokeText(text, q[0] + 8, q[1]); x.fillStyle = '#fff'; x.fillText(text, q[0] + 8, q[1]);
+    }
+  }
   function drawWind() {
     const c = $('w3bWindCanvas'), r = Math.min(host.devicePixelRatio || 1, 2), {w, h} = S.cam;
     if (c.width !== (w * r | 0) || c.height !== (h * r | 0)) { c.width = w * r | 0; c.height = h * r | 0; }
-    const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h); if (!S.particles.length) return;
+    const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h); if (!S.particles.length) { drawMarks(x); return; }
     x.lineCap = x.lineJoin = 'round'; const groups = [[], [], [], []], lim = WINDS[S.wind].lim;
     for (const p of S.particles) {
       const n = p.trail.length / 3; if (n < 7) continue; const q = [];
@@ -489,6 +512,7 @@ void main() {
     };
     groups.forEach(list => { for (let s = 1; s < 5; s++) stroke(list, s, `rgba(12,28,44,${s * 0.07})`, 1.9 + s * 0.25); });
     groups.forEach((list, b) => { for (let s = 0; s < 5; s++) stroke(list, s, `rgba(${WIND_COLORS[b]},${0.1 + s * 0.21})`, 0.7 + s * 0.17 + b * 0.12); });
+    drawMarks(x);                                   // 유선에 가리지 않게 맨 위에
   }
 
   // ── 그리기 루프: 유선이 켜져 있을 때만 계속 돈다 ──
@@ -543,6 +567,7 @@ void main() {
       }
       x.save(); x.beginPath(); x.rect(L, T, pw, B - T); x.clip(); ox.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(o, x0, T, x1 - x0, B - T);
       x.strokeStyle = 'rgba(255,255,255,.35)'; x.setLineDash([2, 5]); for (const z of f.heights) if (z < TOP_KM) { x.beginPath(); x.moveTo(x0, y(z)); x.lineTo(x1, y(z)); x.stroke(); } x.setLineDash([]);
+      x.font = '700 12px system-ui, sans-serif'; x.textAlign = 'right'; x.fillStyle = 'rgba(255,255,255,.9)'; for (const l of MARKS) x.fillText(`${l}hPa`, L + pw - 4, y(f.windKm[l]) - 3); x.font = '13px system-ui, sans-serif'; x.textAlign = 'left';
       if (x1 - x0 < pw - 2) { x.fillStyle = 'rgba(15,27,45,.55)'; x.fillRect(L, T, x0 - L, B - T); x.fillRect(x1, T, L + pw - x1, B - T); }
       x.restore();
     } else { x.fillStyle = '#fff'; x.fillText(text, L + 10, T + 24); }
@@ -599,7 +624,7 @@ void main() {
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
   const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, thickness, focusWeight, speedClass, speedLegend,
-    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, withLocal, nameOf, noteOf, constants: {REGIONS, HEIGHTS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
+    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, withLocal, nameOf, noteOf, constants: {REGIONS, HEIGHTS, MARKS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
 })(typeof window === 'undefined' ? globalThis : window);

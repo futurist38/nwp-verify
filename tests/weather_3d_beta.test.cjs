@@ -127,3 +127,9 @@ test('높이 단추: 범위마다 세 단계이고 갈수록 높다', () => {
   const {REGIONS, HEIGHTS} = B.constants; assert.equal(B._state.height, 1);
   for (const r of Object.values(REGIONS)) { assert.equal(r.tall.length, HEIGHTS.length); assert.ok(r.tall[0] < r.tall[1] && r.tall[1] < r.tall[2]); }
 });
+
+test('단면 위도선은 위도를 옮기는 동안만, 높이 표시는 850·500·300hPa', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../site/weather-3d-beta.js'), 'utf8');
+  assert.deepEqual(B.constants.MARKS, [850, 500, 300]); assert.equal(B._state.latTimer, 0);
+  assert.match(src, /if \(S\.latTimer\) \{ x\.strokeStyle = '#fff'; x\.setLineDash\(\[10, 7\]\)/);
+});
