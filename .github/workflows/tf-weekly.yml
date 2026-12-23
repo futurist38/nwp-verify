@@ -4,11 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: KST forecast issue YYYYMMDDHH (Friday 14 or Monday 05/08)
+        description: KST forecast issue YYYYMMDDHH (Friday 14, or the last workday before a Friday holiday; Monday 05/08)
         required: true
         type: string
+      preview:
+        description: Build only; keep the image as a run artifact and publish nothing
+        default: false
+        type: boolean
   schedule:
-    - cron: '12 5 * * 5'
+    - cron: '12 5 * * 2-5' # 14:12 on the week's last workday; other days exit in the first step
     - cron: '12 20 * * 0'
     - cron: '20 22 * * 0' # Monday 07:20: ensure the 05 report from the validated daily report
     - cron: '12 23 * * 0'
@@ -17,9 +21,12 @@ on:
     paths:
       - .github/workflows/tf-weekly.yml
       - energy_runtime/tf_weekly.py
+      - energy_runtime/tf_calendar.py
   pull_request:
     paths:
       - energy_runtime/tf_weekly.py
+      - energy_runtime/tf_calendar.py
+      - scheduler/kr_holidays.json
       - energy_runtime/test_tf_weekly.py
       - site/energy-weather*
       - site/inline-edit.js
@@ -49,7 +56,7 @@ jobs:
           node --check site/energy-shared.js
           node --test imagery-service/editor.test.cjs imagery-service/shared-store.test.cjs
   produce:
-    if: always() && github.ref == 'refs/heads/main' && ((needs.test.result == 'skipped' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (needs.test.result == 'success' && github.event_name == 'push'))
+    if: always() && (github.ref == 'refs/heads/main' || inputs.preview) && ((needs.test.result == 'skipped' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (needs.test.result == 'success' && github.event_name == 'push'))
     needs: test
     permissions:
       contents: write
@@ -69,11 +76,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: |
+      - name: Is this the last workday of the week (next-week report)?
+        id: due
+        run: |
+          if [ "$TF_SCHEDULE" = '12 5 * * 2-5' ] && ! python energy_runtime/tf_calendar.py; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.due.outputs.skip != 'true'
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -y fonts-noto-cjk
           pip install Pillow numpy scipy
+      - name: Preview without publishing
+        if: inputs.preview
+        run: python energy_runtime/tf_weekly.py --slot "$TF_SLOT"
+      - if: inputs.preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: tf-preview-${{ inputs.slot }}
+          path: energy_tf_generated/
+          retention-days: 7
       - name: Produce only when requested KMA issue is available
+        if: steps.due.outputs.skip != 'true' && !inputs.preview
         run: |
           git config user.name nwp-bot
           git config user.email actions@users.noreply.github.com
@@ -106,7 +130,7 @@ jobs:
           fi
           if [ -z "$TF_SLOT" ]; then
             case "$TF_SCHEDULE" in
-              '12 5 * * 5') hour=14;;
+              '12 5 * * 2-5') hour=14;;
               '12 20 * * 0') hour=05;;
               '12 23 * * 0') hour=08;;
               *) exit 1;;

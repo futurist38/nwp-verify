@@ -5,6 +5,7 @@ from unittest.mock import patch
 import json
 from pathlib import Path
 from PIL import Image
+from tf_calendar import next_week_issue_day
 from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods, recover_daily_05, WEIGHTS, collect, REGIONS
 
 class WeeklyTest(unittest.TestCase):
@@ -12,6 +13,23 @@ class WeeklyTest(unittest.TestCase):
         friday=dt.date(2026,12,18);monday=dt.date(2026,12,21)
         self.assertEqual(target_dates(friday),target_dates(monday))
         self.assertEqual(target_dates(friday)[-1],dt.date(2026,12,25))
+    def test_next_week_report_moves_before_friday_holiday(self):
+        for today,expected in [('2026-12-15','2026-12-18'),('2026-12-22','2026-12-24'),('2026-12-25','2026-12-24'),('2026-12-28','2026-12-31'),
+                               ('2027-01-04','2027-01-08'),('2026-09-21','2026-09-23'),('2027-02-01','2027-02-05'),('2099-12-21','2099-12-25')]:
+            self.assertEqual(next_week_issue_day(dt.date.fromisoformat(today)).isoformat(),expected)
+    def test_pre_holiday_issue_uses_mid_forecast_for_next_week(self):
+        dates=target_dates(dt.date(2026,12,24))
+        self.assertEqual([d.isoformat() for d in dates],['2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01'])
+        n={'min':{'lower':-3,'upper':0},'max':{'lower':4,'upper':8}}
+        wf={**{f'wf{i}{p}':'맑음' for i in (5,6,7) for p in ('Am','Pm')},'wf8':'구름많음','wf9':'흐림'}
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'energy_normals.json').write_text(json.dumps({d.strftime('%m-%d'):n for d in dates}))
+            unused=AssertionError('short forecasts do not reach next week')
+            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=unused),patch('tf_weekly.grid_city',side_effect=unused),patch('tf_weekly.mid_temperatures',return_value={c:{d.isoformat():{'min':-2,'max':5} for d in dates} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,wf)):
+                data=collect('2026122414')
+        self.assertEqual((data['mid_issue_kst'],data['short_issue_kst'],data['short_issues_kst']),('2026122318',None,[None]))
+        self.assertEqual(data['forecast'][4]['cities']['서울']['weather'],['흐림','흐림'])
+        with self.assertRaises(ValueError):collect('2026122514')
     def test_grid_uses_daily_extrema_and_aggregate_weather(self):
         data={'TMN':{'2026122106':-3},'TMX':{'2026122115':4},'SKY':{'2026122109':3,'2026122112':4,'2026122115':4},'PTY':{'2026122109':0,'2026122112':1,'2026122115':3}}
         p=grid_periods(data)['2026-12-21']

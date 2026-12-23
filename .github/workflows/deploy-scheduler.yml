@@ -5,6 +5,7 @@ on:
     paths:
       - scheduler/worker.js
       - scheduler/wrangler.toml
+      - scheduler/kr_holidays.json
       - imagery-service/worker.mjs
       - .github/workflows/deploy-scheduler.yml
   workflow_dispatch:

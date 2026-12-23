@@ -1,4 +1,5 @@
 import imagery from '../imagery-service/worker.mjs';
+import KR_HOLIDAYS from './kr_holidays.json' with { type: 'json' };
 
 // GitHub Actions 예약 대행 (Cloudflare Worker, 2026-09-01)
 //
@@ -148,6 +149,16 @@ async function ensureVilage(event, env) {
   return dispatch("vilage-d1.yml", env);
 }
 
+// 다음 주 그림은 금요일 14시에 만든다. 금요일이 휴일이면 그 주의 마지막 근무일로 당긴다.
+// energy_runtime/tf_calendar.py 와 같은 규칙, 같은 표. 표에 없는 해는 평소대로 금요일.
+const HOLIDAYS = new Set(Object.values(KR_HOLIDAYS).flatMap(year => Object.keys(year)));
+export function tfNextWeekDay(ts) {
+  const kst = new Date(ts + 9 * 3600_000);
+  const friday = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() + 5 - (kst.getUTCDay() || 7));
+  const days = [0, 1, 2, 3].map(i => new Date(friday - i * 86400_000).toISOString().slice(0, 10));
+  return (days.find(d => !HOLIDAYS.has(d)) || days[0]).replaceAll("-", "");
+}
+
 // Reuse existing five cron triggers; TF fetches the exact KMA issue itself.
 export function tfDueSlot(event, now = Date.now()) {
   const ts = event.scheduledTime;
@@ -156,9 +167,10 @@ export function tfDueSlot(event, now = Date.now()) {
   const day = kstDay(new Date(ts));
   if (day !== kstDay(new Date(now))) return null;
   const dow = kst.getUTCDay(), h = kst.getUTCHours(), m = kst.getUTCMinutes();
+  const nextWeekDay = day === tfNextWeekDay(ts);
   if (VILAGE_CRONS.has(event.cron) && (m === 12 || m === 17)) {
     if (dow === 1 && (h === 5 || h === 8)) return day + String(h).padStart(2,"0");
-    if (dow === 5 && h === 14) return day + "14";
+    if (nextWeekDay && h === 14) return day + "14";
   }
   if (dow === 1) {
     if ((event.cron === "10 21,22,23 * * *" || event.cron === "10 22,23 * * *") && h === 7 && m === 10) return day + "05";
@@ -166,7 +178,7 @@ export function tfDueSlot(event, now = Date.now()) {
     if ((event.cron === "10 21,22,23 * * *" || event.cron === "10 22,23 * * *") && h === 8 && m === 10) return day + "08";
     if (event.cron === "25 * * * *" && m === 25 && h >= 5 && h <= 12) return day + (h < 8 ? "05" : "08");
   }
-  if (dow === 5 && event.cron === "25 * * * *" && m === 25 && h >= 14 && h <= 18) return day + "14";
+  if (nextWeekDay && event.cron === "25 * * * *" && m === 25 && h >= 14 && h <= 18) return day + "14";
   return null;
 }
 
