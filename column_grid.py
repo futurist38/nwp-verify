@@ -55,7 +55,8 @@ LOCAL_COARSE = dict(nx=61, ny=61)                 # 0.1°
 LCC = dict(lat1=30.0, lat2=60.0, lat0=38.0, lon0=126.0, radius=6371.229, i0=589, j0=769)
 LOCAL_SUB = (448, 222, 1008, 892)                 # LOCAL_BOX 를 덮는 격자 범위 (1부터, 양끝 포함)
 GATE_STEP = 72                                    # 이 시각까지 90% 이상 받아야 발행
-RUN_DIR = re.compile(r"(gfs|kiml|kim)_(\d{10})")
+RUN_DIR = re.compile(r"(gfs|kiml|kim|blend)_(\d{10})")
+BLEND_FINE = dict(nx=151, ny=151)                 # 0.04°. 국지+GFS 위성보정 (cloud_blend.py)
 # KIM 지상 부근 바람: 있는 것을 먼저 쓴다. 80m 는 2025-08 공지로 추가된 변수
 KIM_SFC_WIND = (("u10m", "v10m", "10m"), ("u80m", "v80m", "80m"))
 
@@ -78,6 +79,9 @@ def layout(model):
         p = [dict(name=n, level=lv, **LOCAL_FINE, enc="log") for n in ("clw", "ice", "snow") for lv in KIM_LEVELS]
         p += [dict(name="cf", level=lv, **LOCAL_FINE, offset=0.0, scale=0.4) for lv in LOCAL_THIN_LEVELS]
         p += [dict(name=n, level=0, **coarse, offset=0.0, scale=0.4) for n in ("lcc", "mcc", "hcc")]
+    elif model == "BLEND":                        # 보정한 소산계수(1/km)의 1/10
+        coarse = LOCAL_COARSE
+        p = [dict(name="ext", level=lv, **BLEND_FINE, enc="log") for lv in KIM_LEVELS]
     elif model == "GFS":
         p = [dict(name="cc", level=lv, **COARSE, offset=0.0, scale=0.4) for lv in GFS_LEVELS]
         p += [dict(name=n, level=lv, **COARSE, enc="log") for n in ("clw", "ice") for lv in GFS_LEVELS]
@@ -114,7 +118,7 @@ def decode(plane, b):
     return np.where(b == 255, np.nan, v)
 
 
-def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted, gate=GATE_STEP, box=None):
+def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted, gate=GATE_STEP, box=None, extra=None):
     """frames: {step: {(name, level): 2D}} → 런 폴더. 다 쓴 뒤에 폴더 이름을 바꿔 반쪽 자료가 보이지 않게 한다."""
     planes = layout(model)
     need = [s for s in steps_wanted if s <= gate]
@@ -136,7 +140,7 @@ def write_run(out_dir, model, run, frames, sfc_wind, steps_wanted, gate=GATE_STE
         index[str(step)] = {"file": name, "bytes": len(data)}
         total += len(data)
     meta = {"version": VERSION, "model": model, "run": run, **(box or dict(lon0=LON_MIN, lon1=LON_MAX, lat0=LAT_MAX, lat1=LAT_MIN)),
-            "sfc_wind": sfc_wind, "complete": len(frames) == len(steps_wanted), "planes": planes, "steps": index}
+            "sfc_wind": sfc_wind, "complete": len(frames) == len(steps_wanted), "planes": planes, "steps": index, **(extra or {})}
     (tmp / "index.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8")
     shutil.rmtree(final, ignore_errors=True)
     tmp.rename(final)
