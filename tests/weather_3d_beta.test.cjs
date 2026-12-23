@@ -122,3 +122,8 @@ test('위성보정: 저장한 소산계수를 그대로 쓰고, 48시간 뒤와 
   assert.ok(B.nameOf({...f, step: 51}).startsWith('GFS 위성보정')); assert.ok(B.noteOf({...f, step: 51}).includes('48시간'));
   assert.ok(B.noteOf({...f, valid: Date.UTC(2026, 11, 23, 15)}).includes('밤에는'));
 });
+
+test('높이 단추: 범위마다 세 단계이고 갈수록 높다', () => {
+  const {REGIONS, HEIGHTS} = B.constants; assert.equal(B._state.height, 1);
+  for (const r of Object.values(REGIONS)) { assert.equal(r.tall.length, HEIGHTS.length); assert.ok(r.tall[0] < r.tall[1] && r.tall[1] < r.tall[2]); }
+});

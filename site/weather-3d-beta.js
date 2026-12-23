@@ -12,12 +12,14 @@
   const LABEL = {BLEND: 'KIM국지+GFS 위성보정', KIML: 'KIM 국지(중·하층)', GFS: 'GFS 원본'};
   const NZ = 40, TOP_KM = 12, DZ = TOP_KM / NZ;
   // 보는 범위. 화면 중심·거리·높이 과장·잘라내기가 모델이 아니라 범위로만 정해져, 모델을 바꿔도 같은 장면이다
-  // tall: 1 km → 화면 단위 (위도 1° = 1). 0.2 는 약 22배, 0.1 은 약 11배 강조
-  const REGIONS = {near: {name: '남한', tall: 0.1, box: {lon0: 124.5, lon1: 130.5, lat0: 39, lat1: 33}}, wide: {name: '한반도 전체', tall: 0.2, box: null}};
+  // tall: 1 km → 화면 단위 (위도 1° = 1, 약 111km). '높이' 단추 보통·크게·더 크게 순서. 0.1 이 약 11배 강조
+  const REGIONS = {near: {name: '남한', tall: [0.1, 0.25, 0.4], box: {lon0: 124.5, lon1: 130.5, lat0: 39, lat1: 33}}, wide: {name: '한반도 전체', tall: [0.2, 0.35, 0.5], box: null}};
+  const HEIGHTS = ['보통', '크게', '더 크게'];
   const COS_MID = Math.cos(37.5 * Math.PI / 180);
   const CITIES = [['서울', 126.978, 37.566], ['강릉', 128.876, 37.752], ['대전', 127.385, 36.351], ['대구', 128.601, 35.871],
     ['광주', 126.853, 35.160], ['부산', 129.075, 35.180], ['제주', 126.531, 33.500]];
-  const VIEWS = {default: ['입체', -0.4, 0.62], south: ['남쪽에서', 0, 0.1], east: ['동쪽에서', Math.PI / 2, 0.1], top: ['위에서', 0, 1.5]};
+  // 이름, 방위, 기울기, 화면 가운데에 둘 높이(km): 옆에서 볼 때는 높여야 아래쪽이 비지 않는다
+  const VIEWS = {default: ['입체', -0.4, 0.62, 3], south: ['남쪽에서', 0, 0.1, 5.5], east: ['동쪽에서', Math.PI / 2, 0.1, 5.5], top: ['위에서', 0, 1.5, 0]};
   // 유선: 고도별 색 구간(m/s)과 화면 속도(°/(m/s·s))
   const WINDS = [
     {level: 0, name: '지상', lim: [5, 9, 14], k: 0.1}, {level: 925, name: '925', lim: [5, 9, 14], k: 0.1},
@@ -162,10 +164,10 @@
 
   // ── 상태 ──
   const S = {mounted: false, active: false, el: {}, runs: null, metas: new Map(), cache: new Map(), model: 'BLEND', run: null, meta: null, step: 0,
-    frame: null, wind: 0, palette: 'layer', region: 'near', focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
+    frame: null, wind: 0, palette: 'layer', region: 'near', height: 1, midKm: VIEWS.default[3], focus: -1, lat: 37.5, yaw: VIEWS.default[1], pitch: VIEWS.default[2], dist: 14.2, dirty: true, raf: 0, last: 0, acc: 0, particles: [],
     pointers: new Map(), pinch: 0, token: 0, play: 0, gl: null, u: {}, dem: null, coast: null, geo: null};
   const $ = id => host.document.getElementById(id);
-  const tall = () => REGIONS[S.region].tall, regionBox = () => REGIONS[S.region].box || S.geo;
+  const tall = () => REGIONS[S.region].tall[S.height], regionBox = () => REGIONS[S.region].box || S.geo;
   const clipBox = (a, b) => ({lon0: Math.max(a.lon0, b.lon0), lon1: Math.min(a.lon1, b.lon1), lat0: Math.min(a.lat0, b.lat0), lat1: Math.max(a.lat1, b.lat1)});
   const viewBox = () => S.frame ? clipBox(S.frame.geo, regionBox()) : regionBox();       // 실제로 그리는 영역: 자료 영역 ∩ 보는 범위
   const geoOf = m => ({lon0: m.lon0, lon1: m.lon1, lat0: m.lat0, lat1: m.lat1});
@@ -220,6 +222,7 @@
       <div class="w3d-controls">${seg('w3bWinds', '유선(hPa)', WINDS.map((w, i) => `<button type="button" data-wind="${i}">${w.name}</button>`).join('') + '<button type="button" data-wind="-1">끔</button>')}
         ${seg('w3bViews', '시점', Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-view="${k}">${v[0]}</button>`).join(''))}
         ${seg('w3bRegions', '범위', Object.entries(REGIONS).map(([k, v]) => `<button type="button" data-region="${k}">${v.name}</button>`).join(''))}
+        ${seg('w3bHeights', '높이', HEIGHTS.map((n, i) => `<button type="button" data-height="${i}">${n}</button>`).join(''))}
         ${seg('w3bPalettes', '구름 색', Object.entries(PALETTES).map(([k, v]) => `<button type="button" data-palette="${k}">${v.name}</button>`).join(''))}
         <div class="w3b-scale" id="w3bScale"></div>
         <div class="w3d-grp w3b-focus"><label class="w3d-lab" for="w3bFocus">고도 강조</label><input type="range" id="w3bFocus" min="0" max="12" step="0.5" value="0"><output id="w3bFocusOut">끔</output></div><div class="w3b-key" id="w3bKey"></div></div>
@@ -227,14 +230,15 @@
       <h3 class="w3b-h3" id="w3bSecTitle"></h3>
       <input type="range" class="w3b-lat" id="w3bLat" min="32" max="43" step="0.25" value="${S.lat}" aria-label="단면 위도">
       <div class="w3b-secs">${MODELS.map(m => `<figure><figcaption>${LABEL[m]} <span id="w3bSecT${m}"></span></figcaption><canvas id="w3bSec${m}" role="img" aria-label="${m} 연직 단면"></canvas></figure>`).join('')}</div>
-      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 높이는 수평보다 크게 과장했습니다(남한 약 11배, 한반도 전체 약 22배). 세 모델은 같은 범위와 배율로 그립니다. 출처: 기상청(API허브 KIM 국지), 국가기상위성센터(천리안 2A호, 보정 학습), NOAA/NCEP(GFS 0.25°).</p>`;
+      <p class="w3b-note">점선은 자료가 있는 기압면입니다. 3D 화면의 높이는 수평보다 약 <span id="w3bTimes"></span>배 과장했습니다. 세 모델은 같은 범위와 배율로 그립니다. 출처: 기상청(API허브 KIM 국지), 국가기상위성센터(천리안 2A호, 보정 학습), NOAA/NCEP(GFS 0.25°).</p>`;
     const on = (sel, fn) => S.root.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
     on('[data-model]', b => selectModel(b.dataset.model));
     on('[data-wind]', b => { S.wind = +b.dataset.wind; resetWind(); syncUI(); });
     $('w3bFocus').oninput = e => { const v = +e.target.value; S.focus = v || -1; $('w3bFocusOut').textContent = v ? `${v.toFixed(1)}km` : '끔'; drawSections(); request(); };
     on('[data-palette]', b => { S.palette = b.dataset.palette; syncUI(); if (S.frame) drawSections(); request(); });
     on('[data-region]', b => { if (S.region === b.dataset.region) return; S.region = b.dataset.region; aim(); resetWind(); syncUI(); if (S.frame) drawSections(); request(); });
-    on('[data-view]', b => { [, S.yaw, S.pitch] = VIEWS[b.dataset.view]; request(); });
+    on('[data-view]', b => { [, S.yaw, S.pitch, S.midKm] = VIEWS[b.dataset.view]; if (S.target) S.target[1] = S.midKm * tall(); request(); });
+    on('[data-height]', b => { S.height = +b.dataset.height; if (S.target) S.target[1] = S.midKm * tall(); resetWind(); syncUI(); request(); });
     $('w3bRun').onchange = e => selectModel(S.model, e.target.value);
     $('w3bStep').oninput = e => goStep(+e.target.value);
     $('w3bPrev').onclick = () => goStep(stepIndex() - 1); $('w3bNext').onclick = () => goStep(stepIndex() + 1);
@@ -266,6 +270,8 @@
       b.disabled = i >= 0 && !!f && !f.winds[WINDS[i].level];
     });
     S.root.querySelectorAll('[data-region]').forEach(b => { const on = b.dataset.region === S.region; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    S.root.querySelectorAll('[data-height]').forEach(b => { const on = +b.dataset.height === S.height; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    $('w3bTimes').textContent = Math.round(tall() * 111);
     S.root.querySelectorAll('[data-palette]').forEach(b => { const on = b.dataset.palette === S.palette; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const pct = km => (km / TOP_KM * 100).toFixed(1), stops = PALETTES[S.palette].stops, [e1, e2] = LAYER_EDGES;
     $('w3bScale').innerHTML = stops ? `<span>0km</span><i style="background:linear-gradient(90deg,${stops.map(([km, c]) => `rgb(${c}) ${pct(km)}%`)})">${
@@ -294,7 +300,7 @@
   /** 보는 범위에 맞춰 화면 중심과 거리를 정한다. 모델을 바꿀 때는 부르지 않아 돌리고 확대한 시점이 그대로 남는다 */
   function aim() {
     const g = regionBox(), [a, b] = [fx(g.lon0) * S.W, fx(g.lon1) * S.W], [c, d] = [fy(g.lat0) * S.H, fy(g.lat1) * S.H];
-    S.target = [(a + b) / 2, 2.5 * tall(), (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H);
+    S.target = [(a + b) / 2, S.midKm * tall(), (c + d) / 2]; S.dist = 14.2 * Math.max(0.52, (b - a) / S.W, (d - c) / S.H);
     const el = $('w3bLat'); el.min = Math.max(32, g.lat1); el.max = Math.min(43, g.lat0); S.lat = clamp(S.lat, +el.min, +el.max); el.value = S.lat; paintGround();
   }
   function goStep(i) { const list = steps(); if (list.length) return showStep(list[clamp(i, 0, list.length - 1)]); }
@@ -593,7 +599,7 @@ void main() {
   function deactivate() { if (!S.active) return; S.active = false; stopLoop(); stopPlay(); S.pointers.clear(); }
 
   const api = {activate, deactivate, valueTable, decodeFrame, sample, extinctionOf, opacityOf, heightsAt, buildVolume, advect, cloudColor, thickness, focusWeight, speedClass, speedLegend,
-    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, withLocal, nameOf, noteOf, constants: {REGIONS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
+    kst, runEpoch, nearestStep, checkIndex, checkMeta, clipBox, withLocal, nameOf, noteOf, constants: {REGIONS, HEIGHTS, NZ, TOP_KM, WINDS, PALETTES, LAYER_EDGES, MODELS, CITIES, VIEWS}, _state: S};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else host.Weather3DBeta = api;
 })(typeof window === 'undefined' ? globalThis : window);
