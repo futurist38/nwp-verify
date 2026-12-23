@@ -105,3 +105,8 @@ test('보는 범위는 모델이 아니라 범위 단추로만 정해진다', ()
   assert.ok(!/S\.frame|S\.model/.test(body), '시점이 모델에 따라 달라지면 안 된다');
   assert.equal(src.match(/\baim\(\)/g).length, 3, '처음 열 때와 범위를 바꿀 때만 시점을 옮긴다');   // 정의 + 두 곳
 });
+
+test('유선은 기기의 애니메이션 줄이기 설정과 상관없이 움직인다', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../site/weather-3d-beta.js'), 'utf8');
+  assert.ok(!src.includes('prefers-reduced-motion'));
+});

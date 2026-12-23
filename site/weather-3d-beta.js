@@ -472,12 +472,12 @@ void main() {
   }
 
   // ── 그리기 루프: 유선이 켜져 있을 때만 계속 돈다 ──
-  const still = () => host.matchMedia && host.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 기기의 '애니메이션 줄이기' 설정은 따르지 않는다(회사 PC 는 꺼져 있는 경우가 많아 유선이 멈춰 보였다, 2026-12-23). 멈추려면 유선 '끔'
   function request() { S.dirty = true; if (!S.raf && S.active && !host.document.hidden) { S.last = 0; S.raf = host.requestAnimationFrame(loop); } }
   function stopLoop() { if (S.raf) host.cancelAnimationFrame(S.raf); S.raf = 0; }
   function loop(now) {
     S.raf = 0; if (!S.active || host.document.hidden) return;
-    const moving = S.particles.length > 0 && !still();
+    const moving = S.particles.length > 0;
     if (moving && S.last) { S.acc = Math.min(0.1, S.acc + (now - S.last) / 1000); while (S.acc >= STEP) { stepWind(); S.acc -= STEP; } }
     S.last = now;
     if (S.dirty) { S.dirty = false; drawScene(); }
