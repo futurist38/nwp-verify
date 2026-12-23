@@ -25,7 +25,7 @@ def export(est):
     for (p,) in est._predictors:
         q = p.nodes
         leaf = q["is_leaf"].astype(bool)
-        trees.append(dict(f=np.where(leaf, -1, q["feature_idx"]).astype(int).tolist(), t=[0 if e else float(f"{x:.12g}") for x, e in zip(q["num_threshold"], leaf)],
+        trees.append(dict(f=np.where(leaf, -1, q["feature_idx"]).astype(int).tolist(), t=[0 if e else float(x) for x, e in zip(q["num_threshold"], leaf)],
                           l=q["left"].astype(int).tolist(), r=q["right"].astype(int).tolist(), v=[round(float(x), 6) if e else 0 for x, e in zip(q["value"], leaf)]))
     return dict(base=round(float(np.ravel(est._baseline_prediction)[0]), 6), trees=trees)
 
