@@ -33,7 +33,8 @@ begin
   if to_char(v_day,'YYYYMMDD')<>left(p_slot,8) or
      v_day<(now() at time zone 'Asia/Seoul')::date-29 or v_day>(now() at time zone 'Asia/Seoul')::date or
      not ((extract(isodow from v_day)=1 and right(p_slot,2) in ('05','08')) or
-          (extract(isodow from v_day)=5 and right(p_slot,2)='14')) then
+          -- 금요일이 휴일이면 화~목요일 14시로 앞당겨 만든다.
+          (extract(isodow from v_day) between 2 and 5 and right(p_slot,2)='14')) then
     raise sqlstate 'PT400' using message='invalid_tf_slot';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('energy-tf:'||p_slot,0));
