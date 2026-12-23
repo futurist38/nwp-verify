@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, number, mid_temperatures, mid_weather, latest_issue
 from build_energy import state_from
+from tf_calendar import next_week_issue_day
 from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, tokens, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
 
 CITIES=list(WEIGHTS)
@@ -59,7 +60,7 @@ def grid_city(city,issue):
 
 def collect(slot,daily=None):
     stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
-    if (stamp.weekday(),stamp.hour) not in [(4,14),(0,5),(0,8)]:
+    if (stamp.weekday(),stamp.hour) not in [(0,5),(0,8)] and not (stamp.hour==14 and stamp.date()==next_week_issue_day(stamp.date())):
         raise ValueError('not a supported TF issuance')
     dates=target_dates(stamp.date())
     issued=latest_issue(stamp);mid_issue=issued.strftime('%Y%m%d%H')
@@ -74,10 +75,12 @@ def collect(slot,daily=None):
         for row in archived['forecast'][:4]:
             for c,item in row['cities'].items():
                 land[c][row['date']]={'am':{'temperature':item['min'],'weather':item['weather'][0],'min_source':item.get('min_source')},'pm':{'temperature':item['max'],'weather':item['weather'][1]}}
-    else:land=short_data(land_issue)
-    if not all(land[c] for c in CITIES):raise ValueError(f'land issue {land_issue} incomplete')
+    # 휴일로 앞당긴 날은 다음 주가 모두 4일 이후라 중기예보만 쓴다.
+    needs_short=(dates[0]-stamp.date()).days<=3
+    if archived is None:land=short_data(land_issue) if needs_short else {c:{} for c in CITIES}
+    if needs_short and not all(land[c] for c in CITIES):raise ValueError(f'land issue {land_issue} incomplete')
     grid={}
-    if stamp.hour in (8,14):
+    if needs_short and stamp.hour in (8,14):
         with ThreadPoolExecutor(max_workers=8) as pool:
             grid=dict(pool.map(lambda city:grid_city(city,slot),CITIES))
         print(f'Grid issue {slot} received for {len(grid)} cities',flush=True)
@@ -119,8 +122,8 @@ def collect(slot,daily=None):
         rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
     if stamp.hour==8 and slot not in used:raise ValueError('08 village issue has no usable TF values')
     normals=json.loads((ROOT/'energy_normals.json').read_text())
-    print('TF short issues: '+','.join(sorted(used)),flush=True)
-    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
+    print('TF short issues: '+(','.join(sorted(used)) or '없음(중기만 사용)'),flush=True)
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used,default=None),'short_issues_kst':sorted(used),'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
 
 def recover_daily_05(slot,daily):
     """Recover an exact Monday 05 issuance from the validated 07 daily report.

@@ -2,7 +2,7 @@ import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import worker,{satelliteUrl,pngData,parseTime} from './worker.mjs';
-import scheduler,{JOBS,latestVilageIssue,tfDueSlot,ensureTf} from '../scheduler/worker.js';
+import scheduler,{JOBS,latestVilageIssue,tfDueSlot,tfNextWeekDay,ensureTf} from '../scheduler/worker.js';
 const request=(path='/latest/radar',headers={Origin:'https://kpx-energy-met.github.io'})=>new Request('https://example.workers.dev'+path,{headers});
 const env={IMAGERY_LIMITER:{limit:async()=>({success:true})}};
 const bytes=new Uint8Array(24);bytes.set([137,80,78,71,13,10,26,10]);const view=new DataView(bytes.buffer);view.setUint32(16,678);view.setUint32(20,663);
@@ -209,14 +209,26 @@ test('TF slots reuse five cron triggers, use KST weekday and reject stale events
   ['2026-12-21T08:17:00+09:00',village,'2026122108'],
   ['2026-12-21T08:25:00+09:00',hourly,'2026122108'],
   ['2026-12-21T10:25:00+09:00',hourly,'2026122108'],
-  ['2026-12-25T14:12:00+09:00',village,'2026122514'],
-  ['2026-12-25T14:25:00+09:00',hourly,'2026122514'],
+  ['2026-12-18T14:12:00+09:00',village,'2026121814'],
+  ['2026-12-18T14:25:00+09:00',hourly,'2026121814'],
+  ['2026-12-17T14:12:00+09:00',village,null],
+  ['2026-12-24T14:12:00+09:00',village,'2026122414'], // 12/25(금) 휴일
+  ['2026-12-24T14:25:00+09:00',hourly,'2026122414'],
+  ['2026-12-25T14:12:00+09:00',village,null],
+  ['2026-12-25T14:25:00+09:00',hourly,null],
+  ['2026-12-31T14:12:00+09:00',village,'2026123114'], // 1/1(금) 휴일
+  ['2027-02-08T08:12:00+09:00',village,'2027020808'], // 휴일 월요일도 자동 갱신은 유지
   ['2026-12-22T08:12:00+09:00',village,null]
  ]){
   const ts=Date.parse(date),event={cron,scheduledTime:ts};
   assert.equal(tfDueSlot(event,ts),expected);
   assert.equal(tfDueSlot(event,ts+31*60_000),null);
  }
+});
+test('TF next-week report moves before a Friday holiday',()=>{
+ for(const [date,expected] of [['2026-12-21','20261224'],['2026-12-27','20261224'],['2026-12-28','20261231'],['2027-01-04','20270108'],
+  ['2026-09-21','20260923'],['2027-02-01','20270205'],['2099-12-21','20991225']])
+  assert.equal(tfNextWeekDay(Date.parse(date+'T00:10:00+09:00')),expected);
 });
 test('TF dispatch exact slot without waiting for the partial village archive; skip published or active',async()=>{
  const ts=Date.parse('2026-12-21T08:12:00+09:00'),slot='2026122108';

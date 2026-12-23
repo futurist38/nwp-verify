@@ -565,18 +565,18 @@ async function loadCityForecast(day,version,token){
   }
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
-  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
+  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')||'미사용'} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
   if(tfMode){
     if(data.minimum_note)meta.textContent+=' · '+data.minimum_note;
     const caption=el('tfForecastCaption');
-    if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산 · 단기 '+(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')+' / 중기 '+issue(data.mid_issue_kst)+(data.minimum_note?' · '+data.minimum_note:'');
+    if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산 · 단기 '+((data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')||'미사용')+' / 중기 '+issue(data.mid_issue_kst)+(data.minimum_note?' · '+data.minimum_note:'');
   }
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
 async function show(){
  const token=++loadToken,day=el('date').value;if(!slotValid(day))return;for(const ed of Object.values(editors))ed.clear();refreshControls();
- const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=tfMode?`${slotLabel(day)} 예보 기준 TF 주간전망 · 금요일 다음 주 / 월요일 이번 주`:`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=tfMode?`${slotLabel(day)} 예보 기준 TF 주간전망 · 금요일(휴일이면 직전 근무일) 다음 주 / 월요일 이번 주`:`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
  if(tfMode){
   const caption=el('tfForecastCaption');if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산';
   const now=new Date(),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',hourCycle:'h23'}).format(now));
