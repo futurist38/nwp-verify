@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""기상청 동네예보(단기예보) 하루 8회 발표별 D+1(1~24시) 8대도시 가중기온·가중체감온도·서울기온 수집 및 사이트 내보내기.
+"""기상청 동네예보(단기예보) 하루 8회 발표별 D 및 D+1(각 01~24시) 8대도시 가중기온·가중체감온도·서울기온 수집 및 사이트 내보내기.
 
 규약 (8대도시 가중 산식 표준 준거):
   · 발표시각: 단기예보 하루 8회 (02, 05, 08, 11, 14, 17, 20, 23시 KST, +15분 후 가용)
-  · 대상 구간: 발표일(base_date) 기준 익일(D+1 = base_date + 1일)
-      - 기본 표기(00~23시): D+1 00:00 ~ 23:00 → 1~24시
-      - 01~24시 표기: D+1 01:00 ~ 익익일(D+2) 00:00 → 1~24시 (화면에서 선택 가능하도록 25개 시각 00..24 보관)
+  · 웹 다운로드 rows48: 발표일 01시부터 발표시각까지 ASOS, 이후 익일 24시까지 같은 발표 예보.
+    D24 = D+1 00시, D+1 24 = D+2 00시. 기존 D+1 배열은 과거 파일 및 CLI 호환용.
   · 8대도시 및 가중치 (energy_data.py 동일):
       서울 43.76%, 인천 5.58%, 수원 4.48%, 원주 3.06%,
       대전 6.33%, 대구 8.38%, 광주 6.47%, 부산 21.94% (합계 100.00%)
@@ -13,8 +12,7 @@
   · 가중기온·가중체감온도 산출법:
       1) 도시별 체감온도: 기상청 공식(겨울 Ta<=10℃ & 풍속>=1.3m/s 풍속냉각, 여름 Ta>=20℃ Stull 습구온도 기반, 그 외 Ta)으로
          계산한 뒤 **도시별 체감온도를 소수 첫째 자리(0.1℃, ROUND_HALF_UP)로 반올림**한다.
-      2) 8대도시 가중기온·가중체감온도 예보값: 8개 도시 값에 가중치를 곱해 합산한 뒤
-         예보 정밀도 기준 **소수 둘째 자리(0.01℃, ROUND_HALF_UP)** 로 산출한다.
+      2) rows48의 전국기온은 가중합에서 직접 0.1℃, 가중체감은 0.01℃까지 반올림한다.
 """
 from __future__ import annotations
 
@@ -30,11 +28,12 @@ import re
 import time
 import zipfile
 
-from config import VERIF_DIR
+import csv
+from config import CITY_OBS_STN, VERIF_DIR
 from kma_vilage import BASE_HOURS, auth_key, fetch
 
 KST = dt.timezone(dt.timedelta(hours=9))
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 CITY_ORDER = ("서울", "인천", "수원", "원주", "대전", "대구", "광주", "부산")
 WEIGHTS: dict[str, Decimal] = {
@@ -62,6 +61,7 @@ CATS = ("TMP", "WSD", "REH")
 # "00".."23" = D+1 00:00..23:00, "24" = D+2 00:00 (D+1 24:00)
 HOURS_24 = tuple(f"{h:02d}" for h in range(24))
 HOURS_25 = tuple(f"{h:02d}" for h in range(25))
+RAW_HOURS = set(HOURS_25) | {f"D{h:02d}" for h in range(1, 24)}
 ARCHIVE_SUBDIR = "vilage_d1"
 
 
@@ -199,12 +199,17 @@ def _write_json(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-def _city_complete(city_rec: dict) -> bool:
+def _day_keys(issue: str):
+    # D 24시는 기존 D+1 00시와 동일하다.
+    return tuple(f"D{h:02d}" for h in range(int(issue[8:]) + 1, 24))
+
+
+def _city_complete(city_rec: dict, issue: str) -> bool:
     if not isinstance(city_rec, dict):
         return False
     for cat in CATS:
         series = city_rec.get(cat)
-        if not isinstance(series, dict) or any(hh not in series for hh in HOURS_24):
+        if not isinstance(series, dict) or any(hh not in series for hh in HOURS_25 + _day_keys(issue)):
             return False
     return True
 
@@ -222,6 +227,16 @@ def _extract_d1_series(raw_cat: dict, target_ymd: str, lo: float, hi: float) -> 
     if d2_00 is not None:
         out["24"] = d2_00
     return out
+
+
+def _forecast_series(raw: dict, issue: str, lo: float, hi: float) -> dict:
+    values = _extract_d1_series(raw, target_date_for_issue(issue), lo, hi)
+    if isinstance(raw, dict):
+        for key in _day_keys(issue):
+            value = _valid_number(raw.get(issue[:8] + key[1:]), lo, hi)
+            if value is not None:
+                values[key] = value
+    return values
 
 
 def collect(
@@ -267,7 +282,7 @@ def collect(
         if not isinstance(issue_doc, dict):
             issue_doc = {}
 
-        if all(_city_complete(issue_doc.get(city, {})) for city in CITY_ORDER):
+        if all(_city_complete(issue_doc.get(city, {}), issue) for city in CITY_ORDER):
             status_by_issue[issue] = "cached"
             continue
 
@@ -279,7 +294,7 @@ def collect(
             nodata_latest = False
             for city in CITY_ORDER:
                 existing_city = issue_doc.get(city) if isinstance(issue_doc.get(city), dict) else {}
-                if _city_complete(existing_city):
+                if _city_complete(existing_city, issue):
                     ok_cities += 1
                     continue
                 nx, ny = CITY_GRID_8[city]
@@ -298,15 +313,15 @@ def collect(
                     continue
 
                 city_payload = {
-                    "TMP": {**existing_city.get("TMP", {}), **_extract_d1_series(res.get("TMP", {}), target_ymd, -60.0, 60.0)},
-                    "WSD": {**existing_city.get("WSD", {}), **_extract_d1_series(res.get("WSD", {}), target_ymd, 0.0, 100.0)},
-                    "REH": {**existing_city.get("REH", {}), **_extract_d1_series(res.get("REH", {}), target_ymd, 0.0, 100.0)},
+                    "TMP": {**existing_city.get("TMP", {}), **_forecast_series(res.get("TMP", {}), issue, -60.0, 60.0)},
+                    "WSD": {**existing_city.get("WSD", {}), **_forecast_series(res.get("WSD", {}), issue, 0.0, 100.0)},
+                    "REH": {**existing_city.get("REH", {}), **_forecast_series(res.get("REH", {}), issue, 0.0, 100.0)},
                 }
                 if city_payload["TMP"]:
                     issue_doc[city] = city_payload
                     day_doc[issue] = issue_doc
                     _write_json(path, day_doc)
-                if _city_complete(city_payload):
+                if _city_complete(city_payload, issue):
                     ok_cities += 1
 
             # 정시 직후(:12분) 최신 발표분이 아직 NODATA 인 경우 짧게 대기 후 재확인한다.
@@ -343,7 +358,9 @@ def _merge_raw_issue(older: dict | None, newer: dict | None) -> dict:
                 if not isinstance(cat_rec, dict):
                     continue
                 dst_cat = dst_c.setdefault(cat, {})
-                for hh in HOURS_25:
+                for hh in cat_rec:
+                    if hh not in RAW_HOURS:
+                        continue
                     v = _valid_number(cat_rec.get(hh), lo, hi)
                     if v is not None:
                         dst_cat[hh] = v
@@ -354,12 +371,11 @@ def _raw_from_kmafcst_entry(issue: str, entry: dict) -> dict:
     """기존 verification/kmafcst 캐시 항목에서 D+1 8대도시 TMP·WSD(·REH)를 추출."""
     if not isinstance(entry, dict):
         return {}
-    target_ymd = target_date_for_issue(issue)
     out: dict[str, dict[str, dict[str, float]]] = {}
     for city in CITY_ORDER:
-        tmp = _extract_d1_series(entry.get(city, {}), target_ymd, -60.0, 60.0)
-        wsd = _extract_d1_series(entry.get(f"{city}#WSD", {}), target_ymd, 0.0, 100.0)
-        reh = _extract_d1_series(entry.get(f"{city}#REH", {}), target_ymd, 0.0, 100.0)
+        tmp = _forecast_series(entry.get(city, {}), issue, -60.0, 60.0)
+        wsd = _forecast_series(entry.get(f"{city}#WSD", {}), issue, 0.0, 100.0)
+        reh = _forecast_series(entry.get(f"{city}#REH", {}), issue, 0.0, 100.0)
         if tmp or wsd or reh:
             out[city] = {"TMP": tmp, "WSD": wsd, "REH": reh}
     return out
@@ -516,6 +532,45 @@ def _merge_published_summary(existing: dict | None, fresh: dict | None) -> dict 
     return merged
 
 
+def _observations(verif: Path, days: set[str]) -> dict:
+    """월별 KST ASOS 자료를 한 번씩 읽고 해당 발표일의 8개 지점만 남긴다."""
+    stations = {str(CITY_OBS_STN[c]): c for c in CITY_ORDER}
+    obs = {}
+    for month in sorted({d[:6] for d in days}):
+        path = verif / "obs" / f"{month[:4]}-{month[4:]}.csv"
+        if not path.exists():
+            continue
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                city = stations.get(row.get("STN"))
+                stamp = (row.get("TM") or "")[:13].replace("-", "").replace(" ", "")
+                if city and stamp[:8] in days and len(stamp) == 10:
+                    obs[stamp, city] = (row.get("TA"), row.get("WS"), row.get("HM"))
+    return obs
+
+
+def hourly_rows(issue: str, raw: dict, obs: dict, prior=None) -> list:
+    """D 01~24, D+1 01~24. 각 행은 전국기온, 가중체감, 서울기온 순서."""
+    result = []
+    for hour in range(1, 49):
+        temps, feels = {}, {}
+        for city in CITY_ORDER:
+            if hour <= int(issue[8:]):
+                t, w, r = obs.get((issue[:8] + f"{hour:02d}", city), (None,) * 3)
+            else:
+                key = f"D{hour:02d}" if hour < 24 else f"{hour - 24:02d}"
+                fields = raw.get(city, {})
+                t, w, r = (fields.get(cat, {}).get(key) for cat in CATS)
+            temps[city] = _valid_number(t, -60, 60)
+            feels[city] = city_feel_temp_rounded(temps[city], r, w)
+        values = [weighted_8city(temps, "0.1"), weighted_8city(feels), round_half_up_1(temps["서울"])]
+        # 고속 발표와 정시 관측 작업이 엇갈려도 동일 발표의 기존 값은 보존한다.
+        if prior and len(prior) == 48:
+            values = [old if new is None else new for new, old in zip(values, prior[hour - 1])]
+        result.append(values)
+    return result
+
+
 def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, kmafcst_fallback_days: int = 32) -> dict:
     """verification/vilage_d1 (+ 최근 kmafcst 보조) → site_build/vilage_d1/{index.json, days/YYYYMMDD.json}."""
     verif = Path(verif_dir)
@@ -556,6 +611,7 @@ def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, kmafcst_fall
         | {p.stem for p in days_dir.glob("????????.json") if re.fullmatch(r"\d{8}", p.stem)}
     )
 
+    obs = _observations(verif, set(all_base_dates))
     day_entries: list[dict] = []
     total_issues = 0
     for base_date in all_base_dates:
@@ -570,6 +626,8 @@ def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, kmafcst_fall
                 continue
             m = _merge_published_summary(existing_issues.get(issue), fresh_issues.get(issue))
             if m is not None:
+                prior = existing_issues.get(issue, {}).get("rows48")
+                m["rows48"] = hourly_rows(issue, raw_by_issue.get(issue, {}), obs, prior)
                 merged_issues[issue] = m
 
         if not merged_issues:
@@ -580,7 +638,7 @@ def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, kmafcst_fall
             "schema": SCHEMA_VERSION,
             "base_date": base_date,
             "target_date": target_date,
-            "hour_rule": "D+1 00:00~23:00 -> 1~24시 (next_00 포함 시 01:00~24:00 전환 지원)",
+            "hour_rule": "rows48: D 및 D+1 각 01~24시 KST, 발표시각까지 실적",
             "city_order": list(CITY_ORDER),
             "weights": {c: float(w) for c, w in WEIGHTS.items()},
             "issues": merged_issues,
@@ -599,7 +657,7 @@ def export(site_dir: str | Path, verif_dir: str | Path = VERIF_DIR, kmafcst_fall
         "schema": SCHEMA_VERSION,
         "timezone": "Asia/Seoul",
         "base_hours": list(BASE_HOURS),
-        "hour_rule": "발표일 익일(D+1) 00:00~23:00을 1~24시로 표기 (01:00~24:00 전환 지원)",
+        "hour_rule": "rows48: D 및 D+1 각 01~24시 KST, 발표시각까지 실적",
         "city_order": list(CITY_ORDER),
         "weights": {c: float(w) for c, w in WEIGHTS.items()},
         "days": day_entries,
