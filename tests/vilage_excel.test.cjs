@@ -3,37 +3,6 @@ const assert = require("node:assert/strict");
 const zlib = require("node:zlib");
 const vex = require("../site/vilage-excel.js");
 
-function makeFixtureRecord(issue = "2026121414", offset = 0) {
-  const cities = {};
-  const n0Cities = {};
-  for (const c of vex.CITY_ORDER) {
-    cities[c] = {
-      temp: Array.from({ length: 24 }, (_, i) => Number((-3 + i * 0.3 + offset).toFixed(1))),
-      feel: Array.from({ length: 24 }, (_, i) => Number((-5.5 + i * 0.3 + offset).toFixed(1))),
-      wsd: Array.from({ length: 24 }, () => 2.4),
-      reh: Array.from({ length: 24 }, () => 55),
-    };
-    n0Cities[c] = { temp: 4.5, feel: 2.1, wsd: 2.2, reh: 50 };
-  }
-  return {
-    issue,
-    base_date: issue.slice(0, 8),
-    target_date: "20261215",
-    hours: Array.from({ length: 24 }, (_, i) => i + 1),
-    fcst_times: Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`),
-    weighted_temp: Array.from({ length: 24 }, (_, i) => Number((-1.23 + i * 0.3 + offset).toFixed(2))),
-    weighted_feel: Array.from({ length: 24 }, (_, i) => Number((-3.84 + i * 0.3 + offset).toFixed(2))),
-    seoul_temp: Array.from({ length: 24 }, (_, i) => Number((-2.5 + i * 0.3 + offset).toFixed(1))),
-    next_00: {
-      weighted_temp: 6.12,
-      weighted_feel: 3.45,
-      seoul_temp: 4.8,
-      cities: n0Cities,
-    },
-    cities,
-  };
-}
-
 function unzipEntries(bytes) {
   const buf = Buffer.from(bytes);
   let eocdPos = -1;
@@ -72,62 +41,44 @@ function unzipEntries(bytes) {
   return out;
 }
 
-test("issueSummarySheet maps D+1 00:00..23:00 and 01:00..24:00 modes accurately and preserves null missing values", () => {
-  const rec = makeFixtureRecord("2026121405");
-  rec.weighted_feel[3] = null;
-  const sheet = vex.issueSummarySheet(rec, "00_23");
-  assert.deepEqual(
-    sheet.rows[4].map((c) => c[0]),
-    ["시간(1~24시)", "예보시각(KST)", "8대도시 가중기온(℃)", "8대도시 가중체감온도(℃)", "서울기온(℃)"]
-  );
-  assert.equal(sheet.rows[5][0][0], 1);
-  assert.equal(sheet.rows[5][1][0], "00:00");
-  assert.equal(sheet.rows[28][0][0], 24);
-  assert.equal(sheet.rows[28][1][0], "23:00");
-  assert.equal(sheet.rows[5 + 3][3][0], null);
 
-  const shifted = vex.issueSummarySheet(rec, "01_24");
-  assert.equal(shifted.rows[5][0][0], 1);
-  assert.equal(shifted.rows[5][1][0], "01:00");
-  assert.equal(shifted.rows[28][0][0], 24);
-  assert.equal(shifted.rows[28][1][0], "24:00(익일00:00)");
-  assert.equal(shifted.rows[28][2][0], 6.12);
-  assert.equal(shifted.rows[28][3][0], 3.45);
-  assert.equal(shifted.rows[28][4][0], 4.8);
+function fixture(hh) {
+  return {issue: "20261231"+hh, base_date: "20261231", target_date: "20270101",
+    rows48: Array.from({length:48}, (_, i) => [i === 4 ? null : -1.2, 3.45, i])};
+}
+
+test("all eight issues use 01-24 twice with a fixed observation cutoff", () => {
+  for (const hh of ["02","05","08","11","14","17","20","23"]) {
+    const rec = fixture(hh);
+    const data = vex.hourly(rec);
+    assert.equal(data.length, 48);
+    assert.equal(data.filter(r => r.kind === "실적").length, Number(hh));
+    assert.equal(data[Number(hh)].kind, "예보");
+    assert.deepEqual([data[23].date, data[23].hour], ["2026-12-31",24]);
+    assert.deepEqual([data[24].date, data[24].hour], ["2027-01-01",1]);
+    assert.equal(data[47].hour, 24);
+    assert.equal(vex.issueSummarySheet(rec).rows[7][3][0], null);
+  }
 });
 
-test("buildIssueXlsxBytes produces valid OpenXML .xlsx archive with 0.00 weighted format and 8-city detail sheet", async () => {
-  const rec = makeFixtureRecord("2026121414");
-  assert.equal(vex.issueFilename(rec, "00_23"), "동네예보_D+1_20261214_14시발표_대상20261215.xlsx");
-  assert.equal(vex.issueFilename(rec, "01_24"), "동네예보_D+1_20261214_14시발표_대상20261215_01-24시.xlsx");
-  const bytes = await vex.buildIssueXlsxBytes(rec);
-  const files = unzipEntries(bytes);
-  assert.ok(files["[Content_Types].xml"].includes("spreadsheetml.sheet.main+xml"));
+test("XLSX includes numeric dates, green actuals, midnight divider and blank gaps", async () => {
+  const rec = fixture("02");
+  const files = unzipEntries(await vex.buildIssueXlsxBytes(rec));
+  const xml = files["xl/worksheets/sheet1.xml"];
+  assert.equal((xml.match(/<row /g)||[]).length, 51);
+  assert.ok(xml.includes('<c r="A4" s="8"><v>46387</v>'));
+  assert.ok(xml.includes('<c r="D4" s="11"><v>-1.2</v>'));
+  assert.ok(xml.includes('<c r="D8" s="6"/>'));
+  assert.ok(xml.includes('<c r="A28" s="13"><v>46388</v>'));
+  assert.ok(xml.includes('<c r="F51" s="6"><v>47</v>'));
+  assert.ok(files["xl/styles.xml"].includes("FFE1F6EF"));
   assert.ok(files["xl/styles.xml"].includes('formatCode="0.00"'));
-  assert.ok(files["xl/workbook.xml"].includes('name="D+1_요약(1-24시)"'));
-  assert.ok(files["xl/workbook.xml"].includes('name="8대도시_상세"'));
-  assert.ok(files["xl/worksheets/sheet1.xml"].includes("<c r=\"C6\" s=\"8\"><v>-1.23</v></c>"));
-  assert.ok(files["xl/worksheets/sheet1.xml"].includes("<c r=\"D6\" s=\"8\"><v>-3.84</v></c>"));
-  assert.ok(files["xl/worksheets/sheet1.xml"].includes("<c r=\"E6\" s=\"5\"><v>-2.5</v></c>"));
+  assert.equal(vex.issueFilename(rec), "동네예보_D_D1_20261231_02시발표.xlsx");
 });
 
-test("buildDayBundleXlsxBytes includes side-by-side comparison and individual announcement sheets", async () => {
-  const dayDoc = {
-    base_date: "20261214",
-    target_date: "20261215",
-    issues: {
-      "2026121402": makeFixtureRecord("2026121402", 0),
-      "2026121405": makeFixtureRecord("2026121405", 0.5),
-      "2026121408": makeFixtureRecord("2026121408", 1.0),
-    },
-  };
-  assert.equal(vex.dayBundleFilename(dayDoc), "동네예보_D+1_20261214_전발표묶음_대상20261215.xlsx");
-  const bytes = await vex.buildDayBundleXlsxBytes(dayDoc);
-  const files = unzipEntries(bytes);
-  assert.ok(files["xl/workbook.xml"].includes('name="발표시각별_비교"'));
-  assert.ok(files["xl/workbook.xml"].includes('name="02시발표"'));
-  assert.ok(files["xl/workbook.xml"].includes('name="05시발표"'));
-  assert.ok(files["xl/workbook.xml"].includes('name="08시발표"'));
-  assert.ok(files["xl/worksheets/sheet1.xml"].includes("02시발표 8대도시 가중기온(℃)"));
-  assert.ok(files["xl/worksheets/sheet1.xml"].includes("08시발표 8대도시 가중체감온도(℃)"));
+test("bundle gives each release its own 48 rows in chronological order", async () => {
+  const doc = {base_date:"20261231", issues:{2026123105:fixture("05"),2026123102:fixture("02")}};
+  const files = unzipEntries(await vex.buildDayBundleXlsxBytes(doc));
+  assert.match(files["xl/workbook.xml"], /02시발표.*05시발표/);
+  for (const i of [1,2]) assert.equal((files["xl/worksheets/sheet"+i+".xml"].match(/<row /g)||[]).length,51);
 });

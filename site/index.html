@@ -354,30 +354,26 @@
     <p>원칙: 모델 간 발산은 평균·중재하지 않고 그대로 표시합니다. 요약 옆에는 항상
        원수치를 남깁니다. 수집 실패는 추정으로 채우지 않고 누락으로 표시합니다.</p>
 
-    <div id="vilageD1Box" class="vd1-box" aria-label="기상청 동네예보 발표시각별 D+1 엑셀 다운로드">
-      <h3>기상청 동네예보(단기예보) 발표시각별 D+1 엑셀 다운로드</h3>
+    <div id="vilageD1Box" class="vd1-box" aria-label="기상청 동네예보 발표시각별 D · D+1 엑셀 다운로드">
+      <h3>기상청 동네예보(단기예보) 발표시각별 D · D+1 엑셀 다운로드</h3>
       <p class="vd1-desc">
-        단기예보 하루 8회(<b>02·05·08·11·14·17·20·23시</b>) 발표분 기준, <b>발표일 익일(D+1) 1~24시</b>의
+        <b>발표시각까지는 ASOS 실적(연녹색), 이후는 해당 발표 예보</b>입니다. 24시는 다음 날 00시입니다.<br>
+        결측은 빈칸으로 저장됩니다. 발표 직후 빠진 실적은 관측 갱신 후 다시 내려받으세요. 과거 당일 예보는 보관 범위에 따라 비어 있을 수 있습니다.<br>
+        단기예보 하루 8회(<b>02·05·08·11·14·17·20·23시</b>) 발표분 기준, <b>발표일과 다음 날 각 01~24시(총 48행)</b>의
         <b>8대도시 가중기온</b>·<b>8대도시 가중체감온도</b>·<b>서울기온</b>을 엑셀(<code>.xlsx</code>)로 내려받습니다.
       </p>
       <div class="vd1-bar">
         <div class="grp"><span class="grp-lab">발표일</span><select id="vd1BaseDate" aria-label="동네예보 발표일"></select></div>
         <div class="grp"><span class="grp-lab">발표시각</span><select id="vd1Issue" aria-label="동네예보 발표시각"></select></div>
-        <div class="grp"><span class="grp-lab">1~24시 기준</span>
-          <select id="vd1HourMode" aria-label="1~24시 시각 기준">
-            <option value="00_23" selected>00:00 ~ 23:00 (기본)</option>
-            <option value="01_24">01:00 ~ 24:00(익일 00시)</option>
-          </select>
-        </div>
         <button id="vd1DownloadIssue" type="button" class="vd1-btn primary">선택 발표 엑셀(.xlsx) 다운로드</button>
         <button id="vd1DownloadDay" type="button" class="vd1-btn">해당일 발표분 전체 묶음(.xlsx)</button>
       </div>
       <p id="vd1Status" class="vd1-status" role="status" aria-live="polite">발표 목록을 준비하고 있습니다…</p>
       <details class="vd1-preview">
-        <summary>선택 발표 1~24시 수치 미리보기</summary>
+        <summary>선택 발표 48시간 미리보기</summary>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>시간(1~24시)</th><th>예보시각(KST)</th><th>8대도시 가중기온(℃)</th><th>8대도시 가중체감온도(℃)</th><th>서울기온(℃)</th></tr></thead>
+            <thead><tr><th>날짜</th><th>시각(KST)</th><th>구분</th><th>8대도시 가중기온(℃)</th><th>8대도시 가중체감온도(℃)</th><th>서울기온(℃)</th></tr></thead>
             <tbody id="vd1PreviewBody"></tbody>
           </table>
         </div>
@@ -385,7 +381,7 @@
       <p class="note">
         <b>갱신 시각(KST)</b>: 각 발표시각(02·05·08·11·14·17·20·23시) API 개방 직후 전용 고속 작업이 깨어나 <b>약 :13~:15경</b> 반영합니다(개방 지연 시 :17 재확인 · :35 시간별 작업 보조).<br>
         산식: 8대도시 가중치(서울 43.76% · 부산 21.94% · 대구 8.38% · 광주 6.47% · 대전 6.33% · 인천 5.58% · 수원 4.48% · 원주 3.06%), 8개 도시 모두 유효할 때만 산출.
-        가중체감온도는 각 도시별 기상청 공식 체감온도(겨울 풍속냉각·여름 Stull 습구온도 기반)를 소수 첫째 자리(0.1℃)로 반올림한 뒤 가중합하며, 예보 가중기온·가중체감온도는 소수 둘째 자리(0.01℃)까지 수록합니다.
+        가중체감온도는 각 도시별 기상청 공식 체감온도(겨울 풍속냉각·여름 Stull 습구온도 기반)를 소수 첫째 자리(0.1℃)로 반올림한 뒤 가중합하며, 가중체감온도는 0.01℃, 전국가중 기온은 가중합에서 직접 반올림한 0.1℃ 단위로 수록합니다.
       </p>
     </div>
 
@@ -431,7 +427,7 @@
 <script src="satellite.js?v=1"></script>
 <script src="forecast-compare.js?v=5"></script>
 <script src="status.js?v=4"></script>
-<script src="vilage-excel.js?v=1"></script>
+<script src="vilage-excel.js?v=2"></script>
 </body>
 </html>
 
