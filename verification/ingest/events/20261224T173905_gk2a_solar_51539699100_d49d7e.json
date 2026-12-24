@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gk2a_solar",
+  "label": "GK2A 위성일사",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-24T17:37:46+09:00",
+  "ended_kst": "2026-12-24T17:39:05+09:00",
+  "duration_s": 79.1,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "51539699100",
+  "run_attempt": "1"
+}
