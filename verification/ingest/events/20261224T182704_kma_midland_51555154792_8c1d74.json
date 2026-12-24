@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_midland",
+  "label": "기상청 중기개황",
+  "kind": "forecast",
+  "issue": "2026122418",
+  "started_kst": "2026-12-24T18:26:59+09:00",
+  "ended_kst": "2026-12-24T18:27:04+09:00",
+  "duration_s": 5.0,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "51555154792",
+  "run_attempt": "1"
+}
