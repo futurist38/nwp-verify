@@ -80,7 +80,7 @@ def request(path,params):
     query=dict(params,authKey=os.environ['KMA_AUTH_KEY'].strip())
     minute=path.endswith('/nph-aws2_min')
     # Minute read timeouts subdivide in the caller, while fast connect/5xx failures retry once here.
-    attempts=2 if minute else 3
+    attempts=2 if minute else 4
     for attempt in range(attempts):
         try:
             body=_fetch_bytes(HOST,path+'?'+urlencode(query),connect_timeout=10,read_timeout=45)
@@ -96,7 +96,7 @@ def request(path,params):
             fast_failure=isinstance(exc,(_ConnectFailure,RuntimeError))
             if attempt+1==attempts or (minute and not fast_failure):
                 raise RuntimeError(f'KMA request failed: {path} ({reason})') from None
-            time.sleep(1+attempt)
+            time.sleep(2**attempt)
 
 def number(s):
     v=float(s)
