@@ -48,7 +48,19 @@ jobs:
         env:
           ENERGY_MINUTE_CACHE: ${{ runner.temp }}/energy-minutes
           ENERGY_FORECAST_ARCHIVE: ${{ github.workspace }}/verification
-        run: python energy_runtime/build_energy.py
+        run: |
+          mkdir -p "$ENERGY_MINUTE_CACHE"
+          for attempt in 1 2 3; do
+            if python energy_runtime/build_energy.py; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              wait_s=$((attempt * 30))
+              echo "::warning::07 KST report attempt ${attempt} failed — retrying in ${wait_s}s (minute cache preserved)"
+              sleep "$wait_s"
+            fi
+          done
+          exit 1
       - uses: actions/cache/save@v4
         if: always() && steps.report.outcome != 'skipped'
         continue-on-error: true
