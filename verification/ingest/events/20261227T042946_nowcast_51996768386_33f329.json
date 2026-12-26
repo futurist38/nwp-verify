@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-27T04:27:38+09:00",
+  "ended_kst": "2026-12-27T04:29:46+09:00",
+  "duration_s": 128.7,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] dataList 실패(1/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ05/api/GK2A/LE2/CLA/KO/dataList?sDate=202612261727&eDate=202612261927&format=json&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fa11b3feed0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=120)'))\n[nowcast] 최근 4프레임 확보 불가 — GK2A 제공 지연",
+  "returncode": 1,
+  "workflow": "obs-hourly",
+  "run_id": "51996768386",
+  "run_attempt": "1"
+}
