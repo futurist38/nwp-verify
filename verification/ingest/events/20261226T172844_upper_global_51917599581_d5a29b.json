@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "upper_global",
+  "label": "ECMWF/GFS 상층",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-26T17:08:44+09:00",
+  "ended_kst": "2026-12-26T17:28:44+09:00",
+  "duration_s": 1200.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "20261226000000-156h-oper-fc.grib2:  58%|█████▊    | 472k/816k [00:02<00:01, 273kB/s]\u001b[A\n20261226000000-156h-oper-fc.grib2:  65%|██████▍   | 527k/816k [00:03<00:00, 312kB/s]\u001b[A\n20261226000000-156h-oper-fc.grib2:  68%|██████▊   | 559k/816k [00:03<00:00, 300kB/s]\u001b[A\n20261226000000-156h-oper-fc.grib2:  77%|███████▋  | 631k/816k [00:03<00:00, 333kB/s]\u001b[A\n20261226000000-156h-oper-fc.grib2:  85%|████████▌ | 695k/816k [00:03<00:00, 347kB/s]\u001b[A\n20261226000000-156h-oper-fc.grib2:  93%|█████████▎| 759k/816k [00:03<00:00, 331kB/s]\u001b[A\n\u001b[A\n[ingest-status] 시간초과: 1200초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "51917599581",
+  "run_attempt": "1"
+}
