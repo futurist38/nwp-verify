@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-27T02:46:35+09:00",
+  "ended_kst": "2026-12-27T02:46:38+09:00",
+  "duration_s": 2.9,
+  "status": "failed",
+  "summary": "수신 작업 실패",
+  "detail": "[nowcast] 최근 4프레임 확보 불가 — GK2A 제공 지연",
+  "returncode": 1,
+  "workflow": "obs-hourly",
+  "run_id": "51984555392",
+  "run_attempt": "1"
+}
