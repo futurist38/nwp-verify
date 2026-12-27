@@ -111,7 +111,7 @@ jobs:
               python energy_runtime/tf_weekly.py --slot "$fallback" --from-daily --publish
             else
               echo "Daily 05 forecast not yet available; fallback pending"
-              return 1
+              return 3 # waiting for the 07 daily report, not a failure
             fi
           }
           if [ "$TF_EVENT" = push ]; then
@@ -125,7 +125,7 @@ jobs:
             TF_SLOT="$(date +%Y%m%d)08"
           fi
           if [ "$TF_EVENT" = schedule ] && [ "$TF_SCHEDULE" = '20 22 * * 0' ]; then
-            ensure_monday_05
+            ensure_monday_05 || [ $? -eq 3 ]
             exit 0
           fi
           if [ -z "$TF_SLOT" ]; then
@@ -148,8 +148,11 @@ jobs:
             python tools/mirror_pages.py
             exit 0
           fi
-          if [ "${TF_SLOT:8:2}" = 05 ] && git cat-file -e "FETCH_HEAD:energy/${TF_SLOT:0:8}/report.json" 2>/dev/null; then
-            python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --from-daily --publish
+          if [ "${TF_SLOT:8:2}" = 05 ]; then
+            # The 05 land issue never carries the same-day minimum, so the Monday 05
+            # report needs the 07 daily report. Until then exit cleanly; the Worker
+            # retries at 07:25/07:40 and the 08 run fails loudly if it is still missing.
+            ensure_monday_05 || [ $? -eq 3 ]
           else
             python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
           fi
