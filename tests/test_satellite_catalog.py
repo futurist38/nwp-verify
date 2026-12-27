@@ -4,7 +4,10 @@ import unittest
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
-from satellite_catalog import normalize, export, CHANNELS, ORIGIN
+from satellite_catalog import (
+    normalize, export, CHANNELS, ORIGIN,
+    HIMAWARI_CHANNELS, himawari_url, fetch_himawari_latest, build_himawari_frames,
+)
 
 NOW = datetime(2026, 10, 2, 0, 32, tzinfo=timezone.utc)
 
@@ -45,5 +48,33 @@ class SatelliteCatalogTests(unittest.TestCase):
             def fail(channel,now): raise TimeoutError()
             result=export(directory,fetcher=fail,now=NOW+timedelta(hours=7))
             self.assertTrue(all(not channel['frames'] for channel in result['channels'].values()))
+
+    def test_himawari_rejects_stale_24h_ring_buffer_and_exports_fresh_frames(self):
+        # At 00:32 UTC, 00:20 slot still has yesterday's Last-Modified; 00:10 slot is fresh.
+        now = datetime(2026, 12, 27, 0, 32, tzinfo=timezone.utc)
+        fresh_slot = datetime(2026, 12, 27, 0, 10, tzinfo=timezone.utc)
+
+        def fake_head(url):
+            if url.endswith('_0020.jpg'):
+                return datetime(2026, 12, 26, 0, 33, tzinfo=timezone.utc)  # yesterday!
+            if url.endswith('_0010.jpg'):
+                return datetime(2026, 12, 27, 0, 23, tzinfo=timezone.utc)  # fresh (+13m)
+            return None
+
+        found = fetch_himawari_latest(now, head_fn=fake_head)
+        self.assertEqual(found, fresh_slot)
+
+        frames = build_himawari_frames('h09-trm', fresh_slot)
+        self.assertEqual(len(frames), 37)
+        self.assertEqual(frames[-1]['url'], himawari_url('h09-trm', fresh_slot))
+        self.assertTrue(frames[-1]['url'].endswith('jpn_trm_0010.jpg?v=202612270010'))
+
+        with tempfile.TemporaryDirectory() as directory:
+            def gk2a_fail(_ch, _now): raise TimeoutError()
+            res = export(directory, fetcher=gk2a_fail, now=now, himawari_fetcher=lambda ch, _n: build_himawari_frames(ch, fresh_slot))
+            self.assertEqual(res['channels']['rgb-cs']['frames'], [])
+            for ch in HIMAWARI_CHANNELS:
+                self.assertGreater(len(res['channels'][ch]['frames']), 30)
+                self.assertEqual(res['channels'][ch]['frames'][-1]['time'], fresh_slot.isoformat())
 
 if __name__=='__main__': unittest.main()
