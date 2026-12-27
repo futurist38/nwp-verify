@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "ecmwf",
+  "label": "ECMWF",
+  "kind": "model",
+  "issue": null,
+  "started_kst": "2026-12-27T16:47:40+09:00",
+  "ended_kst": "2026-12-27T17:02:40+09:00",
+  "duration_s": 900.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "20261227000000-138h-oper-fc.grib2:  28%|██▊       | 504k/1.79M [00:02<00:02, 554kB/s]\n20261227000000-138h-oper-fc.grib2:  36%|███▌      | 651k/1.79M [00:02<00:01, 724kB/s]\n20261227000000-138h-oper-fc.grib2:  45%|████▌     | 824k/1.79M [00:02<00:01, 910kB/s]\n20261227000000-138h-oper-fc.grib2:  57%|█████▋    | 1.02M/1.79M [00:02<00:00, 1.16MB/s]\n20261227000000-138h-oper-fc.grib2:  68%|██████▊   | 1.22M/1.79M [00:02<00:00, 1.29MB/s]\n20261227000000-138h-oper-fc.grib2:  84%|████████▍ | 1.51M/1.79M [00:03<00:00, 1.58MB/s]\n20261227000000-138h-oper-fc.grib2: 100%|█████████▉| 1.79M/1.79M [00:03<00:00, 1.79MB/s]\n[ingest-status] 시간초과: 900초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "52076929363",
+  "run_attempt": "1"
+}
