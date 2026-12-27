@@ -94,7 +94,9 @@ test('Himawari-9 URL validation, 10-min cadence, and auto-fallback when GK2A fai
     'https://www.data.jma.go.jp/mscweb/data/himawari/img/jpn/jpn_trm_0010.jpg?v=202610020010'
   );
   assert.throws(() => imageURL('h09-trm', h09Time + 2 * 60000)); // must be 10-min cadence
+  // now = 00:32Z -> 00:32 - 16m = 00:16 -> safe latest = 00:10Z (never 00:20Z which publishes at ~00:32:40)
   assert.equal(himawariSafeLatest(now), h09Time);
+  assert.equal(himawariSafeLatest(Date.parse('2026-10-02T00:36:00Z')), Date.parse('2026-10-02T00:20:00Z'));
 
   const cat = {channels: {'h09-trm': {frames: [
     {time: new Date(h09Time).toISOString(), url: imageURL('h09-trm', h09Time)},
@@ -136,7 +138,8 @@ test('Himawari-9 URL validation, 10-min cadence, and auto-fallback when GK2A fai
     get src(){return this._src;}
   }
   class FixedDate extends Date {static now(){return now;}}
-  const emptyGk2aCatalog = {channels: {'rgb-cs': {frames: []}, 'h09-trm': {frames: [{time: new Date(h09Time).toISOString(), url: imageURL('h09-trm', h09Time)}]}}};
+  const staleH09Time = Date.parse('2026-10-01T23:10:00Z'); // 82m old hourly catalog
+  const emptyGk2aCatalog = {channels: {'rgb-cs': {frames: []}, 'h09-trm': {frames: [{time: new Date(staleH09Time).toISOString(), url: imageURL('h09-trm', staleH09Time)}]}}};
   const context={module:{exports:{}},document:doc,location:{search:''},Image:FakeImage,Date:FixedDate,URLSearchParams,AbortController,fetch:async()=>({ok:true,json:async()=>emptyGk2aCatalog}),setTimeout,clearTimeout,setInterval:()=>0,console,queueMicrotask};
   vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../site/satellite.js'),'utf8'),context);
   const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
