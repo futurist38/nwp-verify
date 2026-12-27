@@ -50,8 +50,9 @@
     return Array.from({length: 5}, (_, i) => start - i * CADENCE).filter(t => !known || t > known);
   }
   function himawariSafeLatest(now) {
-    // JMA uses a 24h HHMM ring buffer (~12-15m publication lag), so fall back conservatively to 20m ago.
-    return Math.floor((now - 20 * MINUTE) / H09_CADENCE) * H09_CADENCE;
+    // JMA MSC publishes each 10-min slot at ~T+12m30s~12m50s (24h HHMM ring buffer).
+    // A 16-minute margin keeps >3m safety buffer after publication while advancing every 10 min.
+    return Math.floor((now - 16 * MINUTE) / H09_CADENCE) * H09_CADENCE;
   }
   function catalogFrames(catalog, channel, now) {
     if (!Object.hasOwn(CHANNELS, channel)) return [];
@@ -170,17 +171,8 @@
     }
     function rebuild(selected) {
       const hours = Number($('satelliteHours').value);
-      if (source === 'himawari') {
-        const known = catalogFrames(catalog, channel, Date.now());
-        if (known.length) {
-          const cutoff = (latest ?? known.at(-1)) - hours * 60 * MINUTE;
-          frames = known.filter(t => t >= cutoff && t <= (latest ?? known.at(-1)));
-        } else {
-          frames = timeline(latest, hours, 10);
-        }
-      } else {
-        frames = timeline(latest, hours, Number($('satelliteStep').value));
-      }
+      const step = source === 'himawari' ? 10 : Number($('satelliteStep').value);
+      frames = timeline(latest, hours, step);
       index = followLatest ? Math.max(0, frames.length - 1) : Math.max(0, frames.findIndex(t => t >= selected));
       controls();
     }
@@ -257,10 +249,11 @@
       status('최신 관측 영상을 확인하고 있습니다…');
       try {
         if (requestedSource === 'himawari') {
-          await fetchCatalog();
-          if (!valid()) return;
           const known = catalogFrames(catalog, requestedChannel, Date.now());
-          const candidates = known.length ? known.slice(-3).reverse() : [himawariSafeLatest(Date.now())];
+          const catLatest = known.length ? known.at(-1) : 0;
+          const safeLatest = himawariSafeLatest(Date.now());
+          const target = Math.max(catLatest, safeLatest);
+          const candidates = [target, target - H09_CADENCE, target - 2 * H09_CADENCE];
           let found = null;
           for (const t of candidates) {
             if (!valid()) return;
