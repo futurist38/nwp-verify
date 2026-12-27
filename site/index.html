@@ -162,11 +162,21 @@
     </div>
     </div>
     <div id="obsSatellite" role="tabpanel" aria-labelledby="obsSatelliteTab" hidden>
-      <div class="sat-heading"><h2>천리안 2A호 <span>한반도</span></h2><button id="satelliteRefresh" type="button">최신 영상 확인</button></div>
+      <div class="sat-heading"><h2 id="satelliteHeading">천리안 2A호 <span>한반도</span></h2><button id="satelliteRefresh" type="button">최신 영상 확인</button></div>
+      <div class="sat-sources" role="group" aria-label="위성 선택">
+        <button type="button" data-satellite-source="gk2a" aria-pressed="true">천리안 2A호 (한반도 · 2분)</button>
+        <button type="button" data-satellite-source="himawari" aria-pressed="false">히마와리-9 (한반도·일본 · 10분)</button>
+      </div>
+      <div id="satelliteFallbackNote" class="sat-fallback-note" role="status" hidden>기상청 천리안 2A호 수신 지연 중 — 히마와리-9(JMA) 백업 영상을 표시합니다.</div>
       <div class="sat-channels" aria-label="위성 영상 종류">
         <button type="button" data-satellite-channel="rgb-cs" aria-pressed="true">RGB 구름강조</button>
         <button type="button" data-satellite-channel="rgb-s-daynight" aria-pressed="false">RGB 주야간합성</button>
         <button type="button" data-satellite-channel="ir105" aria-pressed="false">적외 10.5 μm</button>
+        <button type="button" data-satellite-channel="h09-trm" aria-pressed="false" hidden>트루컬러</button>
+        <button type="button" data-satellite-channel="h09-snd" aria-pressed="false" hidden>주야간합성</button>
+        <button type="button" data-satellite-channel="h09-b13" aria-pressed="false" hidden>적외 10.4 μm</button>
+        <button type="button" data-satellite-channel="h09-b08" aria-pressed="false" hidden>수증기</button>
+        <button type="button" data-satellite-channel="h09-dms" aria-pressed="false" hidden>황사</button>
       </div>
       <div class="sat-options">
         <label>표시 구간 <select id="satelliteHours"><option value="1" selected>최근 1시간</option><option value="3">최근 3시간</option><option value="6">최근 6시간</option></select></label>
@@ -191,7 +201,7 @@
         </div>
       </div>
       <p class="sat-note" id="satelliteChannelNote" hidden>RGB 주야간합성(AI)은 야간 지면냉각이 심할 때 구름·눈처럼 보일 수 있습니다.</p>
-      <p class="sat-note">자료: <a href="https://www.weather.go.kr/w/weather/satellite/gk2a.do" target="_blank" rel="noopener noreferrer">기상청 천리안위성 2A호</a> · 시각은 KST. 최신 화면을 보는 동안 2분마다 새 영상을 확인합니다. 없는 시각은 결측으로 표시합니다.</p>
+      <p class="sat-note">자료: <a href="https://www.weather.go.kr/w/weather/satellite/gk2a.do" target="_blank" rel="noopener noreferrer">기상청 천리안위성 2A호</a> · <a href="https://www.data.jma.go.jp/mscweb/data/himawari/" target="_blank" rel="noopener noreferrer">일본기상청(JMA) 히마와리-9</a> · 시각은 KST. 천리안 2A호 수신 지연 시 히마와리-9 백업 영상으로 자동 전환됩니다.</p>
     </div>
   </section>
 

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {imageURL,kst,timeline,latestCandidates,catalogFrames,ImageCache} = require('../site/satellite.js');
+const {imageURL,kst,timeline,latestCandidates,himawariSafeLatest,catalogFrames,ImageCache} = require('../site/satellite.js');
 const now = Date.parse('2026-10-02T00:32:00Z');
 test('KST midnight and UTC filename refer to the same observation', () => {
   const t = Date.parse('2026-10-01T15:02:00Z');
@@ -84,4 +84,70 @@ test('late image responses cannot overwrite a new channel or a hidden tab', asyn
     older.onload();await flush();assert.equal(elements.satelliteTimestamp.textContent,before);
     assert.equal(elements.obsSatellite.hidden,true);
   } finally {for(const im of pending)if(im.onerror)im.onerror();await flush();}
+});
+
+test('Himawari-9 URL validation, 10-min cadence, and auto-fallback when GK2A fails', async () => {
+  const vm=require('node:vm'),fs=require('node:fs');
+  const h09Time = Date.parse('2026-10-02T00:10:00Z');
+  assert.equal(
+    imageURL('h09-trm', h09Time),
+    'https://www.data.jma.go.jp/mscweb/data/himawari/img/jpn/jpn_trm_0010.jpg?v=202610020010'
+  );
+  assert.throws(() => imageURL('h09-trm', h09Time + 2 * 60000)); // must be 10-min cadence
+  assert.equal(himawariSafeLatest(now), h09Time);
+
+  const cat = {channels: {'h09-trm': {frames: [
+    {time: new Date(h09Time).toISOString(), url: imageURL('h09-trm', h09Time)},
+    {time: new Date(h09Time).toISOString(), url: 'https://evil.example/jpn_trm_0010.jpg'}
+  ]}}};
+  assert.deepEqual(catalogFrames(cat, 'h09-trm', now), [h09Time]);
+
+  class Element {
+    constructor(id=''){this.id=id;this.hidden=false;this.value='';this.dataset={};this.attrs={};this.listeners={};this.children=[];this.textContent='';this.innerHTML='';this.src='';const set=new Set();this.classList={contains:k=>set.has(k),add:k=>set.add(k),remove:k=>set.delete(k),toggle:(k,on)=>on?set.add(k):set.delete(k)};}
+    addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}
+    fire(k){for(const fn of this.listeners[k]||[])fn({target:this});}
+    click(){this.fire('click');}
+    setAttribute(k,v){this.attrs[k]=v;}
+    replaceChildren(){this.children=[];}
+    append(el){this.children.push(el);}
+    focus(){}
+  }
+  const html=fs.readFileSync(require('node:path').join(__dirname,'../site/index.html'),'utf8');
+  const elements=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new Element(m[1])]));
+  elements.obsSatellite.hidden=true;elements['tab-obs'].classList.add('on');
+  elements.satelliteHours.value='1';elements.satelliteStep.value='10';elements.satelliteSpeed.value='800';
+  const sources=['gk2a','himawari'].map(k=>{const e=new Element();e.dataset.satelliteSource=k;return e;});
+  const channels=['rgb-cs','rgb-s-daynight','ir105','h09-trm','h09-snd','h09-b13','h09-b08','h09-dms'].map(k=>{const e=new Element();e.dataset.satelliteChannel=k;return e;});
+  const nav=new Element();nav.dataset.tab='obs';
+  const doc={hidden:false,getElementById:id=>elements[id],createElement:()=>new Element(),addEventListener(){},querySelectorAll:s=>s==='#tabs button'?[nav]:s==='[data-satellite-source]'?sources:s==='[data-satellite-channel]'?channels:[]};
+  const pending=[];
+  class FakeImage {
+    constructor(){this.naturalWidth=600;}
+    set src(url){
+      this._src=url;
+      if(!url) return;
+      pending.push(this);
+      // Simulate KMA GK2A outage (all weather.go.kr images fail) while JMA Himawari-9 succeeds!
+      queueMicrotask(()=>{
+        if(url.includes('www.weather.go.kr')) { if(this.onerror) this.onerror(); }
+        else { if(this.onload) this.onload(); }
+      });
+    }
+    get src(){return this._src;}
+  }
+  class FixedDate extends Date {static now(){return now;}}
+  const emptyGk2aCatalog = {channels: {'rgb-cs': {frames: []}, 'h09-trm': {frames: [{time: new Date(h09Time).toISOString(), url: imageURL('h09-trm', h09Time)}]}}};
+  const context={module:{exports:{}},document:doc,location:{search:''},Image:FakeImage,Date:FixedDate,URLSearchParams,AbortController,fetch:async()=>({ok:true,json:async()=>emptyGk2aCatalog}),setTimeout,clearTimeout,setInterval:()=>0,console,queueMicrotask};
+  vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../site/satellite.js'),'utf8'),context);
+  const flush=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
+  elements.obsSatelliteTab.click();
+  await flush();
+  assert.equal(elements.satelliteFallbackNote.hidden, false);
+  assert.match(elements.satelliteImage.alt, /히마와리-9/);
+  assert.equal(elements.satelliteImage.src, imageURL('h09-trm', h09Time));
+  assert.equal(sources[1].attrs['aria-pressed'], 'true');
+  // Clicking Himawari channel switches cleanly
+  channels[5].click(); // h09-b13
+  await flush();
+  assert.match(elements.satelliteImage.alt, /적외 10.4/);
 });

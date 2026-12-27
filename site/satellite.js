@@ -1,4 +1,4 @@
-/* GK2A viewer. Only metadata lives on Pages; every image is requested from KMA.
+/* GK2A & Himawari-9 viewer. Only metadata lives on Pages; images load directly from KMA/JMA.
    No API key, image proxy, service worker, or persistent image store. */
 (function (root, factory) {
   const api = factory();
@@ -6,19 +6,33 @@
   if (typeof document !== 'undefined') api.mount(document);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const MINUTE = 60000, CADENCE = 2 * MINUTE;
+  const MINUTE = 60000, CADENCE = 2 * MINUTE, H09_CADENCE = 10 * MINUTE;
   const ORIGIN = 'https://www.weather.go.kr';
   const PREFIX = ORIGIN + '/w/repositary/image/sat/gk2a/KO/gk2a_ami_le1b_';
-  const CHANNELS = {
-    'rgb-cs': { label: 'RGB 구름강조', file: 'rgb-cs_ko005lc_', suffix: '.thn.jpg' },
-    'rgb-s-daynight': { label: 'RGB 주야간합성', file: 'rgb-s-daynight_ko020lc_', suffix: '.png' },
-    'ir105': { label: '적외 10.5 μm', file: 'ir105_ko020lc_', suffix: '.thn.png' }
+  const JMA_PREFIX = 'https://www.data.jma.go.jp/mscweb/data/himawari/img/jpn/jpn_';
+  const SOURCES = {
+    gk2a: { name: '천리안 2A호', area: '한반도', cadence: CADENCE, defaultChannel: 'rgb-cs' },
+    himawari: { name: '히마와리-9', area: '한반도·일본', cadence: H09_CADENCE, defaultChannel: 'h09-trm' }
   };
+  const CHANNELS = {
+    'rgb-cs': { source: 'gk2a', cadence: CADENCE, label: 'RGB 구름강조', file: 'rgb-cs_ko005lc_', suffix: '.thn.jpg' },
+    'rgb-s-daynight': { source: 'gk2a', cadence: CADENCE, label: 'RGB 주야간합성', file: 'rgb-s-daynight_ko020lc_', suffix: '.png' },
+    'ir105': { source: 'gk2a', cadence: CADENCE, label: '적외 10.5 μm', file: 'ir105_ko020lc_', suffix: '.thn.png' },
+    'h09-trm': { source: 'himawari', cadence: H09_CADENCE, label: '트루컬러', code: 'trm' },
+    'h09-snd': { source: 'himawari', cadence: H09_CADENCE, label: '주야간합성', code: 'snd' },
+    'h09-b13': { source: 'himawari', cadence: H09_CADENCE, label: '적외 10.4 μm', code: 'b13' },
+    'h09-b08': { source: 'himawari', cadence: H09_CADENCE, label: '수증기', code: 'b08' },
+    'h09-dms': { source: 'himawari', cadence: H09_CADENCE, label: '황사', code: 'dms' }
+  };
+  const FALLBACK_CHANNEL = { 'rgb-cs': 'h09-trm', 'rgb-s-daynight': 'h09-snd', 'ir105': 'h09-b13' };
   const utcStamp = time => new Date(time).toISOString().replace(/\D/g, '').slice(0, 12);
   function imageURL(channel, time) {
-    if (!Object.hasOwn(CHANNELS, channel) || !Number.isFinite(time) || time % CADENCE) throw new Error('Invalid satellite frame');
+    if (!Object.hasOwn(CHANNELS, channel) || !Number.isFinite(time)) throw new Error('Invalid satellite frame');
     const c = CHANNELS[channel];
-    return PREFIX + c.file + utcStamp(time) + c.suffix;
+    if (time % c.cadence) throw new Error('Invalid satellite frame');
+    const stamp = utcStamp(time);
+    if (c.source === 'himawari') return JMA_PREFIX + c.code + '_' + stamp.slice(8, 12) + '.jpg?v=' + stamp;
+    return PREFIX + c.file + stamp + c.suffix;
   }
   function kst(time, date = true) {
     const s = new Date(time + 9 * 60 * MINUTE).toISOString();
@@ -35,13 +49,19 @@
     const start = Math.floor(now / CADENCE) * CADENCE - 2 * CADENCE;
     return Array.from({length: 5}, (_, i) => start - i * CADENCE).filter(t => !known || t > known);
   }
+  function himawariSafeLatest(now) {
+    // JMA uses a 24h HHMM ring buffer (~12-15m publication lag), so fall back conservatively to 20m ago.
+    return Math.floor((now - 20 * MINUTE) / H09_CADENCE) * H09_CADENCE;
+  }
   function catalogFrames(catalog, channel, now) {
+    if (!Object.hasOwn(CHANNELS, channel)) return [];
+    const cadence = CHANNELS[channel].cadence;
     const rows = catalog && catalog.channels && catalog.channels[channel] && catalog.channels[channel].frames;
     if (!Array.isArray(rows)) return [];
     const times = new Set();
     for (const frame of rows) {
       const time = Date.parse(frame.time);
-      if (!Number.isFinite(time) || time % CADENCE || time > now || time < now - 6 * 60 * MINUTE) continue;
+      if (!Number.isFinite(time) || time % cadence || time > now || time < now - 6 * 60 * MINUTE) continue;
       if (frame.url === imageURL(channel, time)) times.add(time);
     }
     return [...times].sort((a,b) => a-b);
@@ -83,9 +103,10 @@
     if (!section) return;
     const $ = id => doc.getElementById(id);
     const cache = new ImageCache(6);
-    let channel = 'rgb-cs', latest = null, frames = [], index = 0, catalog = null;
+    let source = 'gk2a', channel = 'rgb-cs', latest = null, frames = [], index = 0, catalog = null;
     let viewVersion = 0, refreshVersion = 0, playing = false, playTimer = null;
     let followLatest = true, started = false, displayed = null, refreshInFlight = false;
+    let userChoseGk2a = false, autoFallbackActive = false, savedGk2aStep = null;
     const confirmedLatest = {};
     const active = () => !section.hidden && $('tab-obs').classList.contains('on') && !doc.hidden;
     function status(message, error = false) {
@@ -100,8 +121,38 @@
       const span = $('satelliteAge');
       if (displayed === null) {span.textContent='';span.classList.remove('stale');return;}
       const minutes = Math.max(0, Math.floor((Date.now() - displayed) / MINUTE));
-      span.textContent = minutes + '분 전 관측' + (minutes > 20 ? ' · 과거 영상' : '');
-      span.classList.toggle('stale',minutes > 20);
+      const staleThreshold = source === 'himawari' ? 40 : 20;
+      span.textContent = minutes + '분 전 관측' + (minutes > staleThreshold ? ' · 과거 영상' : '');
+      span.classList.toggle('stale',minutes > staleThreshold);
+    }
+    function syncSourceUI() {
+      const meta = SOURCES[source];
+      const heading = $('satelliteHeading');
+      if (heading) heading.innerHTML = meta.name + ' <span>' + meta.area + '</span>';
+      doc.querySelectorAll('[data-satellite-source]').forEach(b => {
+        b.setAttribute('aria-pressed', String(b.dataset.satelliteSource === source));
+      });
+      doc.querySelectorAll('[data-satellite-channel]').forEach(b => {
+        const chMeta = CHANNELS[b.dataset.satelliteChannel];
+        if (chMeta) b.hidden = chMeta.source !== source;
+        b.setAttribute('aria-pressed', String(b.dataset.satelliteChannel === channel));
+      });
+      const stepSel = $('satelliteStep');
+      if (stepSel) {
+        const opt2 = stepSel.querySelector ? stepSel.querySelector('option[value="2"]') : null;
+        if (source === 'himawari') {
+          if (savedGk2aStep === null && stepSel.value) savedGk2aStep = stepSel.value;
+          stepSel.value = '10';
+          if (opt2) opt2.disabled = true;
+        } else {
+          if (opt2) opt2.disabled = false;
+          if (savedGk2aStep !== null) { stepSel.value = savedGk2aStep; savedGk2aStep = null; }
+        }
+      }
+      const chNote = $('satelliteChannelNote');
+      if (chNote) chNote.hidden = channel !== 'rgb-s-daynight';
+      const fbNote = $('satelliteFallbackNote');
+      if (fbNote) fbNote.hidden = !autoFallbackActive;
     }
     function controls() {
       const range = $('satelliteSlider');
@@ -118,8 +169,19 @@
       });
     }
     function rebuild(selected) {
-      frames = timeline(latest,Number($('satelliteHours').value),Number($('satelliteStep').value));
-      index = followLatest ? frames.length-1 : Math.max(0,frames.findIndex(t => t >= selected));
+      const hours = Number($('satelliteHours').value);
+      if (source === 'himawari') {
+        const known = catalogFrames(catalog, channel, Date.now());
+        if (known.length) {
+          const cutoff = (latest ?? known.at(-1)) - hours * 60 * MINUTE;
+          frames = known.filter(t => t >= cutoff && t <= (latest ?? known.at(-1)));
+        } else {
+          frames = timeline(latest, hours, 10);
+        }
+      } else {
+        frames = timeline(latest, hours, Number($('satelliteStep').value));
+      }
+      index = followLatest ? Math.max(0, frames.length - 1) : Math.max(0, frames.findIndex(t => t >= selected));
       controls();
     }
     function prefetch() {
@@ -130,7 +192,7 @@
     }
     async function show(time, announce = true) {
       if (!Number.isFinite(time)) return false;
-      const version = ++viewVersion, requestedChannel = channel;
+      const version = ++viewVersion, requestedChannel = channel, requestedSource = source;
       $('satelliteViewport').setAttribute('aria-busy','true');
       $('satelliteImage').hidden = true; $('satelliteEmpty').hidden = false;
       $('satelliteEmpty').textContent = kst(time) + ' KST 영상을 불러오는 중…';
@@ -140,13 +202,17 @@
       try {
         const loaded = await cache.get(imageURL(requestedChannel,time));
         if (version !== viewVersion || channel !== requestedChannel || !active()) return false;
+        const meta = SOURCES[requestedSource];
         const image = $('satelliteImage');image.src = loaded.src;
-        image.alt = '천리안 2A호 한반도 '+CHANNELS[channel].label+' · '+kst(time)+' KST';
+        image.alt = meta.name + ' ' + meta.area + ' ' + CHANNELS[channel].label + ' · ' + kst(time) + ' KST';
         image.hidden=false;$('satelliteEmpty').hidden=true;
         $('satelliteTimestamp').textContent = kst(time)+' KST · '+CHANNELS[channel].label;
         displayed = time;age();
         confirmedLatest[channel] = Math.max(confirmedLatest[channel] ?? 0,time);
-        if (announce) status(followLatest ? '최신 영상 보기 · 2분마다 갱신 확인' : '선택한 시각의 영상');
+        if (announce) {
+          const intervalTxt = requestedSource === 'himawari' ? '10분 간격' : '2분마다 갱신 확인';
+          status(followLatest ? '최신 영상 보기 · ' + intervalTxt : '선택한 시각의 영상');
+        }
         prefetch(); return true;
       } catch (error) {
         if (version !== viewVersion || channel !== requestedChannel || !active()) return false;
@@ -157,13 +223,60 @@
         if (version === viewVersion) $('satelliteViewport').setAttribute('aria-busy','false');
       }
     }
+    async function fetchCatalog() {
+      try {
+        const controller = new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
+        try {const response=await fetch('satellite.json',{cache:'no-cache',signal:controller.signal});if(response.ok)catalog=await response.json();}
+        finally {clearTimeout(timer);}
+      } catch (_) { /* validated public URL templates can work without the metadata seed */ }
+    }
+    function switchSource(nextSource, nextChannel, {isAutoFallback = false, userSelected = false} = {}) {
+      cancelWork();
+      source = nextSource;
+      channel = nextChannel || SOURCES[nextSource].defaultChannel;
+      if (userSelected) userChoseGk2a = nextSource === 'gk2a';
+      autoFallbackActive = isAutoFallback;
+      followLatest = true;
+      displayed = null; age();
+      $('satelliteImage').hidden = true; $('satelliteImage').src = '';
+      $('satelliteEmpty').hidden = false; $('satelliteEmpty').textContent = '위성 영상을 불러오는 중…';
+      $('satelliteTimestamp').textContent = '관측시각 확인 중…';
+      syncSourceUI();
+      const known = catalogFrames(catalog, channel, Date.now());
+      if (known.length) confirmedLatest[channel] = Math.max(confirmedLatest[channel] ?? 0, known.at(-1));
+      latest = confirmedLatest[channel] ?? null;
+      if (latest !== null) { rebuild(latest); show(latest); }
+      else { frames = []; index = 0; controls(); }
+      refresh();
+    }
     async function refresh() {
       if (!active() || refreshInFlight || !followLatest || playing) return;
       refreshInFlight=true;
-      const version = ++refreshVersion, requestedChannel = channel;
-      const valid = () => version === refreshVersion && channel === requestedChannel && active() && followLatest;
+      const version = ++refreshVersion, requestedChannel = channel, requestedSource = source;
+      const valid = () => version === refreshVersion && channel === requestedChannel && source === requestedSource && active() && followLatest;
       status('최신 관측 영상을 확인하고 있습니다…');
       try {
+        if (requestedSource === 'himawari') {
+          await fetchCatalog();
+          if (!valid()) return;
+          const known = catalogFrames(catalog, requestedChannel, Date.now());
+          const candidates = known.length ? known.slice(-3).reverse() : [himawariSafeLatest(Date.now())];
+          let found = null;
+          for (const t of candidates) {
+            if (!valid()) return;
+            try { await cache.get(imageURL(requestedChannel, t)); found = t; break; } catch (_) {}
+          }
+          if (!valid()) return;
+          if (found !== null) {
+            confirmedLatest[requestedChannel] = Math.max(confirmedLatest[requestedChannel] ?? 0, found);
+            latest = found; rebuild(found); await show(found);
+          } else {
+            $('satelliteEmpty').hidden = false; $('satelliteEmpty').textContent = '히마와리-9 최신 영상을 확인하지 못했습니다.';
+            $('satelliteTimestamp').textContent = '관측시각 확인 불가';
+            status('원본 연결 또는 자료 제공 상태를 확인한 뒤 다시 시도해주세요.', true);
+          }
+          return;
+        }
         let found = confirmedLatest[channel] ?? null, searched = false;
         const deadline = Date.now()+35000;
         for (const time of latestCandidates(Date.now(),found)) {
@@ -182,12 +295,26 @@
             try {await cache.get(imageURL(requestedChannel,time));found=time;} catch (_) {break;}
           }
           if (!valid()) return;
-          latest=found;rebuild(found);await show(found);
-          if (valid() && Date.now()-found>20*MINUTE) status('새 영상을 확인하지 못해 마지막 확인 시각을 표시합니다.',true);
+          latest=found;rebuild(found);
+          const shown = await show(found);
+          if (!valid()) return;
+          if ((!shown || Date.now() - found > 60 * MINUTE) && !userChoseGk2a) {
+            const fallbackCh = FALLBACK_CHANNEL[requestedChannel] || 'h09-trm';
+            refreshInFlight = false;
+            switchSource('himawari', fallbackCh, {isAutoFallback: true});
+            return;
+          }
+          if (shown && Date.now()-found>20*MINUTE) status('새 영상을 확인하지 못해 마지막 확인 시각을 표시합니다.',true);
         } else if (searched) {
+          if (!userChoseGk2a) {
+            const fallbackCh = FALLBACK_CHANNEL[requestedChannel] || 'h09-trm';
+            refreshInFlight = false;
+            switchSource('himawari', fallbackCh, {isAutoFallback: true});
+            return;
+          }
           $('satelliteEmpty').hidden=false;$('satelliteEmpty').textContent='최신 영상을 확인하지 못했습니다.';
           $('satelliteTimestamp').textContent='관측시각 확인 불가';
-          status('원본 연결 또는 자료 제공 상태를 확인한 뒤 다시 시도해주세요.',true);
+          status('기상청 GK2A 수신 지연 중입니다. 상단에서 히마와리-9를 선택해 확인할 수 있습니다.',true);
         }
       } finally {if(version===refreshVersion)refreshInFlight=false;}
     }
@@ -196,16 +323,15 @@
       if (!active()) return;
       if (!started) {
         started=true;
-        try {
-          const controller = new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
-          try {const response=await fetch('satellite.json',{cache:'no-cache',signal:controller.signal});if(response.ok)catalog=await response.json();}
-          finally {clearTimeout(timer);}
-        } catch (_) { /* validated public URL templates can work without the metadata seed */ }
+        const initSource = source, initChannel = channel;
+        syncSourceUI();
+        await fetchCatalog();
         if (!active()) return;
         for(const key of Object.keys(CHANNELS)) {
           const known = catalogFrames(catalog,key,Date.now());
-          if(known.length) confirmedLatest[key] = known.at(-1);
+          if(known.length) confirmedLatest[key] = Math.max(confirmedLatest[key] ?? 0, known.at(-1));
         }
+        if (source !== initSource || channel !== initChannel) return;
         latest=confirmedLatest[channel] ?? null;
         if (latest !== null) {rebuild(latest);show(latest);}
         refresh();
@@ -229,13 +355,19 @@
     doc.querySelectorAll('#tabs button').forEach(button=>button.addEventListener('click',()=>{
       cancelWork();if(button.dataset.tab==='obs' && !section.hidden)activate();
     }));
+    doc.querySelectorAll('[data-satellite-source]').forEach(button=>button.addEventListener('click',()=>{
+      const next = button.dataset.satelliteSource;
+      if (!Object.hasOwn(SOURCES, next) || next === source) return;
+      const mapped = next === 'himawari' ? (FALLBACK_CHANNEL[channel] || 'h09-trm') : SOURCES.gk2a.defaultChannel;
+      switchSource(next, mapped, {isAutoFallback: false, userSelected: true});
+    }));
     doc.querySelectorAll('[data-satellite-channel]').forEach(button=>button.addEventListener('click',()=>{
-      if(button.dataset.satelliteChannel===channel)return;
-      const selected=frames[index];cancelWork();channel=button.dataset.satelliteChannel;
-      doc.querySelectorAll('[data-satellite-channel]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
-      $('satelliteChannelNote').hidden=channel!=='rgb-s-daynight';
+      const nextCh = button.dataset.satelliteChannel;
+      if(!Object.hasOwn(CHANNELS, nextCh) || nextCh===channel)return;
+      const selected=frames[index];cancelWork();channel=nextCh;
+      syncSourceUI();
       const known=catalogFrames(catalog,channel,Date.now());
-      latest=Math.max(known.at(-1) ?? 0,latest ?? 0) || null;
+      latest=Math.max(known.at(-1) ?? 0,confirmedLatest[channel] ?? 0,latest ?? 0) || null;
       if(latest!==null) {rebuild(selected);show(frames[index]);}
       if(followLatest)refresh();
     }));
@@ -269,5 +401,5 @@
     const params=new URLSearchParams(location.search);
     if(params.get('tab')==='obs'&&params.get('view')==='satellite')subtab(true);
   }
-  return {CHANNELS,imageURL,kst,timeline,latestCandidates,catalogFrames,ImageCache,mount};
+  return {SOURCES,CHANNELS,imageURL,kst,timeline,latestCandidates,himawariSafeLatest,catalogFrames,ImageCache,mount};
 });
