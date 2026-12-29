@@ -13,8 +13,18 @@
 .w3b-scale b:first-child { border-left: 0; }
 .w3b-focus input { width: 150px; }
 .w3b-focus output { min-width: 3.4em; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.w3b-toggle { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 7px; padding: 5px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.w3b-toggle:hover:not(:disabled) { border-color: #94a3b8; color: #0f172a; }
+.w3b-toggle.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.w3b-toggle:disabled { opacity: .45; cursor: default; }
+.w3b-adv { padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.w3b-adv[hidden] { display: none; }
+.w3b-legends { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.w3b-sechead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.w3b-zero-key { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #475569; white-space: nowrap; }
+.w3b-zero-key i { width: 18px; height: 0; border-top: 2px dashed #38bdf8; }
 .w3b-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.55; word-break: keep-all; max-width: 60em; }
-.w3b-h3 { margin: 8px 0 0; font-size: 15px; }
+.w3b-h3 { margin: 0; font-size: 15px; }
 .w3b-lat { width: 100%; max-width: 420px; height: 36px; margin: 0; }
 .w3b-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px 16px; }
 .w3b-secs figure { margin: 0; min-width: 0; }

@@ -88,12 +88,15 @@ test('목록·경로 검증과 같은 유효시각 찾기', () => {
   assert.equal(B.kst(Date.UTC(2026, 11, 22, 15)), '12-23(수) 00시');
 });
 
-test('배선: α 옆에 β 탭, 외부 주소 없음, 예시 자료 없음, 떠나면 정지', () => {
+test('배선: 단일 3D 기상장 α 탭, 구 α 제거, 외부 주소 없음, 예시 자료 없음, 떠나면 정지', () => {
   const html = fs.readFileSync(path.join(ROOT, 'site/index.html'), 'utf8'), app = fs.readFileSync(path.join(ROOT, 'site/app.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.js'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'site/weather-3d-beta.css'), 'utf8');
-  assert.match(html, /data-tab="3d">3D 기상장 α<\/button>\n\s*<button data-tab="3db">3D 기상장 β/); assert.match(html, /<section id="tab-3db" class="tab card">\s*<div id="w3bApp"/);
+  assert.match(html, /data-tab="3d">3D 기상장 α<\/button>/);
+  assert.doesNotMatch(html, /data-tab="3db"/);
+  assert.doesNotMatch(html, /weather-3d\.js/);
+  assert.match(html, /<section id="tab-3d" class="tab card">\s*<div id="w3bApp"/);
   assert.ok(html.indexOf('weather-3d-beta.js') < html.indexOf('app.js')); assert.match(app, /Weather3DBeta\.activate\(\)/); assert.match(app, /Weather3DBeta\.deactivate\(\)/);
-  assert.match(app, /"tab-3db": \["w3bPrev", "w3bNext"\]/); for (const line of src.slice(src.indexOf('#version 300 es\nprecision'), src.indexOf('function initGL')).split('\n')) assert.doesNotMatch(line, /uniform[^\n]*\/\//, '셰이더 선언 줄에 주석 금지'); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
+  assert.match(app, /"tab-3d": \["w3bPrev", "w3bNext"\]/); for (const line of src.slice(src.indexOf('#version 300 es\nprecision'), src.indexOf('function initGL')).split('\n')) assert.doesNotMatch(line, /uniform[^\n]*\/\//, '셰이더 선언 줄에 주석 금지'); assert.doesNotMatch(src + css, /https?:\/\//); assert.match(src, /층별 자료가 아직 없습니다/); assert.match(src, /cancelAnimationFrame/); assert.match(css, /touch-action: none/);
 });
 
 test('보는 범위는 모델이 아니라 범위 단추로만 정해진다', () => {
@@ -128,8 +131,38 @@ test('높이 단추: 범위마다 세 단계이고 갈수록 높다', () => {
   for (const r of Object.values(REGIONS)) { assert.equal(r.tall.length, HEIGHTS.length); assert.ok(r.tall[0] < r.tall[1] && r.tall[1] < r.tall[2]); }
 });
 
-test('단면 위도선은 위도를 옮기는 동안만, 높이 표시는 850·500·300hPa', () => {
+test('단면 위도/경도선은 옮기는 동안만, 높이 표시는 850·500·300hPa', () => {
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../site/weather-3d-beta.js'), 'utf8');
   assert.deepEqual(B.constants.MARKS, [850, 500, 300]); assert.equal(B._state.latTimer, 0);
-  assert.match(src, /if \(S\.latTimer\) \{ x\.strokeStyle = '#fff'; x\.setLineDash\(\[10, 7\]\)/);
+  assert.match(src, /if \(S\.latTimer\) \{\s*x\.strokeStyle = '#fff'; x\.setLineDash\(\[10, 7\]\)/);
+});
+
+test('0℃ 등온선(빙결고도) 계산과 등압면 등고선 추출(Marching Squares)', () => {
+  // 표준대기: 850hPa(+5.5℃) ~ 700hPa(-4.5℃) 사이 약 2.3km 부근에서 0℃ 교차
+  const ghFields = GH.map(p => Object.assign(new Float32Array(9).fill(STD[p]), {nx: 3, ny: 3}));
+  const z0 = B.freezingHeightKm(GH, ghFields, 0.5, 0.5);
+  assert.ok(z0 > 1.8 && z0 < 2.8, `표준대기 0℃ 고도 예상 ~2.3km, 실제 ${z0}`);
+  // 전층 영하(지표부터 차가움): 0 반환
+  const cold = GH.map((p, i) => Object.assign(new Float32Array(9).fill(STD[p] * (0.88 + i * 0.002)), {nx: 3, ny: 3}));
+  assert.equal(B.freezingHeightKm(GH, cold, 0.5, 0.5), 0);
+  // 결측 NaN 포함 시 NaN
+  const bad = ghFields.map(a => Object.assign(Float32Array.from(a), {nx: 3, ny: 3}));
+  bad[2].fill(NaN);
+  assert.ok(Number.isNaN(B.freezingHeightKm(GH, bad, 0.5, 0.5)));
+
+  // 등고선 추출: 5400~5640 선형 경사에서 60m 간격 등고선(5460, 5520, 5580) 추출, NaN 셀은 건너뜀
+  const nx = 5, ny = 5, g = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) g[j * nx + i] = 5400 + i * 60;
+  const c = B.extractContours(g, nx, ny, 60);
+  assert.deepEqual(c.map(x => x.val), [5460, 5520, 5580, 5640]);
+  assert.ok(c.every(x => x.segs.length === 4));
+  g[0] = NaN;
+  const cNan = B.extractContours(g, nx, ny, 60);
+  assert.ok(cNan.length > 0 && cNan.every(x => x.segs.every(s => s.every(Number.isFinite))));
+});
+
+test('2단 접이식 세부 설정 및 기본값(등고선 OFF · 세부설정 닫힘 · 동서 단면)', () => {
+  assert.equal(B._state.contour, false);
+  assert.equal(B._state.showAdv, false);
+  assert.equal(B._state.secAxis, 'lat');
 });
