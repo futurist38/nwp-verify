@@ -1430,6 +1430,156 @@ def build_solar_outlook(verif_p: Path, today: dt.date) -> dict:
     return outlook
 
 
+def _pv_solar_sin_alt(iso_date: str, end_hour: int, lat_deg: float) -> float:
+    doy = dt.datetime.strptime(iso_date, "%Y-%m-%d").timetuple().tm_yday
+    hr_mid = end_hour - 1.5
+    decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
+    ha = math.radians(15.0 * (hr_mid - 12.5))
+    lat_r = math.radians(lat_deg)
+    val = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
+    return max(0.28, val)
+
+
+def build_pv_forecast(
+    verif_p: Path,
+    today: dt.date,
+    model_path: Path | None = None,
+) -> dict | None:
+    """Build D+0~D+4 3h national/regional market PV generation forecast (MW) + verified backtest."""
+    mp = Path(model_path) if model_path is not None else (Path(BASE_DIR) / "models" / "pv_forecast.json")
+    model = _read_json(mp)
+    if not isinstance(model, dict) or not isinstance(model.get("models"), dict):
+        return None
+    city_models: dict[str, dict] = model["models"]
+    target_cities = set(city_models.keys())
+    days = {today + dt.timedelta(days=offset) for offset in range(5)}
+    months = {(today - dt.timedelta(days=7)).strftime("%Y-%m"), *(d.strftime("%Y-%m") for d in days)}
+
+    latest_runs: dict[str, dt.datetime] = {}
+    samples: dict[str, dict[tuple[str, str], tuple[float, float, float, float, float]]] = {}
+    fcst_dir = verif_p / "forecast"
+    if fcst_dir.is_dir():
+        for path in sorted(fcst_dir.glob("*.csv")):
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}", path.stem) and path.stem not in months:
+                continue
+            try:
+                with path.open(encoding="utf-8-sig", newline="") as stream:
+                    for row in csv.DictReader(stream):
+                        m = (row.get("model") or "").strip().upper()
+                        if m not in ("ECMWF", "GFS", "KIM"):
+                            continue
+                        city = (row.get("city") or "").strip()
+                        if city not in target_cities:
+                            continue
+                        win = (row.get("win_h") or "").strip()
+                        if win not in ("3", "3.0"):
+                            continue
+                        try:
+                            valid = _forecast_time(row.get("valid_kst") or row.get("valid"), KST)
+                            run = _forecast_time(row.get("run_utc"), dt.timezone.utc)
+                        except (ValueError, OverflowError):
+                            continue
+                        if valid.date() not in days or valid.hour not in (12, 15, 18) or valid.minute != 0:
+                            continue
+                        if m in latest_runs and run < latest_runs[m]:
+                            continue
+                        if latest_runs.get(m) != run:
+                            latest_runs[m] = run
+                            samples[m] = {}
+                        dswrf = finite_num(row.get("dswrf_avg_Wm2"), 0.0, 2000.0)
+                        if dswrf is None:
+                            continue
+                        t2m = finite_num(row.get("t2m_C"), -60.0, 60.0)
+                        lcc = finite_num(row.get("lcc_pct"), 0.0, 100.0)
+                        mcc = finite_num(row.get("mcc_pct"), 0.0, 100.0)
+                        hcc = finite_num(row.get("hcc_pct"), 0.0, 100.0)
+                        vk = valid.strftime("%Y-%m-%d %H:%M")
+                        samples[m][(city, vk)] = (
+                            dswrf,
+                            t2m if t2m is not None else 20.0,
+                            lcc if lcc is not None else math.nan,
+                            mcc if mcc is not None else math.nan,
+                            hcc if hcc is not None else math.nan,
+                        )
+            except (OSError, UnicodeError, csv.Error):
+                continue
+
+    all_vks = sorted({vk for ms in samples.values() for (_c, vk) in ms})
+    slots: list[dict] = []
+    full_peak = sum(float(cm.get("peak_mw") or 0.0) for cm in city_models.values())
+    for vk in all_vks:
+        iso, hm = vk.split(" ")
+        end_h = int(hm[:2])
+        prop_tot = 0.0
+        mean3_tot = 0.0
+        covered_peak = 0.0
+        reg_mw: dict[str, int] = {}
+        for city, cm in city_models.items():
+            e_row = samples.get("ECMWF", {}).get((city, vk))
+            g_row = samples.get("GFS", {}).get((city, vk))
+            k_row = samples.get("KIM", {}).get((city, vk))
+            avail = [r for r in (e_row, g_row, k_row) if r is not None]
+            if not avail:
+                continue
+            avg_dswrf = sum(r[0] for r in avail) / len(avail)
+            e_val = e_row[0] if e_row is not None else avg_dswrf
+            g_val = g_row[0] if g_row is not None else avg_dswrf
+            k_val = k_row[0] if k_row is not None else avg_dswrf
+            ens = (e_val + g_val + k_val) / 3.0
+            t2m = sum(r[1] for r in avail) / len(avail)
+            lccs = [r[2] for r in avail if math.isfinite(r[2])]
+            mccs = [r[3] for r in avail if math.isfinite(r[3])]
+            hccs = [r[4] for r in avail if math.isfinite(r[4])]
+            lcc = (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0
+            mcc = (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0
+            hcc = (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0
+            sin_alt = _pv_solar_sin_alt(iso, end_h, float(cm.get("lat") or 36.0))
+            feats = [
+                e_val, g_val, k_val,
+                ens * (t2m - 20.0) / 100.0,
+                ens / sin_alt * 0.1,
+                ens * lcc, ens * mcc, ens * hcc,
+            ]
+            w = cm.get("weights") or []
+            peak_c = float(cm.get("peak_mw") or 0.0)
+            cap = peak_c * 1.15 if peak_c > 0 else 1e9
+            p_mw = max(0.0, min(cap, sum(a * b for a, b in zip(w, feats))))
+            m3_mw = max(0.0, min(cap, float(cm.get("mean3_slope") or 0.0) * ens))
+            prop_tot += p_mw
+            mean3_tot += m3_mw
+            covered_peak += peak_c
+            reg_mw[cm.get("label") or city] = round_half_up_0(p_mw) or 0
+        if covered_peak < full_peak * 0.7:
+            continue
+        denom = full_peak if full_peak > 0 else covered_peak
+        slots.append({
+            "valid_kst": vk,
+            "date": iso,
+            "hour": end_h,
+            "proposed_mw": round_half_up_0(prop_tot) or 0,
+            "mean3_mw": round_half_up_0(mean3_tot) or 0,
+            "cf_pct": round_half_up_1(100.0 * prop_tot / denom) if denom > 0 else 0.0,
+            "regions": reg_mw,
+        })
+
+    return {
+        "model_version": model.get("version", 1),
+        "peak_mw": round_half_up_1(full_peak),
+        "eval_peak_mw": model.get("peak_mw"),
+        "total_market_peak_mw": model.get("total_market_peak_mw"),
+        "runs": {m: run_dt.strftime("%m/%d %HUTC") for m, run_dt in sorted(latest_runs.items())},
+        "slots": slots,
+        "backtest": {
+            "data_range": model.get("data_range"),
+            "eval_range": model.get("eval_range"),
+            "eval_slots": model.get("eval_slots"),
+            "benchmarks": model.get("benchmarks"),
+            "regions": model.get("regions"),
+            "daily_eval_series": model.get("daily_eval_series"),
+        },
+    }
+
+
 # ── 7. 전체 정적 번들 생성 (site_dir/energy_main/latest.json) ─────────────────
 def build_bundle(
     site_dir: str | Path,
@@ -1511,6 +1661,7 @@ def build_bundle(
         "hourly_kmaf": hourly_kmaf,
         "ens": load_latest_ens(verif_p, now),
         "solar_outlook": build_solar_outlook(verif_p, today),
+        "pv_forecast": build_pv_forecast(verif_p, today),
     }
 
 

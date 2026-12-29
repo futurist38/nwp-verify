@@ -183,6 +183,43 @@ def _push_snapshot(snapshot, temp, repo, branch, source, key, token, basic):
     print(f"[staging] 배포 완료 ({commit[:7]})")
 
 
+def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
+    """스테이징 전용 태양광 발전량 예측·백테스트 JSON을 스냅샷에 싣는다."""
+    model_path = repo / "models" / "pv_forecast.json"
+    if not model_path.is_file():
+        return False
+    try:
+        import json
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        import energy_main
+        today = energy_main.now_kst().date()
+        payload = energy_main.build_pv_forecast(repo / "verification", today, model_path=model_path)
+        if not payload or not payload.get("slots"):
+            # staging 브랜치의 verification/forecast가 오래됐으면 origin/main 최신 예보 CSV 사용
+            with tempfile.TemporaryDirectory(prefix="pv-fcst-") as tmp_fc:
+                res = _run_git(["fetch", "-q", "origin", "main"], repo)
+                if res.returncode == 0:
+                    tar_p = Path(tmp_fc) / "fc.tar"
+                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast"], repo)
+                    if arc.returncode == 0 and tar_p.is_file():
+                        with tarfile.open(tar_p) as tf:
+                            tf.extractall(Path(tmp_fc), filter=_archive_member)
+                        fresh = energy_main.build_pv_forecast(Path(tmp_fc) / "verification", today, model_path=model_path)
+                        if fresh and fresh.get("slots"):
+                            payload = fresh
+        if not payload:
+            return False
+        dest = snapshot / "energy_main" / "pv_forecast.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"[staging] 태양광 발전량 예측·백테스트 포함 (슬롯 {len(payload.get('slots') or [])}개)")
+        return True
+    except Exception as exc:
+        print(f"::warning::[staging] 태양광 예측 JSON 생성 생략: {exc}")
+        return False
+
+
 def publish_from_env(repo: Path, *, out_dir: Path | None = None, verif_dir: Path | None = None,
                      column_dir: Path | None = None) -> int:
     branch = os.environ.get("STAGING_TARGET_BRANCH", "").strip() or "main"
@@ -211,6 +248,8 @@ def publish_from_env(repo: Path, *, out_dir: Path | None = None, verif_dir: Path
                 sys.executable, str(repo / "energy_main.py"), "--export",
                 "--site-dir", str(snapshot), "--verif-dir", str(verif_dir.resolve()),
             ], cwd=repo, check=True)
+        else:
+            _write_staging_pv_forecast(repo, snapshot)
         if column_dir is not None:
             add_columns(column_dir.resolve(), snapshot)
         if out_dir is not None:

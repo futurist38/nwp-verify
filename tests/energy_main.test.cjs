@@ -858,3 +858,53 @@ test("스테이징 전용 접이식 시나리오 점검 도구: 운영에서는 
   const txt = await dev.copy();
   assert.ok(!/점검 예시|TEST 미리보기|태양광 연속|앙상블/.test(txt));
 });
+
+test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테스트 벤치마크 + 미준비 안내", async () => {
+  const h = createHarness();
+  const b = makeSampleBundle(false);
+  b.pv_forecast = {
+    model_version: 1,
+    peak_mw: 7050.0,
+    eval_peak_mw: 6558.5,
+    runs: {ECMWF: "12/20 00UTC", GFS: "12/20 00UTC", KIM: "12/20 00UTC"},
+    slots: [
+      {valid_kst: "2026-12-16 12:00", date: "2026-12-16", hour: 12, proposed_mw: 3100, mean3_mw: 2800, cf_pct: 44.0, regions: {"전남·광주": 1050, "충청권": 720}},
+      {valid_kst: "2026-12-16 15:00", date: "2026-12-16", hour: 15, proposed_mw: 3850, mean3_mw: 3420, cf_pct: 54.6, regions: {"전남·광주": 1320, "충청권": 890}},
+      {valid_kst: "2026-12-16 18:00", date: "2026-12-16", hour: 18, proposed_mw: 1120, mean3_mw: 810, cf_pct: 15.9, regions: {"전남·광주": 420}},
+    ],
+    backtest: {
+      eval_range: ["2026-09-28", "2026-11-09"],
+      eval_slots: 129,
+      benchmarks: {
+        persistence: {n: 129, mae: 1234.6, rmse: 1696.9, bias: 33.6, nmae_pct: 18.82},
+        kim: {n: 129, mae: 690.8, rmse: 819.8, bias: -363.8, nmae_pct: 10.53},
+        gfs: {n: 129, mae: 556.8, rmse: 678.8, bias: -361.9, nmae_pct: 8.49},
+        ecmwf: {n: 129, mae: 448.9, rmse: 532.7, bias: -211.4, nmae_pct: 6.84},
+        mean3: {n: 129, mae: 498.3, rmse: 592.8, bias: -279.9, nmae_pct: 7.60},
+        proposed: {n: 129, mae: 299.0, rmse: 404.8, bias: -98.2, nmae_pct: 4.56},
+      },
+      regions: {
+        "광주": {label: "전남·광주", peak_mw: 2184.8, mean3_nmae_pct: 9.76, proposed_nmae_pct: 6.84, improve_pct: -29.9},
+      },
+      daily_eval_series: [
+        {date: "2026-09-28", actual_mw: 2873, mean3_mw: 3366, proposed_mw: 2948},
+        {date: "2026-09-29", actual_mw: 4129, mean3_mw: 4724, proposed_mw: 4310},
+      ],
+    },
+  };
+  await h.mount(b);
+  h.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
+  assert.equal(h.els.emTenDayControls.hidden, true);
+  assert.equal(h.els.emHourlyControls.hidden, true);
+  assert.match(h.els.emLeftLegend.innerHTML, /전국 시장 태양광 발전량 예측 \(MW\)/);
+  assert.match(h.els.emMainChart.innerHTML, /3,850 MW/);
+  assert.match(h.els.emMainChart.innerHTML, /4\.56%p/);
+  assert.match(h.els.emMainChart.innerHTML, /KPX 6%/);
+  assert.match(h.els.emMainChart.innerHTML, /전남·광주/);
+
+  // pv_forecast 없을 때 안전한 안내
+  const h2 = createHarness();
+  await h2.mount(makeSampleBundle(false));
+  h2.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
+  assert.match(h2.els.emMainChart.innerHTML, /준비 중입니다/);
+});
