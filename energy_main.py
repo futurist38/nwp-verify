@@ -1460,8 +1460,8 @@ def _pv_clear_sky_poa_eff(
     return ghi_clr, max(0.0, poa_clr * (1.0 - 0.0038 * (t_cell - 25.0)))
 
 
-def _pv_load_latest_kma_sky(verif_p: Path, today: dt.date, target_cities: set[str]) -> tuple[str | None, dict[tuple[str, str, int], tuple[float, float]]]:
-    """Load latest KMA short-term hourly SKY & POP for D+0..D+3 from verification/kmafcst."""
+def _pv_load_latest_kma_sky(verif_p: Path, today: dt.date, target_cities: set[str]) -> tuple[str | None, dict[tuple[str, str, int], tuple[float, float, float]]]:
+    """Load latest KMA short-term hourly TMP, SKY & POP for D+0..D+3 from verification/kmafcst."""
     kdir = verif_p / "kmafcst"
     if not kdir.is_dir():
         return None, {}
@@ -1484,8 +1484,9 @@ def _pv_load_latest_kma_sky(verif_p: Path, today: dt.date, target_cities: set[st
             break
     if not best_doc:
         return None, {}
-    out: dict[tuple[str, str, int], tuple[float, float]] = {}
+    out: dict[tuple[str, str, int], tuple[float, float, float]] = {}
     for city in target_cities:
+        tmp_m = best_doc.get(city) or {}
         sky_m = best_doc.get(f"{city}#SKY") or {}
         pop_m = best_doc.get(f"{city}#POP") or {}
         if not isinstance(sky_m, dict):
@@ -1497,7 +1498,9 @@ def _pv_load_latest_kma_sky(verif_p: Path, today: dt.date, target_cities: set[st
             try:
                 hh = int(ymdh[8:10])
                 if 7 <= hh <= 19:
-                    out[(city, iso, hh)] = ((float(sv) - 1.0) / 3.0, float(pop_m.get(ymdh, 0.0) or 0.0) / 100.0)
+                    tv = tmp_m.get(ymdh) if isinstance(tmp_m, dict) else None
+                    t_val = float(tv) if tv is not None else math.nan
+                    out[(city, iso, hh)] = (t_val, (float(sv) - 1.0) / 3.0, float(pop_m.get(ymdh, 0.0) or 0.0) / 100.0)
             except (TypeError, ValueError):
                 continue
     iss_label = f"{best_issue[4:6]}/{best_issue[6:8]} {best_issue[8:10]}KST" if len(best_issue) == 10 else None
@@ -1651,7 +1654,7 @@ def build_pv_forecast(
             reg_irr: dict[str, int] = {}
             if 7 <= h <= 19:
                 w_sum = 0.0
-                e_s = g_s = k_s = t_s = l_s = m_s = hc_s = sa_s = 0.0
+                e_s = g_s = k_s = t_s = l_s = m_s = hc_s = sa_s = ext_s = 0.0
                 ks_s = kp_s = kw = 0.0
                 belt: dict[str, list[tuple[float, float]]] = {}
                 for c, hn in city_hn.items():
@@ -1668,25 +1671,30 @@ def build_pv_forecast(
                     g_v = g_row[0] if g_row is not None else avg_d
                     k_v = k_row[0] if k_row is not None else avg_d
                     ens_c = (e_v + g_v + k_v) / 3.0
-                    t2m_c = sum(r[1] for r in avail) / len(avail)
+                    t_vals = [r[1] for r in avail]
+                    if (c, iso, h) in kma_sky:
+                        ktmp_c, ks_c, kp_c = kma_sky[(c, iso, h)]
+                        if math.isfinite(ktmp_c):
+                            t_vals.append(ktmp_c)
+                        ks_s += sh * ks_c
+                        kp_s += sh * kp_c
+                        kw += sh
+                    t2m_c = sum(t_vals) / len(t_vals)
                     sa_c = _pv_solar_sin_alt_1h(day_obj, h, float(cg["lat"]))
+                    ext1_c = extraterrestrial_irradiance(day_obj, float(cg["lat"]), float(cg["lon"]), h - 1, h)
                     w_sum += sh
                     e_s += sh * e_v
                     g_s += sh * g_v
                     k_s += sh * k_v
                     t_s += sh * t2m_c
                     sa_s += sh * sa_c
+                    ext_s += sh * ext1_c
                     lccs = [r[2] for r in avail if math.isfinite(r[2])]
                     mccs = [r[3] for r in avail if math.isfinite(r[3])]
                     hccs = [r[4] for r in avail if math.isfinite(r[4])]
                     l_s += sh * ((sum(lccs) / len(lccs) if lccs else 0.0) / 100.0)
                     m_s += sh * ((sum(mccs) / len(mccs) if mccs else 0.0) / 100.0)
                     hc_s += sh * ((sum(hccs) / len(hccs) if hccs else 0.0) / 100.0)
-                    if (c, iso, h) in kma_sky:
-                        ks_c, kp_c = kma_sky[(c, iso, h)]
-                        ks_s += sh * ks_c
-                        kp_s += sh * kp_c
-                        kw += sh
                     if c in ("광주", "전주"):
                         belt.setdefault("honam", []).append((sh, ens_c))
                     elif c == "대전":
@@ -1702,6 +1710,7 @@ def build_pv_forecast(
                     if ens >= 5.0:
                         t2m = t_s / w_sum
                         sa = sa_s / w_sum
+                        ext_v = max(20.0, ext_s / w_sum)
                         lcc, mcc, hcc = l_s / w_sum, m_s / w_sum, hc_s / w_sum
                         has_k = 1.0 if kw >= 0.4 else 0.0
                         ks = (ks_s / kw) if kw > 0 else 0.0
@@ -1725,6 +1734,8 @@ def build_pv_forecast(
 
                             def _eval_cf(ev: float, gv: float, kv: float) -> float:
                                 em = (ev + gv + kv) / 3.0
+                                kt_c = min(1.0, max(0.0, (em * 1000.0) / (ext_v * 0.78)))
+                                cb = em * (kt_c ** 2) * max(0.0, 1.0 / sa - 1.0) * 0.5
                                 f = [
                                     ev, gv, kv,
                                     em * (t2m - 20.0) / 30.0,
@@ -1733,6 +1744,7 @@ def build_pv_forecast(
                                     em * lcc, em * mcc, em * hcc,
                                     em * ha_sin,
                                     em * ks * has_k, em * kp * has_k,
+                                    cb,
                                 ]
                                 return max(0.0, min(1.0, sum(a * b for a, b in zip(w, f))))
 

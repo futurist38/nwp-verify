@@ -190,8 +190,9 @@ def load_forecasts(verif_p: Path, max_date: str) -> dict:
     return fcst
 
 
-def load_kma_sky(verif_p: Path, max_ymd: str) -> dict[tuple[str, str, int], tuple[float, float]]:
-    kma_sky: dict[tuple[str, str, int], tuple[float, float]] = {}
+def load_kma_sky(verif_p: Path, max_ymd: str) -> dict[tuple[str, str, int], tuple[float, float, float]]:
+    """Load KMA 1-hour short-term forecast (TMP, SKY_norm, POP_norm)."""
+    kma_sky: dict[tuple[str, str, int], tuple[float, float, float]] = {}
     for p in sorted((verif_p / "kmafcst").glob("2026*.json")):
         d_stem = p.stem
         if d_stem > max_ymd:
@@ -206,6 +207,7 @@ def load_kma_sky(verif_p: Path, max_ymd: str) -> dict[tuple[str, str, int], tupl
         if not isinstance(iss, dict):
             continue
         for city in CITY_LAT:
+            tmp_m = iss.get(city) or {}
             sky_m = iss.get(f"{city}#SKY") or {}
             pop_m = iss.get(f"{city}#POP") or {}
             for ymdh, sv in sky_m.items():
@@ -215,7 +217,9 @@ def load_kma_sky(verif_p: Path, max_ymd: str) -> dict[tuple[str, str, int], tupl
                 hh = int(ymdh[8:10])
                 if 7 <= hh <= 19 and (d_stem < ymdh[:8] or (city, iso, hh) not in kma_sky):
                     try:
-                        kma_sky[(city, iso, hh)] = ((float(sv) - 1.0) / 3.0, float(pop_m.get(ymdh, 0.0) or 0.0) / 100.0)
+                        tv = tmp_m.get(ymdh)
+                        t_val = float(tv) if tv is not None else math.nan
+                        kma_sky[(city, iso, hh)] = (t_val, (float(sv) - 1.0) / 3.0, float(pop_m.get(ymdh, 0.0) or 0.0) / 100.0)
                     except (TypeError, ValueError):
                         continue
     return kma_sky
@@ -306,7 +310,7 @@ def main() -> None:
                 continue
             prev_obs = kpx.get((prev_iso, h))
             w_sum = 0.0
-            e_s = g_s = k_s = t_s = l_s = m_s = hc_s = sa_s = 0.0
+            e_s = g_s = k_s = t_s = l_s = m_s = hc_s = sa_s = ext_s = 0.0
             ks_s = kp_s = kw = 0.0
             belt: dict[str, list[tuple[float, float]]] = defaultdict(list)
 
@@ -314,25 +318,30 @@ def main() -> None:
                 sh = CITY_SHARE[c]
                 e, g, k = hn[("ECMWF", h)], hn[("GFS", h)], hn[("KIM", h)]
                 ens = (e[0] + g[0] + k[0]) / 3.0
-                t2m = (e[1] + g[1] + k[1]) / 3.0
+                t_vals = [e[1], g[1], k[1]]
+                if (c, iso, h) in kma_sky:
+                    ktmp, ks, kp = kma_sky[(c, iso, h)]
+                    if math.isfinite(ktmp):
+                        t_vals.append(ktmp)
+                    ks_s += sh * ks
+                    kp_s += sh * kp
+                    kw += sh
+                t2m = sum(t_vals) / len(t_vals)
                 sa = solar_sin_alt_1h(day, h, CITY_LAT[c])
+                ext1 = extraterrestrial_irradiance(day, CITY_LAT[c], CITY_LON[c], h - 1, h)
                 w_sum += sh
                 e_s += sh * e[0]
                 g_s += sh * g[0]
                 k_s += sh * k[0]
                 t_s += sh * t2m
                 sa_s += sh * sa
+                ext_s += sh * ext1
                 lccs = [r[2] for r in (e, g, k) if math.isfinite(r[2])]
                 mccs = [r[3] for r in (e, g, k) if math.isfinite(r[3])]
                 hccs = [r[4] for r in (e, g, k) if math.isfinite(r[4])]
                 l_s += sh * ((sum(lccs) / len(lccs) if lccs else 0.0) / 100.0)
                 m_s += sh * ((sum(mccs) / len(mccs) if mccs else 0.0) / 100.0)
                 hc_s += sh * ((sum(hccs) / len(hccs) if hccs else 0.0) / 100.0)
-                if (c, iso, h) in kma_sky:
-                    ks, kp = kma_sky[(c, iso, h)]
-                    ks_s += sh * ks
-                    kp_s += sh * kp
-                    kw += sh
                 if c in ("광주", "전주"):
                     belt["honam"].append((sh, ens))
                 elif c == "대전":
@@ -346,6 +355,8 @@ def main() -> None:
                 continue
             t2m = t_s / w_sum
             sa = sa_s / w_sum
+            ext_v = max(20.0, ext_s / w_sum)
+            kt_clr = min(1.0, max(0.0, ens / (ext_v * 0.78)))
             lcc, mcc, hcc = l_s / w_sum, m_s / w_sum, hc_s / w_sum
             has_k = 1.0 if kw >= 0.4 else 0.0
             ks = (ks_s / kw) if kw > 0 else 0.0
@@ -360,6 +371,7 @@ def main() -> None:
                 return sum(w * v for w, v in pts) / sw if sw > 0 else ens
 
             e1, g1, k1, en1 = e_v / 1000.0, g_v / 1000.0, k_v / 1000.0, ens / 1000.0
+            clear_beam = en1 * (kt_clr ** 2) * max(0.0, 1.0 / sa - 1.0) * 0.5
             samples.append({
                 "vk": f"{iso} {h:02d}:00",
                 "date": iso,
@@ -380,6 +392,7 @@ def main() -> None:
                     en1 * lcc, en1 * mcc, en1 * hcc,
                     en1 * ha_sin,
                     en1 * ks * has_k, en1 * kp * has_k,
+                    clear_beam,
                 ],
             })
 
