@@ -226,10 +226,15 @@ class ForecastComparisonTests(unittest.TestCase):
             fc.write(verif / "forecast_compare" / f"{issue}-mid.json", stale_pub)
             fc.write(site / "forecast_compare" / "issues" / f"{issue}-mid.json", stale_pub)
 
+            def export_index():
+                # Keep the fixed issue inside the 21-day window regardless of the CI date.
+                with patch.object(build_site, "VERIF_DIR", str(verif)), patch.object(build_site, "dt", wraps=dt) as clock:
+                    clock.date.today.return_value = dt.datetime.strptime(issue, "%Y%m%d%H").date()
+                    build_site.export_midfcst(str(site))
+                return fc.read(site / "midfcst" / "index.json")
+
             # Before wc backfill: bogus D+8..10 lower=0 must be stripped from both midfcst/index.json and forecast_compare.
-            with patch.object(build_site, "VERIF_DIR", str(verif)):
-                build_site.export_midfcst(str(site))
-            idx_before = fc.read(site / "midfcst" / "index.json")
+            idx_before = export_index()
             self.assertEqual(idx_before["fcst"][issue]["제주"]["20261216"], [2.0, 13.0, None, 2.0, None, 2.0])
             fc.export(site, verif, archive=True)
             pub_before = fc.read(site / "forecast_compare" / "issues" / f"{issue}-mid.json")
@@ -258,9 +263,7 @@ class ForecastComparisonTests(unittest.TestCase):
             # Genuine 11.0 C lower bound on D+9 and genuine 0.0 C lower bound from fct_afs_wc (mod=A01) are both preserved!
             self.assertEqual(pub_after["cities"]["제주"]["20261216"]["tmax"]["lower"], 11.0)
             self.assertEqual(pub_after["cities"]["제주"]["20261216"]["tmin"]["lower"], 0.0)
-            with patch.object(build_site, "VERIF_DIR", str(verif)):
-                build_site.export_midfcst(str(site))
-            idx_after = fc.read(site / "midfcst" / "index.json")
+            idx_after = export_index()
             self.assertEqual(idx_after["fcst"][issue]["제주"]["20261216"], [2.0, 13.0, 2.0, 2.0, 2.0, 2.0])
 
     def test_merge_cannot_regress_official_or_filled_weather(self):
