@@ -1518,19 +1518,29 @@ _PV_CITY_LON: dict[str, float] = {
 }
 
 
+def _pv_solar_sin_alt_1h(day: dt.date, hour: int, lat_deg: float) -> float:
+    doy = day.timetuple().tm_yday
+    decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
+    ha = math.radians(15.0 * ((hour - 0.5) - 12.5))
+    lat_r = math.radians(lat_deg)
+    return max(0.28, math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha))
+
+
 def build_pv_forecast(
     verif_p: Path,
     today: dt.date,
     model_path: Path | None = None,
 ) -> dict | None:
-    """Build D+0~D+3 24h 2-stage Clear-Sky x Cloud (+KMA SKY/POP) PV forecast (MW) + 3-model band."""
+    """Build D+0~D+3 24h direct Capacity-Factor (CF %) & MW forecast for PPABTM / Total / Market."""
     mp = Path(model_path) if model_path is not None else (Path(BASE_DIR) / "models" / "pv_forecast.json")
     model = _read_json(mp)
-    if not isinstance(model, dict) or not isinstance(model.get("models"), dict):
+    if not isinstance(model, dict) or not isinstance(model.get("target_models"), dict):
         return None
-    city_models: dict[str, dict] = model["models"]
-    target_cities = set(city_models.keys())
-    tilt_deg = float(model.get("tilt_deg") or 18.0)
+    target_models: dict[str, dict] = model["target_models"]
+    city_geo: dict[str, dict] = model.get("city_geo") or {}
+    target_cities = set(city_geo.keys())
+    if not target_cities:
+        return None
     day_list = [today + dt.timedelta(days=offset) for offset in range(4)]
     days = set(day_list)
     months = {(today - dt.timedelta(days=7)).strftime("%Y-%m"), *(d.strftime("%Y-%m") for d in days)}
@@ -1623,151 +1633,157 @@ def build_pv_forecast(
                 out[(m, h)] = (kt * ext1, t2, lc, mc, hc)
         return out
 
-    full_peak = sum(float(cm.get("peak_mw") or 0.0) for cm in city_models.values())
-    denom_all = full_peak if full_peak > 0 else 1.0
     hourly: list[dict] = []
-    slots: list[dict] = []
-
     for day_obj in day_list:
         iso = day_obj.isoformat()
-        city_day_nwp: dict[str, dict] = {}
-        covered_peak = 0.0
-        for city, cm in city_models.items():
-            lat_c = float(cm.get("lat") or 36.0)
-            lon_c = float(cm.get("lon") or _PV_CITY_LON.get(city, 127.5))
-            hn = _interp_city_day(city, day_obj, lat_c, lon_c)
+        city_hn = {}
+        cov_share = 0.0
+        for c, cg in city_geo.items():
+            hn = _interp_city_day(c, day_obj, float(cg["lat"]), float(cg["lon"]))
             if hn:
-                city_day_nwp[city] = hn
-                covered_peak += float(cm.get("peak_mw") or 0.0)
-        if covered_peak < full_peak * 0.7:
+                city_hn[c] = hn
+                cov_share += float(cg.get("share") or 0.0)
+        if cov_share < 0.70:
             continue
 
-        day_hourly: list[dict] = []
         for h in range(1, 25):
-            prop_tot = 0.0
-            mean3_tot = 0.0
-            clr_tot = 0.0
-            lo_tot = 0.0
-            hi_tot = 0.0
-            regs_out: dict[str, int] = {}
+            targets_out: dict[str, dict] = {}
+            reg_irr: dict[str, int] = {}
             if 7 <= h <= 19:
-                ha_sin = math.sin(math.radians(15.0 * ((h - 0.5) - 12.5)))
-                for city, cm in city_models.items():
-                    hn = city_day_nwp.get(city)
-                    if not hn:
-                        continue
+                w_sum = 0.0
+                e_s = g_s = k_s = t_s = l_s = m_s = hc_s = sa_s = 0.0
+                ks_s = kp_s = kw = 0.0
+                belt: dict[str, list[tuple[float, float]]] = {}
+                for c, hn in city_hn.items():
+                    cg = city_geo[c]
+                    sh = float(cg.get("share") or 0.0)
                     e_row = hn.get(("ECMWF", h))
                     g_row = hn.get(("GFS", h))
                     k_row = hn.get(("KIM", h))
                     avail = [r for r in (e_row, g_row, k_row) if r is not None]
                     if not avail:
                         continue
-                    avg_dswrf = sum(r[0] for r in avail) / len(avail)
-                    if avg_dswrf <= 0.0:
-                        continue
-                    e_val = e_row[0] if e_row is not None else avg_dswrf
-                    g_val = g_row[0] if g_row is not None else avg_dswrf
-                    k_val = k_row[0] if k_row is not None else avg_dswrf
-                    ens = (e_val + g_val + k_val) / 3.0
-                    t2m = sum(r[1] for r in avail) / len(avail)
-                    lat_c = float(cm.get("lat") or 36.0)
-                    lon_c = float(cm.get("lon") or _PV_CITY_LON.get(city, 127.5))
-                    ghi_clr, poa_clr = _pv_clear_sky_poa_eff(day_obj, h, lat_c, lon_c, t2m, tilt_deg)
-                    if ghi_clr < 25.0 or poa_clr < 25.0:
-                        continue
-                    c_cap = float(cm.get("c_cap") or 0.0)
-                    p_clr = c_cap * poa_clr
+                    avg_d = sum(r[0] for r in avail) / len(avail)
+                    e_v = e_row[0] if e_row is not None else avg_d
+                    g_v = g_row[0] if g_row is not None else avg_d
+                    k_v = k_row[0] if k_row is not None else avg_d
+                    ens_c = (e_v + g_v + k_v) / 3.0
+                    t2m_c = sum(r[1] for r in avail) / len(avail)
+                    sa_c = _pv_solar_sin_alt_1h(day_obj, h, float(cg["lat"]))
+                    w_sum += sh
+                    e_s += sh * e_v
+                    g_s += sh * g_v
+                    k_s += sh * k_v
+                    t_s += sh * t2m_c
+                    sa_s += sh * sa_c
                     lccs = [r[2] for r in avail if math.isfinite(r[2])]
                     mccs = [r[3] for r in avail if math.isfinite(r[3])]
                     hccs = [r[4] for r in avail if math.isfinite(r[4])]
-                    lcc = (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0
-                    mcc = (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0
-                    hcc = (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0
-                    ks, kp = kma_sky.get((city, iso, h), (0.0, 0.0))
-                    has_k = 1.0 if (city, iso, h) in kma_sky else 0.0
-                    kt_e = min(1.15, max(0.0, e_val / ghi_clr))
-                    kt_g = min(1.15, max(0.0, g_val / ghi_clr))
-                    kt_k = min(1.15, max(0.0, k_val / ghi_clr))
-                    kt_ens = (kt_e + kt_g + kt_k) / 3.0
-                    w = cm.get("weights") or []
+                    l_s += sh * ((sum(lccs) / len(lccs) if lccs else 0.0) / 100.0)
+                    m_s += sh * ((sum(mccs) / len(mccs) if mccs else 0.0) / 100.0)
+                    hc_s += sh * ((sum(hccs) / len(hccs) if hccs else 0.0) / 100.0)
+                    if (c, iso, h) in kma_sky:
+                        ks_c, kp_c = kma_sky[(c, iso, h)]
+                        ks_s += sh * ks_c
+                        kp_s += sh * kp_c
+                        kw += sh
+                    if c in ("광주", "전주"):
+                        belt.setdefault("honam", []).append((sh, ens_c))
+                    elif c == "대전":
+                        belt.setdefault("cc", []).append((sh, ens_c))
+                    elif c in ("대구", "부산"):
+                        belt.setdefault("yn", []).append((sh, ens_c))
+                    if ens_c >= 5.0:
+                        reg_irr[cg.get("label") or c] = round_half_up_0(ens_c) or 0
 
-                    def _eval_kc(ke: float, kg: float, kk: float) -> float:
-                        km = (ke + kg + kk) / 3.0
-                        f = [
-                            ke, kg, kk,
-                            km * lcc, km * mcc, km * hcc,
-                            km * ha_sin,
-                            km * ks * has_k, km * kp * has_k,
-                        ]
-                        return max(0.0, min(1.08, sum(a * b for a, b in zip(w, f))))
+                if w_sum >= 0.70:
+                    e_v, g_v, k_v = e_s / w_sum, g_s / w_sum, k_s / w_sum
+                    ens = (e_v + g_v + k_v) / 3.0
+                    if ens >= 5.0:
+                        t2m = t_s / w_sum
+                        sa = sa_s / w_sum
+                        lcc, mcc, hcc = l_s / w_sum, m_s / w_sum, hc_s / w_sum
+                        has_k = 1.0 if kw >= 0.4 else 0.0
+                        ks = (ks_s / kw) if kw > 0 else 0.0
+                        kp = (kp_s / kw) if kw > 0 else 0.0
+                        ha_sin = math.sin(math.radians(15.0 * ((h - 0.5) - 12.5)))
 
-                    kc_hat = _eval_kc(kt_e, kt_g, kt_k)
-                    kt_min, kt_max = min(kt_e, kt_g, kt_k), max(kt_e, kt_g, kt_k)
-                    kc_lo = min(kc_hat, _eval_kc(kt_min, kt_min, kt_min))
-                    kc_hi = max(kc_hat, _eval_kc(kt_max, kt_max, kt_max))
+                        def _bv(name: str) -> float:
+                            pts = belt.get(name)
+                            if not pts:
+                                return ens
+                            sw = sum(w for w, _ in pts)
+                            return sum(w * v for w, v in pts) / sw if sw > 0 else ens
 
-                    p_mw = p_clr * kc_hat
-                    p_lo = p_clr * kc_lo
-                    p_hi = p_clr * kc_hi
-                    peak_c = float(cm.get("peak_mw") or 0.0)
-                    cap = peak_c * 1.15 if peak_c > 0 else 1e9
-                    m3_mw = max(0.0, min(cap, float(cm.get("mean3_slope") or 0.0) * ens))
-                    prop_tot += p_mw
-                    mean3_tot += m3_mw
-                    clr_tot += p_clr
-                    lo_tot += p_lo
-                    hi_tot += p_hi
-                    if p_mw >= 1.0:
-                        regs_out[cm.get("label") or city] = round_half_up_0(p_mw) or 0
-            pt = {
+                        bh, bc, by = (_bv("honam") - ens) / 1000.0, (_bv("cc") - ens) / 1000.0, (_bv("yn") - ens) / 1000.0
+                        e1, g1, k1, en1 = e_v / 1000.0, g_v / 1000.0, k_v / 1000.0, ens / 1000.0
+                        lo1, hi1 = min(e1, g1, k1), max(e1, g1, k1)
+
+                        for tgt, tm in target_models.items():
+                            w = tm.get("weights") or []
+                            cap = float(tm.get("capacity_mw") or 1.0)
+
+                            def _eval_cf(ev: float, gv: float, kv: float) -> float:
+                                em = (ev + gv + kv) / 3.0
+                                f = [
+                                    ev, gv, kv,
+                                    em * (t2m - 20.0) / 30.0,
+                                    em / sa * 0.25,
+                                    bh, bc, by,
+                                    em * lcc, em * mcc, em * hcc,
+                                    em * ha_sin,
+                                    em * ks * has_k, em * kp * has_k,
+                                ]
+                                return max(0.0, min(1.0, sum(a * b for a, b in zip(w, f))))
+
+                            cf = _eval_cf(e1, g1, k1)
+                            cf_lo = min(cf, _eval_cf(lo1, lo1, lo1))
+                            cf_hi = max(cf, _eval_cf(hi1, hi1, hi1))
+                            cf_m3 = max(0.0, min(1.0, float(tm.get("mean3_slope") or 0.0) * en1))
+                            targets_out[tgt] = {
+                                "cf_pct": round_half_up_1(cf * 100.0) or 0.0,
+                                "lo_cf_pct": round_half_up_1(cf_lo * 100.0) or 0.0,
+                                "hi_cf_pct": round_half_up_1(cf_hi * 100.0) or 0.0,
+                                "m3_cf_pct": round_half_up_1(cf_m3 * 100.0) or 0.0,
+                                "mw": round_half_up_0(cf * cap) or 0,
+                            }
+
+            if not targets_out:
+                for tgt in target_models:
+                    targets_out[tgt] = {"cf_pct": 0.0, "lo_cf_pct": 0.0, "hi_cf_pct": 0.0, "m3_cf_pct": 0.0, "mw": 0}
+            pp = targets_out.get("ppabtm") or next(iter(targets_out.values()))
+            pp_cap = float((target_models.get("ppabtm") or {}).get("capacity_mw") or 26000.0)
+            hourly.append({
                 "valid_kst": f"{iso} {h:02d}:00",
                 "date": iso,
                 "hour": h,
-                "proposed_mw": round_half_up_0(prop_tot) or 0,
-                "mean3_mw": round_half_up_0(mean3_tot) or 0,
-                "clear_sky_mw": round_half_up_0(clr_tot) or 0,
-                "band_lo_mw": round_half_up_0(lo_tot) or 0,
-                "band_hi_mw": round_half_up_0(hi_tot) or 0,
-                "cf_pct": round_half_up_1(100.0 * prop_tot / denom_all) if prop_tot > 0 else 0.0,
-                "regions": regs_out,
-            }
-            day_hourly.append(pt)
-            hourly.append(pt)
-
-        for end_h in (12, 15, 18):
-            blk = [p for p in day_hourly if end_h - 2 <= p["hour"] <= end_h]
-            if blk:
-                p_avg = sum(p["proposed_mw"] for p in blk) / len(blk)
-                m3_avg = sum(p["mean3_mw"] for p in blk) / len(blk)
-                slots.append({
-                    "valid_kst": f"{iso} {end_h:02d}:00",
-                    "date": iso,
-                    "hour": end_h,
-                    "proposed_mw": round_half_up_0(p_avg) or 0,
-                    "mean3_mw": round_half_up_0(m3_avg) or 0,
-                    "cf_pct": round_half_up_1(100.0 * p_avg / denom_all) if p_avg > 0 else 0.0,
-                    "regions": blk[1]["regions"] if len(blk) >= 2 else blk[0]["regions"],
-                })
+                "proposed_mw": pp["mw"],
+                "mean3_mw": round_half_up_0(pp["m3_cf_pct"] / 100.0 * pp_cap) or 0,
+                "band_lo_mw": round_half_up_0(pp["lo_cf_pct"] / 100.0 * pp_cap) or 0,
+                "band_hi_mw": round_half_up_0(pp["hi_cf_pct"] / 100.0 * pp_cap) or 0,
+                "cf_pct": pp["cf_pct"],
+                "targets": targets_out,
+                "regions_wm2": reg_irr,
+            })
 
     return {
-        "model_version": model.get("version", 3),
-        "architecture": model.get("architecture", "2stage_clearsky_cloud_kma"),
+        "model_version": model.get("version", 5),
+        "architecture": model.get("architecture", "direct_cf_1h_kpx_ppabtm"),
         "resolution": model.get("resolution", "1h"),
         "horizon_days": 4,
-        "peak_mw": round_half_up_1(full_peak),
-        "eval_peak_mw": model.get("peak_mw"),
-        "total_market_peak_mw": model.get("total_market_peak_mw"),
-        "ppabtm_factors": model.get("ppabtm_factors") or {"ppa": 2.1173, "btm": 0.6777, "ppabtm": 2.7950, "total": 3.7950, "ref_date": "2026-12-27"},
+        "capacities_mw": model.get("capacities_mw") or {"ppabtm": 26000.0, "total": 36500.0, "market": 10500.0},
+        "peaks": model.get("peaks") or {},
+        "peak_mw": model.get("peak_mw"),
         "runs": {m: run_dt.strftime("%m/%d %HUTC") for m, run_dt in sorted(latest_runs.items())},
         "kma_issue": kma_issue,
         "hourly": hourly,
-        "slots": slots,
         "backtest": {
             "data_range": model.get("data_range"),
             "eval_range": model.get("eval_range"),
             "eval_slots": model.get("eval_slots"),
             "benchmarks": model.get("benchmarks"),
-            "regions": model.get("regions"),
+            "benchmarks_by_target": model.get("benchmarks_by_target"),
+            "monthly": model.get("monthly"),
             "daily_eval_series": model.get("daily_eval_series"),
         },
     }

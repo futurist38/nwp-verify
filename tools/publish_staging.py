@@ -195,7 +195,7 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
         import energy_main
         today = energy_main.now_kst().date()
         payload = energy_main.build_pv_forecast(repo / "verification", today, model_path=model_path)
-        if not payload or not payload.get("slots"):
+        if not payload or not payload.get("hourly"):
             # staging 브랜치의 verification/forecast가 오래됐으면 origin/main 최신 예보 CSV 사용
             with tempfile.TemporaryDirectory(prefix="pv-fcst-") as tmp_fc:
                 res = _run_git(["fetch", "-q", "origin", "main"], cwd=repo)
@@ -206,14 +206,14 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
                         with tarfile.open(tar_p) as tf:
                             tf.extractall(Path(tmp_fc), filter=_archive_member)
                         fresh = energy_main.build_pv_forecast(Path(tmp_fc) / "verification", today, model_path=model_path)
-                        if fresh and fresh.get("slots"):
+                        if fresh and fresh.get("hourly"):
                             payload = fresh
         if not payload:
             return False
         dest = snapshot / "energy_main" / "pv_forecast.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"[staging] 태양광 발전량 예측·백테스트 포함 (슬롯 {len(payload.get('slots') or [])}개)")
+        print(f"[staging] 태양광 발전량 예측·백테스트 포함 (시간 {len(payload.get('hourly') or [])}h)")
         return True
     except Exception as exc:
         print(f"::warning::[staging] 태양광 예측 JSON 생성 생략: {exc}")

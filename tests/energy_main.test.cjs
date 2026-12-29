@@ -863,46 +863,43 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   const h = createHarness();
   const b = makeSampleBundle(false);
   b.pv_forecast = {
-    model_version: 3,
+    model_version: 5,
     horizon_days: 4,
-    peak_mw: 7050.0,
-    eval_peak_mw: 6558.5,
-    ppabtm_factors: {ppa: 2.1173, btm: 0.6777, ppabtm: 2.795, total: 3.795, ref_date: "2026-12-27"},
+    capacities_mw: {ppabtm: 26000, total: 36500, market: 10500},
     runs: {ECMWF: "12/20 00UTC", GFS: "12/20 00UTC", KIM: "12/20 00UTC"},
     kma_issue: "12/20 17KST",
     hourly: Array.from({length: 96}, (_, i) => {
       const d = Math.floor(i / 24), h = (i % 24) + 1;
       const iso = `2026-12-${String(16 + d).padStart(2, "0")}`;
-      const mw = (h >= 9 && h <= 17) ? Math.round(3850 * Math.sin((h - 8) / 10 * Math.PI)) : 0;
+      const cf = (h >= 9 && h <= 17) ? Math.round(60.0 * Math.sin((h - 8) / 10 * Math.PI) * 10) / 10 : 0;
       return {
         valid_kst: `${iso} ${String(h).padStart(2, "0")}:00`, date: iso, hour: h,
-        proposed_mw: mw, mean3_mw: Math.round(mw * 0.88),
-        clear_sky_mw: Math.round(mw * 1.15), band_lo_mw: Math.round(mw * 0.85), band_hi_mw: Math.round(mw * 1.1),
-        cf_pct: Math.round(mw / 70.5 * 10) / 10, regions: mw ? {"전남·광주": Math.round(mw * 0.33)} : {},
+        proposed_mw: Math.round(cf / 100 * 26000), mean3_mw: Math.round(cf * 0.88 / 100 * 26000),
+        band_lo_mw: Math.round(cf * 0.85 / 100 * 26000), band_hi_mw: Math.round(cf * 1.1 / 100 * 26000),
+        cf_pct: cf,
+        targets: {
+          ppabtm: {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 26000)},
+          total:  {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 36500)},
+          market: {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 10500)},
+        },
+        regions_wm2: cf ? {"전남·광주": 450} : {},
       };
     }),
-    slots: [
-      {valid_kst: "2026-12-16 12:00", date: "2026-12-16", hour: 12, proposed_mw: 3100, mean3_mw: 2800, cf_pct: 44.0, regions: {"전남·광주": 1050, "충청권": 720}},
-      {valid_kst: "2026-12-16 15:00", date: "2026-12-16", hour: 15, proposed_mw: 3850, mean3_mw: 3420, cf_pct: 54.6, regions: {"전남·광주": 1320, "충청권": 890}},
-      {valid_kst: "2026-12-16 18:00", date: "2026-12-16", hour: 18, proposed_mw: 1120, mean3_mw: 810, cf_pct: 15.9, regions: {"전남·광주": 420}},
-    ],
     backtest: {
-      eval_range: ["2026-09-28", "2026-11-09"],
-      eval_slots: 129,
+      eval_range: ["2026-10-01", "2026-12-28"],
+      eval_slots: 893,
       benchmarks: {
-        persistence: {n: 129, mae: 1234.6, rmse: 1696.9, bias: 33.6, nmae_pct: 18.82},
-        kim: {n: 129, mae: 690.8, rmse: 819.8, bias: -363.8, nmae_pct: 10.53},
-        gfs: {n: 129, mae: 556.8, rmse: 678.8, bias: -361.9, nmae_pct: 8.49},
-        ecmwf: {n: 129, mae: 448.9, rmse: 532.7, bias: -211.4, nmae_pct: 6.84},
-        mean3: {n: 129, mae: 498.3, rmse: 592.8, bias: -279.9, nmae_pct: 7.60},
-        proposed: {n: 129, mae: 299.0, rmse: 404.8, bias: -98.2, nmae_pct: 4.56},
+        persistence: {n: 893, mae: 3188.1, rmse: 4817.0, bias: 81.9, nmae_pct: 12.26},
+        mean3: {n: 893, mae: 1332.9, rmse: 1769.6, bias: -561.2, nmae_pct: 5.13},
+        proposed: {n: 893, mae: 1014.0, rmse: 1320.1, bias: -186.1, nmae_pct: 3.90},
       },
-      regions: {
-        "광주": {label: "전남·광주", peak_mw: 2184.8, mean3_nmae_pct: 9.76, proposed_nmae_pct: 6.84, improve_pct: -29.9},
+      monthly: {
+        "2026-10": {label: "10월", n: 336, mean3_nmae_pct: 6.01, proposed_nmae_pct: 4.81, improve_pct: -20.0},
+        "2026-12": {label: "12월", n: 255, mean3_nmae_pct: 3.73, proposed_nmae_pct: 3.51, improve_pct: -5.9},
       },
       daily_eval_series: [
-        {date: "2026-09-28", actual_mw: 2873, mean3_mw: 3366, proposed_mw: 2948},
-        {date: "2026-09-29", actual_mw: 4129, mean3_mw: 4724, proposed_mw: 4310},
+        {date: "2026-10-01", actual_mw: 14000, mean3_mw: 15500, proposed_mw: 14200},
+        {date: "2026-12-27", actual_mw: 14179, mean3_mw: 11200, proposed_mw: 13900},
       ],
     },
   };
@@ -910,14 +907,13 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   h.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
   assert.equal(h.els.emTenDayControls.hidden, true);
   assert.equal(h.els.emHourlyControls.hidden, true);
-  assert.match(h.els.emLeftLegend.innerHTML, /PPABTM \(한전PPA \+ 자가용\)/);
+  assert.match(h.els.emLeftLegend.innerHTML, /PPABTM \(한전PPA \+ 자가용 · 직접학습\)/);
   assert.match(h.els.emMainChart.innerHTML, /id="emPvSvg"/);
-  assert.match(h.els.emMainChart.innerHTML, /D\+0–D\+3 24시간 PPABTM/);
+  assert.match(h.els.emMainChart.innerHTML, /id="emPvCapInput"/);
   assert.match(h.els.emMainChart.innerHTML, /<polygon points=/);
-  assert.match(h.els.emMainChart.innerHTML, /10,761 MW/);
-  assert.match(h.els.emMainChart.innerHTML, /4\.56%p/);
-  assert.match(h.els.emMainChart.innerHTML, /KPX 6%/);
-  assert.match(h.els.emMainChart.innerHTML, /전남·광주/);
+  assert.match(h.els.emMainChart.innerHTML, /15,600 MW/);
+  assert.match(h.els.emMainChart.innerHTML, /3\.90%p/);
+  assert.match(h.els.emMainChart.innerHTML, /12월/);
 
   // pv_forecast 없을 때 안전한 안내
   const h2 = createHarness();

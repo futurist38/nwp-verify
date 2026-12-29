@@ -1,664 +1,1045 @@
 {
-  "version": 3,
-  "architecture": "2stage_clearsky_cloud_kma",
+  "version": 5,
+  "architecture": "direct_cf_1h_kpx_ppabtm",
   "resolution": "1h",
-  "tilt_deg": 18.0,
-  "ppabtm_factors": {
-    "ppa": 2.1173,
-    "btm": 0.6777,
-    "ppabtm": 2.795,
-    "total": 3.795,
-    "ref_date": "2026-12-27"
-  },
-  "trained_at_utc": "2026-12-29T09:06:23Z",
+  "trained_at_utc": "2026-12-29T13:12:13Z",
+  "data_source": "kpx_suncontrol_hourly",
   "data_range": [
     "2026-08-01",
-    "2026-11-09"
+    "2026-12-28"
   ],
   "eval_range": [
-    "2026-09-28",
-    "2026-11-09"
+    "2026-10-01",
+    "2026-12-28"
   ],
-  "eval_slots": 431,
-  "peak_mw": 6558.5,
-  "total_market_peak_mw": 7050.0,
+  "eval_slots": 893,
+  "capacities_mw": {
+    "ppabtm": 26000.0,
+    "total": 36500.0,
+    "market": 10500.0
+  },
+  "peaks": {
+    "ppabtm": 20290.0,
+    "total": 28580.0,
+    "market": 8357.0
+  },
+  "peak_mw": 20290.0,
   "benchmarks": {
     "persistence": {
-      "n": 431,
-      "mae": 1189.7,
-      "rmse": 1676.7,
-      "bias": 30.7,
-      "nmae_pct": 18.14
+      "n": 893,
+      "mae": 3188.1,
+      "rmse": 4817.0,
+      "bias": 81.9,
+      "nmae_pct": 12.26
     },
     "kim": {
-      "n": 431,
-      "mae": 631.5,
-      "rmse": 786.8,
-      "bias": -275.4,
-      "nmae_pct": 9.63
+      "n": 893,
+      "mae": 1750.3,
+      "rmse": 2294.7,
+      "bias": -606.2,
+      "nmae_pct": 6.73
     },
     "gfs": {
-      "n": 431,
-      "mae": 513.2,
-      "rmse": 656.3,
-      "bias": -263.9,
-      "nmae_pct": 7.82
+      "n": 893,
+      "mae": 1492.2,
+      "rmse": 1993.3,
+      "bias": -845.2,
+      "nmae_pct": 5.74
     },
     "ecmwf": {
-      "n": 431,
-      "mae": 430.2,
-      "rmse": 532.8,
-      "bias": -113.3,
-      "nmae_pct": 6.56
+      "n": 893,
+      "mae": 1237.4,
+      "rmse": 1612.5,
+      "bias": -344.3,
+      "nmae_pct": 4.76
     },
     "mean3": {
-      "n": 431,
-      "mae": 463.9,
-      "rmse": 582.5,
-      "bias": -190.4,
-      "nmae_pct": 7.07
+      "n": 893,
+      "mae": 1332.9,
+      "rmse": 1769.6,
+      "bias": -561.2,
+      "nmae_pct": 5.13
     },
     "weighted3": {
-      "n": 431,
-      "mae": 391.3,
-      "rmse": 486.0,
-      "bias": 173.8,
-      "nmae_pct": 5.97
+      "n": 893,
+      "mae": 1218.5,
+      "rmse": 1589.4,
+      "bias": -491.0,
+      "nmae_pct": 4.69
+    },
+    "poa_temp": {
+      "n": 893,
+      "mae": 1134.8,
+      "rmse": 1440.3,
+      "bias": -61.0,
+      "nmae_pct": 4.36
     },
     "proposed": {
-      "n": 431,
-      "mae": 318.8,
-      "rmse": 402.8,
-      "bias": 144.9,
-      "nmae_pct": 4.86
+      "n": 893,
+      "mae": 1014.0,
+      "rmse": 1320.1,
+      "bias": -186.1,
+      "nmae_pct": 3.9
     }
   },
-  "regions": {
-    "광주": {
-      "label": "전남·광주",
-      "peak_mw": 2184.8,
-      "mean3_mae": 202.7,
-      "proposed_mae": 171.1,
-      "mean3_nmae_pct": 9.28,
-      "proposed_nmae_pct": 7.83,
-      "improve_pct": -15.6
+  "benchmarks_by_target": {
+    "ppabtm": {
+      "persistence": {
+        "n": 893,
+        "mae": 3188.1,
+        "rmse": 4817.0,
+        "bias": 81.9,
+        "nmae_pct": 12.26
+      },
+      "kim": {
+        "n": 893,
+        "mae": 1750.3,
+        "rmse": 2294.7,
+        "bias": -606.2,
+        "nmae_pct": 6.73
+      },
+      "gfs": {
+        "n": 893,
+        "mae": 1492.2,
+        "rmse": 1993.3,
+        "bias": -845.2,
+        "nmae_pct": 5.74
+      },
+      "ecmwf": {
+        "n": 893,
+        "mae": 1237.4,
+        "rmse": 1612.5,
+        "bias": -344.3,
+        "nmae_pct": 4.76
+      },
+      "mean3": {
+        "n": 893,
+        "mae": 1332.9,
+        "rmse": 1769.6,
+        "bias": -561.2,
+        "nmae_pct": 5.13
+      },
+      "weighted3": {
+        "n": 893,
+        "mae": 1218.5,
+        "rmse": 1589.4,
+        "bias": -491.0,
+        "nmae_pct": 4.69
+      },
+      "poa_temp": {
+        "n": 893,
+        "mae": 1134.8,
+        "rmse": 1440.3,
+        "bias": -61.0,
+        "nmae_pct": 4.36
+      },
+      "proposed": {
+        "n": 893,
+        "mae": 1014.0,
+        "rmse": 1320.1,
+        "bias": -186.1,
+        "nmae_pct": 3.9
+      }
     },
-    "대전": {
-      "label": "충청권",
-      "peak_mw": 1529.8,
-      "mean3_mae": 133.0,
-      "proposed_mae": 107.5,
-      "mean3_nmae_pct": 8.7,
-      "proposed_nmae_pct": 7.03,
-      "improve_pct": -19.2
+    "total": {
+      "persistence": {
+        "n": 893,
+        "mae": 4513.1,
+        "rmse": 6805.4,
+        "bias": 118.5,
+        "nmae_pct": 12.36
+      },
+      "kim": {
+        "n": 893,
+        "mae": 2472.4,
+        "rmse": 3236.5,
+        "bias": -811.2,
+        "nmae_pct": 6.77
+      },
+      "gfs": {
+        "n": 893,
+        "mae": 2084.2,
+        "rmse": 2778.3,
+        "bias": -1149.8,
+        "nmae_pct": 5.71
+      },
+      "ecmwf": {
+        "n": 893,
+        "mae": 1734.3,
+        "rmse": 2252.0,
+        "bias": -442.4,
+        "nmae_pct": 4.75
+      },
+      "mean3": {
+        "n": 893,
+        "mae": 1869.0,
+        "rmse": 2475.2,
+        "bias": -748.1,
+        "nmae_pct": 5.12
+      },
+      "weighted3": {
+        "n": 893,
+        "mae": 1699.5,
+        "rmse": 2215.8,
+        "bias": -657.2,
+        "nmae_pct": 4.66
+      },
+      "poa_temp": {
+        "n": 893,
+        "mae": 1615.4,
+        "rmse": 2036.3,
+        "bias": -60.8,
+        "nmae_pct": 4.43
+      },
+      "proposed": {
+        "n": 893,
+        "mae": 1427.6,
+        "rmse": 1847.4,
+        "bias": -239.0,
+        "nmae_pct": 3.91
+      }
     },
-    "대구": {
-      "label": "대구·경북",
-      "peak_mw": 767.6,
-      "mean3_mae": 68.7,
-      "proposed_mae": 49.2,
-      "mean3_nmae_pct": 8.95,
-      "proposed_nmae_pct": 6.41,
-      "improve_pct": -28.4
+    "market": {
+      "persistence": {
+        "n": 893,
+        "mae": 1333.0,
+        "rmse": 1998.0,
+        "bias": 36.6,
+        "nmae_pct": 12.7
+      },
+      "kim": {
+        "n": 893,
+        "mae": 731.7,
+        "rmse": 955.7,
+        "bias": -204.9,
+        "nmae_pct": 6.97
+      },
+      "gfs": {
+        "n": 893,
+        "mae": 601.9,
+        "rmse": 800.9,
+        "bias": -304.7,
+        "nmae_pct": 5.73
+      },
+      "ecmwf": {
+        "n": 893,
+        "mae": 511.8,
+        "rmse": 659.2,
+        "bias": -98.1,
+        "nmae_pct": 4.87
+      },
+      "mean3": {
+        "n": 893,
+        "mae": 549.5,
+        "rmse": 723.7,
+        "bias": -186.9,
+        "nmae_pct": 5.23
+      },
+      "weighted3": {
+        "n": 893,
+        "mae": 498.5,
+        "rmse": 646.8,
+        "bias": -166.2,
+        "nmae_pct": 4.75
+      },
+      "poa_temp": {
+        "n": 893,
+        "mae": 494.7,
+        "rmse": 616.8,
+        "bias": 0.2,
+        "nmae_pct": 4.71
+      },
+      "proposed": {
+        "n": 893,
+        "mae": 422.4,
+        "rmse": 546.5,
+        "bias": -53.0,
+        "nmae_pct": 4.02
+      }
+    }
+  },
+  "monthly": {
+    "2026-10": {
+      "label": "10월",
+      "n": 336,
+      "mean3_mae": 1563.3,
+      "proposed_mae": 1250.1,
+      "mean3_nmae_pct": 6.01,
+      "proposed_nmae_pct": 4.81,
+      "improve_pct": -20.0
     },
-    "전주": {
-      "label": "전북",
-      "peak_mw": 680.2,
-      "mean3_mae": 61.7,
-      "proposed_mae": 44.2,
-      "mean3_nmae_pct": 9.08,
-      "proposed_nmae_pct": 6.49,
-      "improve_pct": -28.4
+    "2026-11": {
+      "label": "11월",
+      "n": 302,
+      "mean3_mae": 1384.2,
+      "proposed_mae": 837.9,
+      "mean3_nmae_pct": 5.32,
+      "proposed_nmae_pct": 3.22,
+      "improve_pct": -39.5
     },
-    "부산": {
-      "label": "부울경",
-      "peak_mw": 672.4,
-      "mean3_mae": 59.3,
-      "proposed_mae": 51.9,
-      "mean3_nmae_pct": 8.82,
-      "proposed_nmae_pct": 7.72,
-      "improve_pct": -12.5
-    },
-    "수원": {
-      "label": "경기",
-      "peak_mw": 358.3,
-      "mean3_mae": 29.0,
-      "proposed_mae": 24.8,
-      "mean3_nmae_pct": 8.1,
-      "proposed_nmae_pct": 6.92,
-      "improve_pct": -14.5
-    },
-    "제주": {
-      "label": "제주",
-      "peak_mw": 307.8,
-      "mean3_mae": 29.9,
-      "proposed_mae": 25.0,
-      "mean3_nmae_pct": 9.72,
-      "proposed_nmae_pct": 8.13,
-      "improve_pct": -16.4
-    },
-    "인천": {
-      "label": "인천",
-      "peak_mw": 44.4,
-      "mean3_mae": 4.7,
-      "proposed_mae": 2.9,
-      "mean3_nmae_pct": 10.52,
-      "proposed_nmae_pct": 6.61,
-      "improve_pct": -38.3
-    },
-    "서울": {
-      "label": "서울",
-      "peak_mw": 13.2,
-      "mean3_mae": 1.2,
-      "proposed_mae": 1.0,
-      "mean3_nmae_pct": 9.35,
-      "proposed_nmae_pct": 7.37,
-      "improve_pct": -16.7
+    "2026-12": {
+      "label": "12월",
+      "n": 255,
+      "mean3_mae": 968.5,
+      "proposed_mae": 911.4,
+      "mean3_nmae_pct": 3.73,
+      "proposed_nmae_pct": 3.51,
+      "improve_pct": -5.9
     }
   },
   "daily_eval_series": [
     {
-      "date": "2026-09-28",
-      "actual_mw": 3554.8,
-      "mean3_mw": 3662.6,
-      "ecmwf_mw": 3222.2,
-      "proposed_mw": 3478.9
-    },
-    {
-      "date": "2026-09-29",
-      "actual_mw": 4504.1,
-      "mean3_mw": 5324.8,
-      "ecmwf_mw": 5395.3,
-      "proposed_mw": 5767.9
-    },
-    {
-      "date": "2026-09-30",
-      "actual_mw": 5365.6,
-      "mean3_mw": 5511.6,
-      "ecmwf_mw": 5357.3,
-      "proposed_mw": 5929.7
-    },
-    {
       "date": "2026-10-01",
-      "actual_mw": 5157.4,
-      "mean3_mw": 5111.7,
-      "ecmwf_mw": 5031.2,
-      "proposed_mw": 5323.4
+      "actual_mw": 17849.0,
+      "mean3_mw": 15803.1,
+      "ecmwf_mw": 15617.7,
+      "proposed_mw": 15774.5
     },
     {
       "date": "2026-10-02",
-      "actual_mw": 6136.9,
-      "mean3_mw": 5959.0,
-      "ecmwf_mw": 6028.6,
-      "proposed_mw": 6683.8
+      "actual_mw": 20844.0,
+      "mean3_mw": 18428.6,
+      "ecmwf_mw": 18737.2,
+      "proposed_mw": 18590.9
     },
     {
       "date": "2026-10-03",
-      "actual_mw": 4821.0,
-      "mean3_mw": 4681.2,
-      "ecmwf_mw": 4759.5,
-      "proposed_mw": 4294.5
+      "actual_mw": 15614.0,
+      "mean3_mw": 14479.1,
+      "ecmwf_mw": 14797.6,
+      "proposed_mw": 13795.0
     },
     {
       "date": "2026-10-04",
-      "actual_mw": 5357.1,
-      "mean3_mw": 5163.9,
-      "ecmwf_mw": 5155.5,
-      "proposed_mw": 5839.6
+      "actual_mw": 17430.0,
+      "mean3_mw": 15967.6,
+      "ecmwf_mw": 16027.3,
+      "proposed_mw": 17218.1
     },
     {
       "date": "2026-10-05",
-      "actual_mw": 4731.5,
-      "mean3_mw": 4235.4,
-      "ecmwf_mw": 4917.1,
-      "proposed_mw": 4890.1
+      "actual_mw": 15232.0,
+      "mean3_mw": 13102.6,
+      "ecmwf_mw": 15273.7,
+      "proposed_mw": 13174.4
     },
     {
       "date": "2026-10-06",
-      "actual_mw": 6041.3,
-      "mean3_mw": 5697.5,
-      "ecmwf_mw": 5691.2,
-      "proposed_mw": 6256.2
+      "actual_mw": 20416.0,
+      "mean3_mw": 17555.5,
+      "ecmwf_mw": 17685.2,
+      "proposed_mw": 17575.8
     },
     {
       "date": "2026-10-07",
-      "actual_mw": 6004.9,
-      "mean3_mw": 5668.6,
-      "ecmwf_mw": 5777.6,
-      "proposed_mw": 6239.0
+      "actual_mw": 19814.0,
+      "mean3_mw": 17470.6,
+      "ecmwf_mw": 17966.0,
+      "proposed_mw": 17791.0
     },
     {
       "date": "2026-10-08",
-      "actual_mw": 6080.5,
-      "mean3_mw": 5598.0,
-      "ecmwf_mw": 5659.4,
-      "proposed_mw": 6136.9
+      "actual_mw": 20193.0,
+      "mean3_mw": 17250.7,
+      "ecmwf_mw": 17592.1,
+      "proposed_mw": 17630.2
     },
     {
       "date": "2026-10-09",
-      "actual_mw": 5318.4,
-      "mean3_mw": 5172.8,
-      "ecmwf_mw": 5190.6,
-      "proposed_mw": 5176.3
+      "actual_mw": 18083.0,
+      "mean3_mw": 15939.3,
+      "ecmwf_mw": 16129.1,
+      "proposed_mw": 15266.2
     },
     {
       "date": "2026-10-10",
-      "actual_mw": 5660.5,
-      "mean3_mw": 5066.7,
-      "ecmwf_mw": 5249.9,
-      "proposed_mw": 5555.7
+      "actual_mw": 19176.0,
+      "mean3_mw": 15572.9,
+      "ecmwf_mw": 16306.7,
+      "proposed_mw": 17270.0
     },
     {
       "date": "2026-10-11",
-      "actual_mw": 3889.1,
-      "mean3_mw": 3927.5,
-      "ecmwf_mw": 4218.7,
-      "proposed_mw": 4126.8
+      "actual_mw": 14537.0,
+      "mean3_mw": 12075.1,
+      "ecmwf_mw": 13079.9,
+      "proposed_mw": 12100.8
     },
     {
       "date": "2026-10-12",
-      "actual_mw": 4052.3,
-      "mean3_mw": 4205.6,
-      "ecmwf_mw": 4737.1,
-      "proposed_mw": 4727.3
+      "actual_mw": 15009.0,
+      "mean3_mw": 12939.1,
+      "ecmwf_mw": 14718.4,
+      "proposed_mw": 13828.7
     },
     {
       "date": "2026-10-13",
-      "actual_mw": 3263.7,
-      "mean3_mw": 1989.7,
-      "ecmwf_mw": 3471.9,
-      "proposed_mw": 2509.9
+      "actual_mw": 9809.0,
+      "mean3_mw": 6148.6,
+      "ecmwf_mw": 10795.7,
+      "proposed_mw": 7433.8
     },
     {
       "date": "2026-10-14",
-      "actual_mw": 6064.7,
-      "mean3_mw": 5706.0,
-      "ecmwf_mw": 5753.9,
-      "proposed_mw": 6424.0
+      "actual_mw": 20789.0,
+      "mean3_mw": 17267.7,
+      "ecmwf_mw": 17714.6,
+      "proposed_mw": 17177.6
     },
     {
       "date": "2026-10-15",
-      "actual_mw": 5673.0,
-      "mean3_mw": 5332.7,
-      "ecmwf_mw": 5370.2,
-      "proposed_mw": 5922.9
+      "actual_mw": 18662.0,
+      "mean3_mw": 16892.7,
+      "ecmwf_mw": 17056.1,
+      "proposed_mw": 17529.5
     },
     {
       "date": "2026-10-16",
-      "actual_mw": 4314.2,
-      "mean3_mw": 4667.7,
-      "ecmwf_mw": 4712.7,
-      "proposed_mw": 4483.1
+      "actual_mw": 15783.0,
+      "mean3_mw": 14790.2,
+      "ecmwf_mw": 14956.4,
+      "proposed_mw": 14110.7
     },
     {
       "date": "2026-10-17",
-      "actual_mw": 5355.3,
-      "mean3_mw": 5212.6,
-      "ecmwf_mw": 5252.6,
-      "proposed_mw": 5738.1
+      "actual_mw": 18455.0,
+      "mean3_mw": 16515.7,
+      "ecmwf_mw": 16680.4,
+      "proposed_mw": 16968.0
     },
     {
       "date": "2026-10-18",
-      "actual_mw": 1091.7,
-      "mean3_mw": 1528.5,
-      "ecmwf_mw": 1741.3,
-      "proposed_mw": 1338.6
+      "actual_mw": 3205.0,
+      "mean3_mw": 4868.7,
+      "ecmwf_mw": 5542.6,
+      "proposed_mw": 4114.5
     },
     {
       "date": "2026-10-19",
-      "actual_mw": 2945.3,
-      "mean3_mw": 3149.3,
-      "ecmwf_mw": 3870.0,
-      "proposed_mw": 2841.4
+      "actual_mw": 10869.0,
+      "mean3_mw": 9952.0,
+      "ecmwf_mw": 12281.6,
+      "proposed_mw": 9980.5
     },
     {
       "date": "2026-10-20",
-      "actual_mw": 1860.0,
-      "mean3_mw": 1522.7,
-      "ecmwf_mw": 2543.9,
-      "proposed_mw": 1674.8
+      "actual_mw": 7809.0,
+      "mean3_mw": 4811.5,
+      "ecmwf_mw": 8053.0,
+      "proposed_mw": 6184.9
     },
     {
       "date": "2026-10-21",
-      "actual_mw": 4130.7,
-      "mean3_mw": 3688.0,
-      "ecmwf_mw": 3821.3,
-      "proposed_mw": 4193.3
+      "actual_mw": 14633.0,
+      "mean3_mw": 11658.6,
+      "ecmwf_mw": 12124.5,
+      "proposed_mw": 13201.8
     },
     {
       "date": "2026-10-22",
-      "actual_mw": 6006.0,
-      "mean3_mw": 5416.6,
-      "ecmwf_mw": 5440.1,
-      "proposed_mw": 6261.0
+      "actual_mw": 20616.0,
+      "mean3_mw": 17078.1,
+      "ecmwf_mw": 17301.6,
+      "proposed_mw": 18880.5
     },
     {
       "date": "2026-10-23",
-      "actual_mw": 4353.8,
-      "mean3_mw": 3876.9,
-      "ecmwf_mw": 3779.2,
-      "proposed_mw": 3667.7
+      "actual_mw": 15828.0,
+      "mean3_mw": 12180.2,
+      "ecmwf_mw": 11975.6,
+      "proposed_mw": 11640.5
     },
     {
       "date": "2026-10-24",
-      "actual_mw": 639.9,
-      "mean3_mw": 591.4,
-      "ecmwf_mw": 583.6,
-      "proposed_mw": 453.5
+      "actual_mw": 1999.0,
+      "mean3_mw": 1853.9,
+      "ecmwf_mw": 1846.5,
+      "proposed_mw": 1675.5
     },
     {
       "date": "2026-10-25",
-      "actual_mw": 1353.5,
-      "mean3_mw": 1894.7,
-      "ecmwf_mw": 1328.2,
-      "proposed_mw": 1408.7
+      "actual_mw": 3008.0,
+      "mean3_mw": 5910.4,
+      "ecmwf_mw": 4163.9,
+      "proposed_mw": 5511.0
     },
     {
       "date": "2026-10-26",
-      "actual_mw": 4379.6,
-      "mean3_mw": 3727.0,
-      "ecmwf_mw": 3933.1,
-      "proposed_mw": 4147.1
+      "actual_mw": 13922.0,
+      "mean3_mw": 11601.7,
+      "ecmwf_mw": 12336.5,
+      "proposed_mw": 11990.8
     },
     {
       "date": "2026-10-27",
-      "actual_mw": 5603.8,
-      "mean3_mw": 4780.1,
-      "ecmwf_mw": 4487.6,
-      "proposed_mw": 5503.2
+      "actual_mw": 19460.0,
+      "mean3_mw": 15106.1,
+      "ecmwf_mw": 14393.4,
+      "proposed_mw": 16641.8
     },
     {
       "date": "2026-10-28",
-      "actual_mw": 6053.2,
-      "mean3_mw": 5227.2,
-      "ecmwf_mw": 5276.2,
-      "proposed_mw": 6229.0
+      "actual_mw": 20431.0,
+      "mean3_mw": 16441.0,
+      "ecmwf_mw": 16748.5,
+      "proposed_mw": 18407.8
     },
     {
       "date": "2026-10-29",
-      "actual_mw": 1371.2,
-      "mean3_mw": 2113.7,
-      "ecmwf_mw": 1797.6,
-      "proposed_mw": 1846.3
+      "actual_mw": 4673.0,
+      "mean3_mw": 6898.0,
+      "ecmwf_mw": 5848.2,
+      "proposed_mw": 5599.3
     },
     {
       "date": "2026-10-30",
-      "actual_mw": 5058.0,
-      "mean3_mw": 4610.4,
-      "ecmwf_mw": 4525.5,
-      "proposed_mw": 5279.5
+      "actual_mw": 17372.0,
+      "mean3_mw": 14703.0,
+      "ecmwf_mw": 14474.8,
+      "proposed_mw": 16138.7
     },
     {
       "date": "2026-10-31",
-      "actual_mw": 5390.6,
-      "mean3_mw": 4866.0,
-      "ecmwf_mw": 5002.4,
-      "proposed_mw": 5725.6
+      "actual_mw": 18499.0,
+      "mean3_mw": 15488.6,
+      "ecmwf_mw": 15934.2,
+      "proposed_mw": 17633.4
     },
     {
       "date": "2026-11-01",
-      "actual_mw": 974.0,
-      "mean3_mw": 1378.7,
-      "ecmwf_mw": 934.9,
-      "proposed_mw": 1080.8
+      "actual_mw": 2737.0,
+      "mean3_mw": 4359.6,
+      "ecmwf_mw": 3001.0,
+      "proposed_mw": 2603.1
     },
     {
       "date": "2026-11-02",
-      "actual_mw": 5118.6,
-      "mean3_mw": 4600.2,
-      "ecmwf_mw": 4683.6,
-      "proposed_mw": 5407.5
+      "actual_mw": 17838.0,
+      "mean3_mw": 14665.8,
+      "ecmwf_mw": 14970.0,
+      "proposed_mw": 16714.3
     },
     {
       "date": "2026-11-03",
-      "actual_mw": 4444.5,
-      "mean3_mw": 4372.6,
-      "ecmwf_mw": 4604.2,
-      "proposed_mw": 5021.7
+      "actual_mw": 15060.0,
+      "mean3_mw": 13753.3,
+      "ecmwf_mw": 14689.6,
+      "proposed_mw": 14799.2
     },
     {
       "date": "2026-11-04",
-      "actual_mw": 1832.2,
-      "mean3_mw": 2611.5,
-      "ecmwf_mw": 1996.8,
-      "proposed_mw": 2184.4
+      "actual_mw": 7244.0,
+      "mean3_mw": 8360.4,
+      "ecmwf_mw": 6533.2,
+      "proposed_mw": 7109.2
     },
     {
       "date": "2026-11-05",
-      "actual_mw": 2443.3,
-      "mean3_mw": 1411.7,
-      "ecmwf_mw": 1869.3,
-      "proposed_mw": 1693.5
+      "actual_mw": 7778.0,
+      "mean3_mw": 4428.1,
+      "ecmwf_mw": 5773.0,
+      "proposed_mw": 5854.0
     },
     {
       "date": "2026-11-06",
-      "actual_mw": 5509.7,
-      "mean3_mw": 4818.3,
-      "ecmwf_mw": 4896.9,
-      "proposed_mw": 5808.3
+      "actual_mw": 19394.0,
+      "mean3_mw": 15352.5,
+      "ecmwf_mw": 15645.2,
+      "proposed_mw": 18133.0
     },
     {
       "date": "2026-11-07",
-      "actual_mw": 5815.7,
-      "mean3_mw": 4911.2,
-      "ecmwf_mw": 4978.8,
-      "proposed_mw": 5957.3
+      "actual_mw": 19837.0,
+      "mean3_mw": 15495.9,
+      "ecmwf_mw": 15759.2,
+      "proposed_mw": 18575.4
     },
     {
       "date": "2026-11-08",
-      "actual_mw": 1634.2,
-      "mean3_mw": 2610.7,
-      "ecmwf_mw": 1473.7,
-      "proposed_mw": 1997.7
+      "actual_mw": 5449.0,
+      "mean3_mw": 8200.7,
+      "ecmwf_mw": 4790.3,
+      "proposed_mw": 6051.6
     },
     {
       "date": "2026-11-09",
-      "actual_mw": 1270.0,
-      "mean3_mw": 1801.1,
-      "ecmwf_mw": 1976.4,
-      "proposed_mw": 1910.4
+      "actual_mw": 5172.0,
+      "mean3_mw": 6023.6,
+      "ecmwf_mw": 6668.2,
+      "proposed_mw": 7031.2
+    },
+    {
+      "date": "2026-11-10",
+      "actual_mw": 19115.0,
+      "mean3_mw": 14976.0,
+      "ecmwf_mw": 15274.4,
+      "proposed_mw": 17551.3
+    },
+    {
+      "date": "2026-11-11",
+      "actual_mw": 17261.0,
+      "mean3_mw": 14395.4,
+      "ecmwf_mw": 14472.6,
+      "proposed_mw": 16158.4
+    },
+    {
+      "date": "2026-11-12",
+      "actual_mw": 16343.0,
+      "mean3_mw": 13101.7,
+      "ecmwf_mw": 13441.4,
+      "proposed_mw": 13819.3
+    },
+    {
+      "date": "2026-11-13",
+      "actual_mw": 9417.0,
+      "mean3_mw": 10042.2,
+      "ecmwf_mw": 9218.0,
+      "proposed_mw": 8492.6
+    },
+    {
+      "date": "2026-11-14",
+      "actual_mw": 1976.0,
+      "mean3_mw": 1926.3,
+      "ecmwf_mw": 3406.9,
+      "proposed_mw": 2242.5
+    },
+    {
+      "date": "2026-11-15",
+      "actual_mw": 11148.0,
+      "mean3_mw": 9406.2,
+      "ecmwf_mw": 8545.9,
+      "proposed_mw": 10298.6
+    },
+    {
+      "date": "2026-11-16",
+      "actual_mw": 14801.0,
+      "mean3_mw": 11145.7,
+      "ecmwf_mw": 11851.6,
+      "proposed_mw": 12356.7
+    },
+    {
+      "date": "2026-11-17",
+      "actual_mw": 5686.0,
+      "mean3_mw": 6489.0,
+      "ecmwf_mw": 5683.5,
+      "proposed_mw": 5261.2
+    },
+    {
+      "date": "2026-11-18",
+      "actual_mw": 7703.0,
+      "mean3_mw": 8594.4,
+      "ecmwf_mw": 7840.7,
+      "proposed_mw": 8610.4
+    },
+    {
+      "date": "2026-11-19",
+      "actual_mw": 9389.0,
+      "mean3_mw": 7989.4,
+      "ecmwf_mw": 8736.7,
+      "proposed_mw": 9611.9
+    },
+    {
+      "date": "2026-11-20",
+      "actual_mw": 10842.0,
+      "mean3_mw": 10089.5,
+      "ecmwf_mw": 10720.8,
+      "proposed_mw": 12169.1
+    },
+    {
+      "date": "2026-11-21",
+      "actual_mw": 14546.0,
+      "mean3_mw": 12583.3,
+      "ecmwf_mw": 13144.6,
+      "proposed_mw": 15191.2
+    },
+    {
+      "date": "2026-11-22",
+      "actual_mw": 18051.0,
+      "mean3_mw": 13785.4,
+      "ecmwf_mw": 13622.4,
+      "proposed_mw": 16814.1
+    },
+    {
+      "date": "2026-11-23",
+      "actual_mw": 5428.0,
+      "mean3_mw": 8683.4,
+      "ecmwf_mw": 8444.8,
+      "proposed_mw": 7653.8
+    },
+    {
+      "date": "2026-11-24",
+      "actual_mw": 11281.0,
+      "mean3_mw": 10076.3,
+      "ecmwf_mw": 10417.2,
+      "proposed_mw": 12416.0
+    },
+    {
+      "date": "2026-11-25",
+      "actual_mw": 15276.0,
+      "mean3_mw": 11525.6,
+      "ecmwf_mw": 10837.2,
+      "proposed_mw": 13701.9
+    },
+    {
+      "date": "2026-11-26",
+      "actual_mw": 13656.0,
+      "mean3_mw": 10040.1,
+      "ecmwf_mw": 11142.2,
+      "proposed_mw": 10409.5
+    },
+    {
+      "date": "2026-11-27",
+      "actual_mw": 13749.0,
+      "mean3_mw": 12285.7,
+      "ecmwf_mw": 12718.8,
+      "proposed_mw": 13719.3
+    },
+    {
+      "date": "2026-11-28",
+      "actual_mw": 9134.0,
+      "mean3_mw": 10068.9,
+      "ecmwf_mw": 10911.2,
+      "proposed_mw": 11973.5
+    },
+    {
+      "date": "2026-11-29",
+      "actual_mw": 18378.0,
+      "mean3_mw": 13278.8,
+      "ecmwf_mw": 13261.1,
+      "proposed_mw": 16164.7
+    },
+    {
+      "date": "2026-11-30",
+      "actual_mw": 10440.0,
+      "mean3_mw": 9972.6,
+      "ecmwf_mw": 11450.8,
+      "proposed_mw": 11030.8
+    },
+    {
+      "date": "2026-12-01",
+      "actual_mw": 16111.0,
+      "mean3_mw": 12608.7,
+      "ecmwf_mw": 13103.1,
+      "proposed_mw": 13860.1
+    },
+    {
+      "date": "2026-12-02",
+      "actual_mw": 9728.0,
+      "mean3_mw": 7770.3,
+      "ecmwf_mw": 10834.7,
+      "proposed_mw": 8913.4
+    },
+    {
+      "date": "2026-12-03",
+      "actual_mw": 7155.0,
+      "mean3_mw": 6420.6,
+      "ecmwf_mw": 7121.4,
+      "proposed_mw": 7393.8
+    },
+    {
+      "date": "2026-12-04",
+      "actual_mw": 14873.0,
+      "mean3_mw": 12509.4,
+      "ecmwf_mw": 12861.7,
+      "proposed_mw": 14419.2
+    },
+    {
+      "date": "2026-12-05",
+      "actual_mw": 475.0,
+      "mean3_mw": 1844.1,
+      "ecmwf_mw": 2444.9,
+      "proposed_mw": 1744.5
+    },
+    {
+      "date": "2026-12-06",
+      "actual_mw": 2140.0,
+      "mean3_mw": 2144.3,
+      "ecmwf_mw": 4021.4,
+      "proposed_mw": 2747.9
+    },
+    {
+      "date": "2026-12-07",
+      "actual_mw": 1012.0,
+      "mean3_mw": 2198.2,
+      "ecmwf_mw": 3551.0,
+      "proposed_mw": 2437.8
+    },
+    {
+      "date": "2026-12-08",
+      "actual_mw": 1634.0,
+      "mean3_mw": 1893.3,
+      "ecmwf_mw": 2092.4,
+      "proposed_mw": 1689.5
+    },
+    {
+      "date": "2026-12-09",
+      "actual_mw": 2278.0,
+      "mean3_mw": 2041.8,
+      "ecmwf_mw": 1994.8,
+      "proposed_mw": 1870.7
+    },
+    {
+      "date": "2026-12-10",
+      "actual_mw": 2366.0,
+      "mean3_mw": 2163.1,
+      "ecmwf_mw": 2186.4,
+      "proposed_mw": 2192.6
+    },
+    {
+      "date": "2026-12-11",
+      "actual_mw": 6579.0,
+      "mean3_mw": 6637.2,
+      "ecmwf_mw": 6468.3,
+      "proposed_mw": 5898.9
+    },
+    {
+      "date": "2026-12-12",
+      "actual_mw": 16338.0,
+      "mean3_mw": 12467.7,
+      "ecmwf_mw": 13054.4,
+      "proposed_mw": 14535.6
+    },
+    {
+      "date": "2026-12-13",
+      "actual_mw": 3580.0,
+      "mean3_mw": 4342.3,
+      "ecmwf_mw": 3192.2,
+      "proposed_mw": 3238.0
+    },
+    {
+      "date": "2026-12-14",
+      "actual_mw": 4500.0,
+      "mean3_mw": 4946.6,
+      "ecmwf_mw": 4919.8,
+      "proposed_mw": 4860.6
+    },
+    {
+      "date": "2026-12-15",
+      "actual_mw": 5351.0,
+      "mean3_mw": 5564.5,
+      "ecmwf_mw": 5243.3,
+      "proposed_mw": 5994.5
+    },
+    {
+      "date": "2026-12-16",
+      "actual_mw": 2993.0,
+      "mean3_mw": 3062.9,
+      "ecmwf_mw": 2077.4,
+      "proposed_mw": 1665.8
+    },
+    {
+      "date": "2026-12-17",
+      "actual_mw": 4353.0,
+      "mean3_mw": 6365.6,
+      "ecmwf_mw": 4799.5,
+      "proposed_mw": 6114.7
+    },
+    {
+      "date": "2026-12-18",
+      "actual_mw": 7325.0,
+      "mean3_mw": 9957.7,
+      "ecmwf_mw": 8807.0,
+      "proposed_mw": 10710.7
+    },
+    {
+      "date": "2026-12-19",
+      "actual_mw": 14752.0,
+      "mean3_mw": 11125.2,
+      "ecmwf_mw": 10849.2,
+      "proposed_mw": 13002.1
+    },
+    {
+      "date": "2026-12-20",
+      "actual_mw": 10750.0,
+      "mean3_mw": 10019.7,
+      "ecmwf_mw": 9443.6,
+      "proposed_mw": 12993.1
+    },
+    {
+      "date": "2026-12-21",
+      "actual_mw": 12907.0,
+      "mean3_mw": 11887.6,
+      "ecmwf_mw": 11878.7,
+      "proposed_mw": 14398.7
+    },
+    {
+      "date": "2026-12-22",
+      "actual_mw": 10594.0,
+      "mean3_mw": 10863.3,
+      "ecmwf_mw": 9177.9,
+      "proposed_mw": 11071.6
+    },
+    {
+      "date": "2026-12-23",
+      "actual_mw": 5895.0,
+      "mean3_mw": 6776.8,
+      "ecmwf_mw": 8009.2,
+      "proposed_mw": 6628.2
+    },
+    {
+      "date": "2026-12-24",
+      "actual_mw": 14106.0,
+      "mean3_mw": 9197.9,
+      "ecmwf_mw": 9352.7,
+      "proposed_mw": 9553.3
+    },
+    {
+      "date": "2026-12-25",
+      "actual_mw": 10019.0,
+      "mean3_mw": 9493.8,
+      "ecmwf_mw": 8918.7,
+      "proposed_mw": 11109.7
+    },
+    {
+      "date": "2026-12-26",
+      "actual_mw": 14454.0,
+      "mean3_mw": 11373.9,
+      "ecmwf_mw": 13198.1,
+      "proposed_mw": 15033.8
+    },
+    {
+      "date": "2026-12-27",
+      "actual_mw": 14179.0,
+      "mean3_mw": 10949.2,
+      "ecmwf_mw": 10744.4,
+      "proposed_mw": 12334.1
+    },
+    {
+      "date": "2026-12-28",
+      "actual_mw": 9828.0,
+      "mean3_mw": 10035.4,
+      "ecmwf_mw": 8204.2,
+      "proposed_mw": 11046.6
     }
   ],
-  "models": {
+  "target_models": {
+    "ppabtm": {
+      "capacity_mw": 26000.0,
+      "peak_mw": 20290.0,
+      "weights": [
+        0.768491,
+        0.28549,
+        0.08702,
+        -0.380057,
+        -0.250594,
+        -0.11525,
+        0.161036,
+        -0.095699,
+        -0.195698,
+        -0.17775,
+        -0.039419,
+        0.04363,
+        0.05576,
+        0.040467
+      ],
+      "mean3_slope": 0.987736,
+      "n_train": 1168
+    },
+    "total": {
+      "capacity_mw": 36500.0,
+      "peak_mw": 28580.0,
+      "weights": [
+        0.76974,
+        0.288527,
+        0.087701,
+        -0.365833,
+        -0.235907,
+        -0.081197,
+        0.114641,
+        -0.09671,
+        -0.206628,
+        -0.183598,
+        -0.040854,
+        0.044957,
+        0.054579,
+        0.043895
+      ],
+      "mean3_slope": 0.995601,
+      "n_train": 1168
+    },
+    "market": {
+      "capacity_mw": 10500.0,
+      "peak_mw": 8357.0,
+      "weights": [
+        0.772832,
+        0.296049,
+        0.089387,
+        -0.330612,
+        -0.199538,
+        0.003125,
+        -0.000242,
+        -0.099215,
+        -0.233695,
+        -0.198079,
+        -0.044409,
+        0.048244,
+        0.051656,
+        0.052385
+      ],
+      "mean3_slope": 1.015076,
+      "n_train": 1168
+    }
+  },
+  "city_geo": {
     "광주": {
       "label": "전남·광주",
       "lat": 35.17,
       "lon": 126.85,
-      "peak_mw": 2184.8,
-      "c_cap": 2.508419,
-      "weights": [
-        0.42676,
-        0.309749,
-        0.238859,
-        -0.085991,
-        -0.320566,
-        0.043583,
-        0.152739,
-        0.012824,
-        0.055299
-      ],
-      "mean3_slope": 2.564476,
-      "n_train": 685
-    },
-    "대구": {
-      "label": "대구·경북",
-      "lat": 35.88,
-      "lon": 128.6,
-      "peak_mw": 767.6,
-      "c_cap": 0.980209,
-      "weights": [
-        0.51431,
-        0.348491,
-        0.03839,
-        -0.069881,
-        -0.217129,
-        -0.009261,
-        0.09621,
-        -0.015556,
-        0.067171
-      ],
-      "mean3_slope": 0.927674,
-      "n_train": 682
+      "share": 0.31
     },
     "대전": {
       "label": "충청권",
       "lat": 36.37,
       "lon": 127.38,
-      "peak_mw": 1529.8,
-      "c_cap": 1.84348,
-      "weights": [
-        0.655212,
-        0.263016,
-        0.011017,
-        0.06965,
-        -0.199785,
-        -0.057143,
-        0.104237,
-        -0.012606,
-        0.099655
-      ],
-      "mean3_slope": 1.836019,
-      "n_train": 682
+      "share": 0.217
     },
-    "부산": {
-      "label": "부울경",
-      "lat": 35.1,
-      "lon": 129.07,
-      "peak_mw": 672.4,
-      "c_cap": 0.84291,
-      "weights": [
-        0.420149,
-        0.1716,
-        0.33315,
-        -0.163292,
-        -0.206523,
-        -0.039599,
-        0.058157,
-        0.059837,
-        -0.031106
-      ],
-      "mean3_slope": 0.810422,
-      "n_train": 681
-    },
-    "서울": {
-      "label": "서울",
-      "lat": 37.57,
-      "lon": 126.97,
-      "peak_mw": 13.2,
-      "c_cap": 0.016441,
-      "weights": [
-        0.714563,
-        0.11915,
-        0.092272,
-        -0.134286,
-        -0.15683,
-        0.039056,
-        0.069002,
-        -0.001991,
-        0.027202
-      ],
-      "mean3_slope": 0.016584,
-      "n_train": 678
-    },
-    "수원": {
-      "label": "경기",
-      "lat": 37.27,
-      "lon": 127.01,
-      "peak_mw": 358.3,
-      "c_cap": 0.450474,
-      "weights": [
-        0.640051,
-        0.21618,
-        0.053235,
-        -0.066781,
-        -0.109826,
-        0.061395,
-        0.062799,
-        -0.069258,
-        0.042078
-      ],
-      "mean3_slope": 0.454152,
-      "n_train": 678
-    },
-    "원주": {
-      "label": "강원",
-      "lat": 37.34,
-      "lon": 127.95,
-      "peak_mw": 491.5,
-      "c_cap": 0.624604,
-      "weights": [
-        0.463872,
-        0.339135,
-        0.06294,
-        -0.058263,
-        -0.210668,
-        0.042719,
-        0.103642,
-        -0.100117,
-        0.045313
-      ],
-      "mean3_slope": 0.672114,
-      "n_train": 147
-    },
-    "인천": {
-      "label": "인천",
-      "lat": 37.48,
-      "lon": 126.7,
-      "peak_mw": 44.4,
-      "c_cap": 0.055511,
-      "weights": [
-        0.773294,
-        0.114171,
-        0.038875,
-        -0.115045,
-        -0.156653,
-        0.002428,
-        0.161684,
-        0.017639,
-        0.005815
-      ],
-      "mean3_slope": 0.055771,
-      "n_train": 678
+    "대구": {
+      "label": "대구·경북",
+      "lat": 35.88,
+      "lon": 128.6,
+      "share": 0.109
     },
     "전주": {
       "label": "전북",
       "lat": 35.82,
       "lon": 127.15,
-      "peak_mw": 680.2,
-      "c_cap": 0.833575,
-      "weights": [
-        0.579635,
-        0.243355,
-        0.143765,
-        -0.047952,
-        -0.241243,
-        -0.043969,
-        0.092175,
-        -0.167435,
-        0.015545
-      ],
-      "mean3_slope": 0.836603,
-      "n_train": 683
+      "share": 0.096
+    },
+    "부산": {
+      "label": "부울경",
+      "lat": 35.1,
+      "lon": 129.07,
+      "share": 0.095
+    },
+    "원주": {
+      "label": "강원",
+      "lat": 37.34,
+      "lon": 127.95,
+      "share": 0.07
+    },
+    "수원": {
+      "label": "경기",
+      "lat": 37.27,
+      "lon": 127.01,
+      "share": 0.051
     },
     "제주": {
       "label": "제주",
       "lat": 33.51,
       "lon": 126.53,
-      "peak_mw": 307.8,
-      "c_cap": 0.382602,
-      "weights": [
-        0.588626,
-        0.156356,
-        0.165536,
-        -0.208459,
-        -0.108386,
-        -0.080272,
-        -0.006657,
-        0.059709,
-        -0.110723
-      ],
-      "mean3_slope": 0.347828,
-      "n_train": 691
+      "share": 0.044
+    },
+    "인천": {
+      "label": "인천",
+      "lat": 37.48,
+      "lon": 126.7,
+      "share": 0.006
+    },
+    "서울": {
+      "label": "서울",
+      "lat": 37.57,
+      "lon": 126.97,
+      "share": 0.002
     }
   }
 }
