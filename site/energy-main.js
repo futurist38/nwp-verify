@@ -784,7 +784,7 @@
                     <i class="em-live-dot"></i><span>오늘(01~24시) 예보-관측</span><span id="emTodayTabDelta"></span>
                   </button>
                   <button type="button" data-leftview="ensemble" aria-pressed="false" class="em-leftview-btn">앙상블(ECMWF 50)</button>
-                  <button type="button" data-leftview="pvForecast" aria-pressed="false" class="em-leftview-btn">태양광 예측 (MW)</button>
+                  <button type="button" data-leftview="pvForecast" data-admin-only aria-pressed="false" class="em-leftview-btn">태양광 예측 (MW)</button>
                 </div>
 
                 <div id="emTenDayControls" class="em-seg" role="group" aria-label="10일 그래프 지역 기준" hidden>

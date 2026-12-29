@@ -921,3 +921,114 @@
   .em-norm-pct-hl { font-size: 14.5px; }
   .em-ens-empty { min-height: 180px; }
 }
+
+/* 사용자 로그인(역할)별 화면 분기 (Option A: [data-admin-only]) */
+body:not(.em-admin) [data-admin-only] {
+  display: none !important;
+}
+.head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.em-auth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.em-auth-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.em-auth-btn.on {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.em-auth-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.em-auth-modal[hidden] {
+  display: none;
+}
+.em-auth-card {
+  width: 100%;
+  max-width: 340px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.em-auth-card h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.em-auth-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.em-auth-card input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 16px;
+  color: #0f172a;
+}
+.em-auth-status {
+  margin: 0;
+  min-height: 16px;
+  font-size: 12px;
+  color: #dc2626;
+  font-weight: 600;
+}
+.em-auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.em-auth-cancel,
+.em-auth-submit {
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.em-auth-cancel {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+}
+.em-auth-submit {
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
