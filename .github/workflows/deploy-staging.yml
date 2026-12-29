@@ -9,6 +9,10 @@ on:
         description: Fetch ENS and regenerate the staging energy bundle
         type: boolean
         default: false
+      refresh_columns:
+        description: Re-fetch 3D column grids (GFS/KIML/BLEND) instead of using cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,7 +58,18 @@ jobs:
           key: column-grid-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: column-grid-v2-
 
+      - name: Check cached 3D column grids
+        id: check-column
+        run: |
+          if [[ -f column/index.json && "${{ inputs.refresh_columns }}" != "true" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "[staging] 캐시된 3D 층별 격자(column/index.json) 재사용 — 빠른 배포"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Fetch 3D column grids
+        if: steps.check-column.outputs.skip != 'true'
         env:
           KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
         run: |
@@ -66,7 +81,7 @@ jobs:
           timeout 600 python cloud_blend.py --out column || echo "::warning::국지+GFS 위성보정 합성 실패 — 이전 자료로 계속"
 
       - name: Save 3D column grids
-        if: hashFiles('column/index.json') != ''
+        if: steps.check-column.outputs.skip != 'true' && hashFiles('column/index.json') != ''
         uses: actions/cache/save@v4
         with:
           path: column
