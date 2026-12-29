@@ -2539,7 +2539,7 @@
           : "백테스트 검증 기준";
         const peakTxt = finite(pvData?.peak_mw) ? `피크 ${Math.round(pvData.peak_mw).toLocaleString()} MW` : "전국 시장 태양광";
         $id("emLeftLegend").innerHTML = `
-          <strong style="color:#0f172a">전국 시장 태양광 발전량 예측 (MW) <span class="em-ens-run-badge">${esc(peakTxt)} · ${esc(runTxt)}</span></strong>
+          <strong style="color:#0f172a">전력시장內 태양광 발전량 예측 (MW · 1시간 모델) <span class="em-ens-run-badge">${esc(peakTxt)} · ${esc(runTxt)}</span></strong>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
             <span><i class="em-sw" style="width:12px;height:10px;background:#f59e0b;border:1px solid #d97706"></i>보정 예측 (MW)</span>
             <span><b style="color:#64748b">┅●┅</b> 3모델 단순평균</span>
@@ -2548,7 +2548,7 @@
         `;
         const bt = pvData?.backtest || {};
         const rng = Array.isArray(bt.eval_range) && bt.eval_range.length === 2 ? `${bt.eval_range[0]}~${bt.eval_range[1]}` : "최근 실측";
-        $id("emChartFootnote").textContent = `전력거래소(KPX) 시도별 시간당 시장 태양광 발전량 실측 기반 3모델(ECMWF·GFS·KIM) + 기온·태양고도(POA) + 하·중·상층 운량 보정 예측입니다. Walk-Forward 검증 기간(${rng}, ${bt.eval_slots || 0}개 3시간 슬롯) 기준 3모델 단순평균 대비 오차를 대폭 개선했습니다.`;
+        $id("emChartFootnote").textContent = `전력거래소(KPX) 전력시장內 태양광(한전PPA·자가용 제외) 1시간 실측 기반 3모델(ECMWF·GFS·KIM) 청천지수 1시간 보간 + 기온·태양고도(POA) + 하·중·상층 운량 + 방위각 보정 예측입니다. 1시간 단위 Walk-Forward 검증(${rng}, ${bt.eval_slots || 0}시간) 기준입니다.`;
       }
 
       function renderPvForecastChart() {
@@ -2716,8 +2716,8 @@
         const bmHtml = bmRows.length ? `
           <div class="em-pv-box">
             <div class="em-pv-head">
-              <span>정량 백테스트 비교 (Walk-Forward CV · ${esc((bt.eval_range || []).join("~"))}, n=${bt.eval_slots || 0})</span>
-              <span class="em-muted">nMAE = MAE ÷ 피크(${Math.round(bt.eval_peak_mw || pvData.eval_peak_mw || 6558).toLocaleString()} MW)</span>
+              <span>정량 백테스트 비교 (1시간 단위 Walk-Forward CV · ${esc((bt.eval_range || []).join("~"))}, n=${bt.eval_slots || 0}h)</span>
+              <span class="em-muted">nMAE = MAE ÷ 시장 피크(${Math.round(bt.eval_peak_mw || pvData.eval_peak_mw || 6558).toLocaleString()} MW)</span>
             </div>
             <div class="em-pv-bm-wrap">
               <div class="em-pv-bm-scale">
@@ -2760,7 +2760,7 @@
           evalSvg = `
             <div class="em-pv-box">
               <div class="em-pv-head">
-                <span>백테스트 일별 정오(12~15시) 실측 vs 예측 추이</span>
+                <span>백테스트 일별 정오(13시 피크) KPX 실측 vs 예측 추이</span>
                 <span class="em-muted"><b style="color:#0f172a">━</b> KPX 실측 · <b style="color:#94a3b8">┅</b> 3모델 단순평균 · <b style="color:#059669">━</b> 제안 모델</span>
               </div>
               <svg viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="백테스트 일별 실측 대비 예측 추이">

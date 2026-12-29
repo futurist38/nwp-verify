@@ -1,12 +1,18 @@
-"""Train & walk-forward backtest regional market PV generation forecast (MW).
+"""Train & walk-forward backtest 1-hour regional market PV generation forecast (MW).
 
-Compares against:
+Interpolates 3-hour NWP solar radiation via clear-sky index (kt = dswrf / I_ext_3h)
+to continuous 1-hour irradiance (07~19 KST), then trains per-region Ridge directly
+against KPX 1-hour market PV actuals (08~18 KST).
+
+Compares against (Walk-Forward CV, 1-hour resolution):
   1) Persistence (yesterday same-hour actual)
   2) Single NWP models (KIM, GFS, ECMWF)
   3) 3-model simple mean
-  4) Proposed model: weighted 3-model dswrf + t2m/solar-elevation POA + L/M/H cloud layers
+  4) 3-model weighted mean
+  5) + temperature & solar elevation (POA)
+  6) Proposed model: + L/M/H cloud layers + AM/PM solar azimuth asymmetry
 
-Outputs: models/pv_forecast.json (lightweight per-region Ridge weights + verified backtest metrics)
+Outputs: models/pv_forecast.json (per-region 1-hour Ridge weights + verified backtest metrics)
 """
 from __future__ import annotations
 
@@ -45,15 +51,45 @@ CITY_LAT = {
     "부산": 35.10, "제주": 33.51,
 }
 
+CITY_LON = {
+    "서울": 126.97, "인천": 126.70, "수원": 127.01, "원주": 127.95,
+    "대전": 127.38, "전주": 127.15, "광주": 126.85, "대구": 128.60,
+    "부산": 129.07, "제주": 126.53,
+}
 
-def solar_sin_alt(iso_date: str, end_hour: int, lat_deg: float) -> float:
+
+def extraterrestrial_irradiance(day: dt.date, lat_deg: float, lon_deg: float, start_hour: float, end_hour: float) -> float:
+    doy = day.timetuple().tm_yday
+    lat = math.radians(lat_deg)
+    distance = 1 + 0.033 * math.cos(2 * math.pi * doy / 365)
+    declination = 0.409 * math.sin(2 * math.pi * doy / 365 - 1.39)
+    b = 2 * math.pi * (doy - 81) / 364
+    seasonal_correction = 0.1645 * math.sin(2 * b) - 0.1255 * math.cos(b) - 0.025 * math.sin(b)
+    solar_time = (lon_deg - 135) / 15 + seasonal_correction
+    sunset = math.acos(max(-1.0, min(1.0, -math.tan(lat) * math.tan(declination))))
+    start = max(-sunset, math.pi / 12 * (start_hour + solar_time - 12))
+    end = min(sunset, math.pi / 12 * (end_hour + solar_time - 12))
+    if start >= end:
+        return 0.0
+    energy = (720 / math.pi) * 0.0820 * distance * (
+        (end - start) * math.sin(lat) * math.sin(declination)
+        + math.cos(lat) * math.cos(declination) * (math.sin(end) - math.sin(start))
+    )
+    return energy * 1e6 / (3600 * (end_hour - start_hour))
+
+
+def solar_sin_alt_1h(iso_date: str, hour: int, lat_deg: float) -> float:
     doy = dt.datetime.strptime(iso_date, "%Y-%m-%d").timetuple().tm_yday
-    hr_mid = end_hour - 1.5
+    hr_mid = hour - 0.5
     decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
     ha = math.radians(15.0 * (hr_mid - 12.5))
     lat_r = math.radians(lat_deg)
     val = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
     return max(0.28, val)
+
+
+def solar_ha_sin_1h(hour: int) -> float:
+    return math.sin(math.radians(15.0 * ((hour - 0.5) - 12.5)))
 
 
 def features_of(s: dict) -> list[float]:
@@ -67,10 +103,11 @@ def features_of(s: dict) -> list[float]:
         ens * s["lcc"],
         ens * s["mcc"],
         ens * s["hcc"],
+        ens * s["ha_sin"],
     ]
 
 
-def solve_ridge(X: list[list[float]], y: list[float], l2: float = 50.0) -> list[float]:
+def solve_ridge(X: list[list[float]], y: list[float], l2: float = 150.0) -> list[float]:
     d = len(X[0])
     A = [[(l2 if i == j else 0.0) for j in range(d)] for i in range(d)]
     b = [0.0] * d
@@ -130,9 +167,10 @@ def load_forecasts(max_date: str) -> dict:
                 if m not in ("ECMWF", "GFS", "KIM"):
                     continue
                 vk = r["valid_kst"].strip()
-                if not (vk.endswith(" 12:00") or vk.endswith(" 15:00") or vk.endswith(" 18:00")):
-                    continue
                 if vk[:10] > max_date:
+                    continue
+                hm = vk[11:16]
+                if hm not in ("09:00", "12:00", "15:00", "18:00", "21:00"):
                     continue
                 try:
                     step = int(float(r["step_h"]))
@@ -147,11 +185,60 @@ def load_forecasts(max_date: str) -> dict:
                     hcc = float(r["hcc_pct"]) if r.get("hcc_pct", "").strip() else math.nan
                 except (ValueError, KeyError):
                     continue
-                key = (m, r["city"].strip(), vk)
+                key = (m, r["city"].strip(), vk[:10], int(hm[:2]))
                 prev = fcst.get(key)
                 if prev is None or abs(step - 24) < abs(prev[0] - 24):
                     fcst[key] = (step, dswrf, t2m, lcc, mcc, hcc)
     return fcst
+
+
+def _interp_opt(a: float, b: float, f: float) -> float:
+    fa, fb = math.isfinite(a), math.isfinite(b)
+    if fa and fb:
+        return a * (1.0 - f) + b * f
+    return a if fa else (b if fb else math.nan)
+
+
+def build_hourly_nwp(fcst: dict, city: str, iso: str) -> dict[tuple[str, int], tuple[float, float, float, float, float]] | None:
+    """Interpolate 3h clear-sky index kt across 09..21 KST blocks to hourly 07..19 KST."""
+    day = dt.date.fromisoformat(iso)
+    lat, lon = CITY_LAT[city], CITY_LON[city]
+    out: dict[tuple[str, int], tuple[float, float, float, float, float]] = {}
+    for m in ("ECMWF", "GFS", "KIM"):
+        pts = []
+        for end_h in (9, 12, 15, 18, 21):
+            row = fcst.get((m, city, iso, end_h))
+            if row is None:
+                continue
+            ext3 = extraterrestrial_irradiance(day, lat, lon, end_h - 3, end_h)
+            if ext3 > 20.0:
+                kt = min(1.05, max(0.0, row[1] / ext3))
+                pts.append((end_h - 1.5, kt, row[2], row[3], row[4], row[5]))
+        if len(pts) < 2:
+            return None
+        for h in range(7, 20):
+            ext1 = extraterrestrial_irradiance(day, lat, lon, h - 1, h)
+            if ext1 <= 0.0:
+                out[(m, h)] = (0.0, pts[0][2], math.nan, math.nan, math.nan)
+                continue
+            x = h - 0.5
+            if x <= pts[0][0]:
+                _, kt, t2, lc, mc, hc = pts[0]
+            elif x >= pts[-1][0]:
+                _, kt, t2, lc, mc, hc = pts[-1]
+            else:
+                kt = t2 = lc = mc = hc = 0.0
+                for i in range(len(pts) - 1):
+                    if pts[i][0] <= x <= pts[i + 1][0]:
+                        f = (x - pts[i][0]) / (pts[i + 1][0] - pts[i][0])
+                        kt = pts[i][1] * (1.0 - f) + pts[i + 1][1] * f
+                        t2 = pts[i][2] * (1.0 - f) + pts[i + 1][2] * f
+                        lc = _interp_opt(pts[i][3], pts[i + 1][3], f)
+                        mc = _interp_opt(pts[i][4], pts[i + 1][4], f)
+                        hc = _interp_opt(pts[i][5], pts[i + 1][5], f)
+                        break
+            out[(m, h)] = (kt * ext1, t2, lc, mc, hc)
+    return out
 
 
 def eval_metrics(pairs: list[tuple[float, float]], peak: float) -> dict:
@@ -172,183 +259,176 @@ def eval_metrics(pairs: list[tuple[float, float]], peak: float) -> dict:
 
 def main() -> None:
     pv_city_hr, city_peak = load_pv()
-    pv_dates = sorted({d for (_c, d, _h) in pv_city_hr})
-    max_date = pv_dates[-1]
+    all_pv_dates = sorted({d for (_, d, _) in pv_city_hr})
+    max_date = all_pv_dates[-1]
     fcst = load_forecasts(max_date)
 
-    def pv_3h(city: str, vk: str) -> float | None:
-        iso, hm = vk.split(" ")
-        end_h = int(hm[:2])
-        vals = [pv_city_hr.get((city, iso, h)) for h in (end_h - 2, end_h - 1, end_h)]
-        return None if any(v is None for v in vals) else sum(vals) / 3.0
-
-    def pv_prev_day_3h(city: str, vk: str) -> float | None:
-        iso, hm = vk.split(" ")
-        prev_iso = (dt.date.fromisoformat(iso) - dt.timedelta(days=1)).isoformat()
-        return pv_3h(city, f"{prev_iso} {hm}")
-
-    all_vks = sorted({vk for (_, _, vk) in fcst})
+    all_dates = sorted({d for (_, _, d, _) in fcst})
     samples_by_city: dict[str, list[dict]] = defaultdict(list)
-    for vk in all_vks:
-        iso, hm = vk.split(" ")
-        end_h = int(hm[:2])
+    for iso in all_dates:
+        prev_iso = (dt.date.fromisoformat(iso) - dt.timedelta(days=1)).isoformat()
         for city in sorted(city_peak):
-            y = pv_3h(city, vk)
-            if y is None:
+            hn = build_hourly_nwp(fcst, city, iso)
+            if not hn:
                 continue
-            ms = [fcst.get((m, city, vk)) for m in ("ECMWF", "GFS", "KIM")]
-            if any(x is None for x in ms):
-                continue
-            e, g, k = ms
-            lccs = [x[3] for x in ms if math.isfinite(x[3])]
-            mccs = [x[4] for x in ms if math.isfinite(x[4])]
-            hccs = [x[5] for x in ms if math.isfinite(x[5])]
-            samples_by_city[city].append({
-                "vk": vk, "date": iso, "y": y, "prev_y": pv_prev_day_3h(city, vk),
-                "e": e[1], "g": g[1], "k": k[1],
-                "ens": (e[1] + g[1] + k[1]) / 3.0,
-                "t2m": (e[2] + g[2] + k[2]) / 3.0,
-                "lcc": (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0,
-                "mcc": (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0,
-                "hcc": (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0,
-                "sin_alt": solar_sin_alt(iso, end_h, CITY_LAT.get(city, 36.0)),
-            })
+            for h in range(8, 19):
+                y = pv_city_hr.get((city, iso, h))
+                if y is None:
+                    continue
+                e, g, k = hn[("ECMWF", h)], hn[("GFS", h)], hn[("KIM", h)]
+                ens = (e[0] + g[0] + k[0]) / 3.0
+                t2m = (e[1] + g[1] + k[1]) / 3.0
+                lccs = [r[2] for r in (e, g, k) if math.isfinite(r[2])]
+                mccs = [r[3] for r in (e, g, k) if math.isfinite(r[3])]
+                hccs = [r[4] for r in (e, g, k) if math.isfinite(r[4])]
+                samples_by_city[city].append({
+                    "vk": f"{iso} {h:02d}:00",
+                    "date": iso,
+                    "h": h,
+                    "y": y,
+                    "prev_y": pv_city_hr.get((city, prev_iso, h)),
+                    "e": e[0], "g": g[0], "k": k[0], "ens": ens,
+                    "t2m": t2m,
+                    "lcc": (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0,
+                    "mcc": (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0,
+                    "hcc": (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0,
+                    "sin_alt": solar_sin_alt_1h(iso, h, CITY_LAT.get(city, 36.0)),
+                    "ha_sin": solar_ha_sin_1h(h),
+                })
 
-    valid_cities = [c for c in sorted(city_peak) if len(samples_by_city[c]) >= 120]
-    sub_peak = sum(city_peak[c] for c in valid_cities)
+    eval_start = "2026-09-28"
+    eval_cities = [
+        c for c, rows in sorted(samples_by_city.items())
+        if sum(1 for r in rows if r["date"] < eval_start) >= 200
+        and sum(1 for r in rows if r["date"] >= eval_start) >= 200
+    ]
+    eval_dates = sorted({r["date"] for c in eval_cities for r in samples_by_city[c] if r["date"] >= eval_start})
+    block_size = max(7, len(eval_dates) // 5)
+    blocks = [eval_dates[i:i + block_size] for i in range(0, len(eval_dates), block_size)]
 
-    # Expanding-window walk-forward CV: 4 weekly/biweekly blocks across matched dates
-    matched_dates = sorted({s["date"] for c in valid_cities for s in samples_by_city[c]})
-    # Start evaluating after first 35% of dates (warm-up) in 5 expanding blocks
-    n_dates = len(matched_dates)
-    warmup = max(20, int(n_dates * 0.35))
-    eval_dates = matched_dates[warmup:]
-    blocks = [eval_dates[i:i + max(1, len(eval_dates) // 5)] for i in range(0, len(eval_dates), max(1, len(eval_dates) // 5))]
-
-    models_def = {
-        "persistence": None,
-        "kim": lambda s: [s["k"]],
-        "gfs": lambda s: [s["g"]],
-        "ecmwf": lambda s: [s["e"]],
-        "mean3": lambda s: [s["ens"]],
-        "weighted3": lambda s: [s["e"], s["g"], s["k"]],
-        "poa_temp": lambda s: [s["e"], s["g"], s["k"], s["ens"] * (s["t2m"] - 20.0) / 100.0, s["ens"] / s["sin_alt"] * 0.1],
-        "proposed": features_of,
+    methods = ("persistence", "kim", "gfs", "ecmwf", "mean3", "weighted3", "poa_temp", "proposed")
+    nat_pred: dict[str, dict[str, float]] = {m: defaultdict(float) for m in methods}
+    nat_obs: dict[str, float] = defaultdict(float)
+    nat_cnt: dict[str, int] = defaultdict(int)
+    reg_pairs: dict[str, dict[str, list[tuple[float, float]]]] = {
+        c: {"mean3": [], "proposed": []} for c in eval_cities
     }
 
-    nat_actual: dict[str, float] = defaultdict(float)
-    nat_pred: dict[str, dict[str, float]] = {m: defaultdict(float) for m in models_def}
-    city_cnt: dict[str, int] = defaultdict(int)
-    reg_pairs: dict[str, dict[str, list[tuple[float, float]]]] = defaultdict(lambda: defaultdict(list))
-
     for blk in blocks:
-        if not blk:
-            continue
-        blk_set = set(blk)
-        cut = blk[0]
-        for city in valid_cities:
-            tr = [s for s in samples_by_city[city] if s["date"] < cut]
-            te = [s for s in samples_by_city[city] if s["date"] in blk_set]
-            if len(tr) < 30 or not te:
+        b_start = blk[0]
+        b_set = set(blk)
+        for city in eval_cities:
+            tr = [s for s in samples_by_city[city] if s["date"] < b_start and s["ens"] > 0]
+            te = [s for s in samples_by_city[city] if s["date"] in b_set]
+            if not tr or not te:
                 continue
-            ws = {
-                name: solve_ridge([fn(s) for s in tr], [s["y"] for s in tr], l2=50.0)
-                for name, fn in models_def.items() if fn is not None
-            }
+            y_tr = [s["y"] for s in tr]
+            w_k = solve_ridge([[s["k"]] for s in tr], y_tr, l2=150.0)
+            w_g = solve_ridge([[s["g"]] for s in tr], y_tr, l2=150.0)
+            w_e = solve_ridge([[s["e"]] for s in tr], y_tr, l2=150.0)
+            w_m3 = solve_ridge([[s["ens"]] for s in tr], y_tr, l2=150.0)
+            w_w3 = solve_ridge([[s["e"], s["g"], s["k"]] for s in tr], y_tr, l2=150.0)
+            w_pt = solve_ridge([features_of(s)[:5] for s in tr], y_tr, l2=150.0)
+            w_full = solve_ridge([features_of(s) for s in tr], y_tr, l2=150.0)
+            cap = city_peak[city] * 1.15
+            clamp = lambda v: max(0.0, min(cap, v))
+
             for s in te:
                 vk = s["vk"]
-                nat_actual[vk] += s["y"]
-                city_cnt[vk] += 1
-                if s["prev_y"] is not None:
-                    nat_pred["persistence"][vk] += s["prev_y"]
-                for name, fn in models_def.items():
-                    if fn is None:
-                        continue
-                    p = max(0.0, dot(ws[name], fn(s)))
-                    nat_pred[name][vk] += p
-                    reg_pairs[name][city].append((p, s["y"]))
+                nat_obs[vk] += s["y"]
+                nat_cnt[vk] += 1
+                f = features_of(s)
+                preds = {
+                    "persistence": s["prev_y"] if s["prev_y"] is not None else s["y"],
+                    "kim": clamp(dot(w_k, [s["k"]])),
+                    "gfs": clamp(dot(w_g, [s["g"]])),
+                    "ecmwf": clamp(dot(w_e, [s["e"]])),
+                    "mean3": clamp(dot(w_m3, [s["ens"]])),
+                    "weighted3": clamp(dot(w_w3, f[:3])),
+                    "poa_temp": clamp(dot(w_pt, f[:5])),
+                    "proposed": clamp(dot(w_full, f)),
+                }
+                for m, pv_val in preds.items():
+                    nat_pred[m][vk] += pv_val
+                reg_pairs[city]["mean3"].append((preds["mean3"], s["y"]))
+                reg_pairs[city]["proposed"].append((preds["proposed"], s["y"]))
 
-    eval_vks = sorted(vk for vk, cnt in city_cnt.items() if cnt == len(valid_cities))
-    benchmarks = {}
-    for name in models_def:
-        pairs = [
-            (nat_pred[name][vk], nat_actual[vk])
-            for vk in eval_vks
-            if name != "persistence" or nat_pred[name][vk] > 0
-        ]
-        benchmarks[name] = eval_metrics(pairs, sub_peak)
+    valid_vks = sorted(vk for vk, cnt in nat_cnt.items() if cnt == len(eval_cities))
+    eval_peak_mw = round(sum(city_peak[c] for c in eval_cities), 1)
+    benchmarks = {
+        m: eval_metrics([(nat_pred[m][vk], nat_obs[vk]) for vk in valid_vks], eval_peak_mw)
+        for m in methods
+    }
 
-    # Fit final production weights on ALL available matched data per city
+    regions_out = {}
+    for city in sorted(eval_cities, key=lambda c: -city_peak[c]):
+        m3 = eval_metrics(reg_pairs[city]["mean3"], city_peak[city])
+        pr = eval_metrics(reg_pairs[city]["proposed"], city_peak[city])
+        imp = round((pr["mae"] - m3["mae"]) / m3["mae"] * 100.0, 1) if m3["mae"] > 0 else 0.0
+        regions_out[city] = {
+            "label": REGION_LABELS.get(city, city),
+            "peak_mw": city_peak[city],
+            "mean3_mae": m3["mae"],
+            "proposed_mae": pr["mae"],
+            "mean3_nmae_pct": m3["nmae_pct"],
+            "proposed_nmae_pct": pr["nmae_pct"],
+            "improve_pct": imp,
+        }
+
+    # Daily 13:00 KST (noon peak) evaluation series
+    daily_eval = []
+    for vk in valid_vks:
+        if not vk.endswith(" 13:00"):
+            continue
+        daily_eval.append({
+            "date": vk[:10],
+            "actual_mw": round(nat_obs[vk], 1),
+            "mean3_mw": round(nat_pred["mean3"][vk], 1),
+            "ecmwf_mw": round(nat_pred["ecmwf"][vk], 1),
+            "proposed_mw": round(nat_pred["proposed"][vk], 1),
+        })
+
+    # Train final production weights on ALL available 1-hour data (including 원주)
     final_models = {}
-    for city in sorted(city_peak):
-        rows = samples_by_city[city]
-        if len(rows) >= 30:
-            w = solve_ridge([features_of(s) for s in rows], [s["y"] for s in rows], l2=50.0)
-            w_mean = solve_ridge([[s["ens"]] for s in rows], [s["y"] for s in rows], l2=50.0)
-            final_models[city] = {
-                "label": REGION_LABELS.get(city, city),
-                "lat": CITY_LAT.get(city, 36.0),
-                "peak_mw": city_peak[city],
-                "weights": [round(x, 6) for x in w],
-                "mean3_slope": round(w_mean[0], 6),
-                "n_train": len(rows),
-            }
-
-    # Daily midday (12:00 & 15:00 avg) series for chart display
-    daily_cmp = defaultdict(lambda: {"actual": [], "mean3": [], "proposed": [], "ecmwf": []})
-    for vk in eval_vks:
-        if vk.endswith(" 12:00") or vk.endswith(" 15:00"):
-            d = vk[:10]
-            daily_cmp[d]["actual"].append(nat_actual[vk])
-            daily_cmp[d]["mean3"].append(nat_pred["mean3"][vk])
-            daily_cmp[d]["proposed"].append(nat_pred["proposed"][vk])
-            daily_cmp[d]["ecmwf"].append(nat_pred["ecmwf"][vk])
-
-    series = [
-        {
-            "date": d,
-            "actual_mw": round(sum(v["actual"]) / len(v["actual"]), 1),
-            "mean3_mw": round(sum(v["mean3"]) / len(v["mean3"]), 1),
-            "ecmwf_mw": round(sum(v["ecmwf"]) / len(v["ecmwf"]), 1),
-            "proposed_mw": round(sum(v["proposed"]) / len(v["proposed"]), 1),
-        }
-        for d, v in sorted(daily_cmp.items())
-    ]
-
-    reg_summary = {}
-    for c in sorted(valid_cities, key=lambda x: -city_peak[x]):
-        m_base = eval_metrics(reg_pairs["mean3"][c], city_peak[c])
-        m_prop = eval_metrics(reg_pairs["proposed"][c], city_peak[c])
-        reg_summary[c] = {
-            "label": REGION_LABELS.get(c, c),
-            "peak_mw": city_peak[c],
-            "mean3_mae": m_base["mae"],
-            "proposed_mae": m_prop["mae"],
-            "mean3_nmae_pct": m_base["nmae_pct"],
-            "proposed_nmae_pct": m_prop["nmae_pct"],
-            "improve_pct": round((m_prop["mae"] - m_base["mae"]) / m_base["mae"] * 100.0, 1) if m_base["mae"] else 0.0,
+    for city, rows in sorted(samples_by_city.items()):
+        tr = [s for s in rows if s["ens"] > 0]
+        if len(tr) < 50:
+            continue
+        y_tr = [s["y"] for s in tr]
+        w_full = solve_ridge([features_of(s) for s in tr], y_tr, l2=150.0)
+        w_m3 = solve_ridge([[s["ens"]] for s in tr], y_tr, l2=150.0)
+        final_models[city] = {
+            "label": REGION_LABELS.get(city, city),
+            "lat": CITY_LAT.get(city, 36.0),
+            "lon": CITY_LON.get(city, 127.5),
+            "peak_mw": city_peak[city],
+            "weights": [round(v, 6) for v in w_full],
+            "mean3_slope": round(w_m3[0], 6),
+            "n_train": len(tr),
         }
 
-    artifact = {
-        "version": 1,
+    payload = {
+        "version": 2,
+        "resolution": "1h",
         "trained_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "data_range": [pv_dates[0], pv_dates[-1]],
+        "data_range": [all_pv_dates[0], max_date],
         "eval_range": [eval_dates[0], eval_dates[-1]],
-        "eval_slots": len(eval_vks),
-        "peak_mw": round(sub_peak, 1),
+        "eval_slots": len(valid_vks),
+        "peak_mw": eval_peak_mw,
         "total_market_peak_mw": round(sum(city_peak.values()), 1),
         "benchmarks": benchmarks,
-        "regions": reg_summary,
-        "daily_eval_series": series,
+        "regions": regions_out,
+        "daily_eval_series": daily_eval,
         "models": final_models,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(artifact, ensure_ascii=False, indent=2), encoding="utf-8")
+    OUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"Walk-Forward CV ({eval_dates[0]} ~ {eval_dates[-1]}, n={len(eval_vks)} 3h slots, peak={sub_peak:.0f} MW):")
-    for k, m in benchmarks.items():
-        print(f"  {k:12s}: MAE={m['mae']:6.1f} MW ({m['nmae_pct']:5.2f}%p) | RMSE={m['rmse']:6.1f} MW | Bias={m['bias']:+6.1f} MW")
-    print(f"Saved model & backtest to {OUT_PATH} ({OUT_PATH.stat().st_size:,} bytes)")
+    print(f"1-Hour Walk-Forward CV ({eval_dates[0]} ~ {eval_dates[-1]}, n={len(valid_vks)} hourly slots, peak={eval_peak_mw:.0f} MW):")
+    for m in methods:
+        b = benchmarks[m]
+        print(f"  {m:12s}: MAE={b['mae']:6.1f} MW ({b['nmae_pct']:5.2f}%p) | RMSE={b['rmse']:6.1f} MW | Bias={b['bias']:+6.1f} MW")
+    print(f"Saved 1-hour model & backtest to {OUT_PATH} ({OUT_PATH.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

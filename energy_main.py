@@ -1430,14 +1430,21 @@ def build_solar_outlook(verif_p: Path, today: dt.date) -> dict:
     return outlook
 
 
-def _pv_solar_sin_alt(iso_date: str, end_hour: int, lat_deg: float) -> float:
+def _pv_solar_sin_alt_1h(iso_date: str, hour: int, lat_deg: float) -> float:
     doy = dt.datetime.strptime(iso_date, "%Y-%m-%d").timetuple().tm_yday
-    hr_mid = end_hour - 1.5
+    hr_mid = hour - 0.5
     decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
     ha = math.radians(15.0 * (hr_mid - 12.5))
     lat_r = math.radians(lat_deg)
     val = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
     return max(0.28, val)
+
+
+def _pv_interp_opt(a: float, b: float, f: float) -> float:
+    fa, fb = math.isfinite(a), math.isfinite(b)
+    if fa and fb:
+        return a * (1.0 - f) + b * f
+    return a if fa else (b if fb else math.nan)
 
 
 _PV_CITY_LON: dict[str, float] = {
@@ -1452,7 +1459,7 @@ def build_pv_forecast(
     today: dt.date,
     model_path: Path | None = None,
 ) -> dict | None:
-    """Build D+0~D+3 24h hourly (and 3h) national/regional market PV generation forecast (MW) + verified backtest."""
+    """Build D+0~D+3 24h 1-hour direct national/regional market PV forecast (MW) + verified backtest."""
     mp = Path(model_path) if model_path is not None else (Path(BASE_DIR) / "models" / "pv_forecast.json")
     model = _read_json(mp)
     if not isinstance(model, dict) or not isinstance(model.get("models"), dict):
@@ -1464,7 +1471,7 @@ def build_pv_forecast(
     months = {(today - dt.timedelta(days=7)).strftime("%Y-%m"), *(d.strftime("%Y-%m") for d in days)}
 
     latest_runs: dict[str, dt.datetime] = {}
-    samples: dict[str, dict[tuple[str, str], tuple[float, float, float, float, float]]] = {}
+    samples: dict[str, dict[tuple[str, str, int], tuple[float, float, float, float, float]]] = {}
     fcst_dir = verif_p / "forecast"
     if fcst_dir.is_dir():
         for path in sorted(fcst_dir.glob("*.csv")):
@@ -1501,8 +1508,7 @@ def build_pv_forecast(
                         lcc = finite_num(row.get("lcc_pct"), 0.0, 100.0)
                         mcc = finite_num(row.get("mcc_pct"), 0.0, 100.0)
                         hcc = finite_num(row.get("hcc_pct"), 0.0, 100.0)
-                        vk = valid.strftime("%Y-%m-%d %H:%M")
-                        samples[m][(city, vk)] = (
+                        samples[m][(city, valid.date().isoformat(), valid.hour)] = (
                             dswrf,
                             t2m if t2m is not None else 20.0,
                             lcc if lcc is not None else math.nan,
@@ -1512,114 +1518,142 @@ def build_pv_forecast(
             except (OSError, UnicodeError, csv.Error):
                 continue
 
-    all_vks = sorted({vk for ms in samples.values() for (_c, vk) in ms})
-    slots: list[dict] = []
-    hourly_acc: dict[tuple[str, int], dict] = {}
-    covered_dates: set[str] = set()
-    full_peak = sum(float(cm.get("peak_mw") or 0.0) for cm in city_models.values())
-    for vk in all_vks:
-        iso, hm = vk.split(" ")
-        day_obj = dt.date.fromisoformat(iso)
-        end_h = int(hm[:2])
-        prop_tot = 0.0
-        mean3_tot = 0.0
-        covered_peak = 0.0
-        reg_mw: dict[str, int] = {}
-        city_hourly_contrib: list[tuple[str, float, float, float, float, float]] = []
-        for city, cm in city_models.items():
-            e_row = samples.get("ECMWF", {}).get((city, vk))
-            g_row = samples.get("GFS", {}).get((city, vk))
-            k_row = samples.get("KIM", {}).get((city, vk))
-            avail = [r for r in (e_row, g_row, k_row) if r is not None]
-            if not avail:
-                continue
-            avg_dswrf = sum(r[0] for r in avail) / len(avail)
-            e_val = e_row[0] if e_row is not None else avg_dswrf
-            g_val = g_row[0] if g_row is not None else avg_dswrf
-            k_val = k_row[0] if k_row is not None else avg_dswrf
-            ens = (e_val + g_val + k_val) / 3.0
-            t2m = sum(r[1] for r in avail) / len(avail)
-            lccs = [r[2] for r in avail if math.isfinite(r[2])]
-            mccs = [r[3] for r in avail if math.isfinite(r[3])]
-            hccs = [r[4] for r in avail if math.isfinite(r[4])]
-            lcc = (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0
-            mcc = (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0
-            hcc = (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0
-            lat_c = float(cm.get("lat") or 36.0)
-            lon_c = _PV_CITY_LON.get(city, 127.5)
-            sin_alt = _pv_solar_sin_alt(iso, end_h, lat_c)
-            feats = [
-                e_val, g_val, k_val,
-                ens * (t2m - 20.0) / 100.0,
-                ens / sin_alt * 0.1,
-                ens * lcc, ens * mcc, ens * hcc,
-            ]
-            w = cm.get("weights") or []
-            peak_c = float(cm.get("peak_mw") or 0.0)
-            cap = peak_c * 1.15 if peak_c > 0 else 1e9
-            p_mw = max(0.0, min(cap, sum(a * b for a, b in zip(w, feats))))
-            m3_mw = max(0.0, min(cap, float(cm.get("mean3_slope") or 0.0) * ens))
-            prop_tot += p_mw
-            mean3_tot += m3_mw
-            covered_peak += peak_c
-            lbl = cm.get("label") or city
-            reg_mw[lbl] = round_half_up_0(p_mw) or 0
-            city_hourly_contrib.append((lbl, lat_c, lon_c, p_mw, m3_mw, cap))
-        if covered_peak < full_peak * 0.7:
-            continue
-        covered_dates.add(iso)
-        denom = full_peak if full_peak > 0 else covered_peak
-        if end_h in (12, 15, 18):
-            slots.append({
-                "valid_kst": vk,
-                "date": iso,
-                "hour": end_h,
-                "proposed_mw": round_half_up_0(prop_tot) or 0,
-                "mean3_mw": round_half_up_0(mean3_tot) or 0,
-                "cf_pct": round_half_up_1(100.0 * prop_tot / denom) if denom > 0 else 0.0,
-                "regions": reg_mw,
-            })
-        # 3시간 평균을 천문 일사량(extraterrestrial_irradiance) 비율로 1시간 단위 분해 (에너지 보존)
-        block_hours = (end_h - 2, end_h - 1, end_h)
-        for lbl, lat_c, lon_c, p_mw, m3_mw, cap in city_hourly_contrib:
-            exts = [extraterrestrial_irradiance(day_obj, lat_c, lon_c, h - 1, h) for h in block_hours]
-            ext_sum = sum(exts)
-            if ext_sum <= 0.0:
-                continue
-            for h, ext_v in zip(block_hours, exts):
-                if ext_v <= 0.0:
+    def _interp_city_day(city: str, day_obj: dt.date, lat_c: float, lon_c: float) -> dict[tuple[str, int], tuple[float, float, float, float, float]]:
+        iso = day_obj.isoformat()
+        out: dict[tuple[str, int], tuple[float, float, float, float, float]] = {}
+        for m in ("ECMWF", "GFS", "KIM"):
+            pts = []
+            for end_h in (9, 12, 15, 18, 21):
+                row = samples.get(m, {}).get((city, iso, end_h))
+                if row is None:
                     continue
-                frac = 3.0 * ext_v / ext_sum
-                hp = min(cap, p_mw * frac)
-                hm3 = min(cap, m3_mw * frac)
-                cell = hourly_acc.setdefault((iso, h), {"p": 0.0, "m3": 0.0, "regs": {}})
-                cell["p"] += hp
-                cell["m3"] += hm3
-                cell["regs"][lbl] = cell["regs"].get(lbl, 0.0) + hp
+                ext3 = extraterrestrial_irradiance(day_obj, lat_c, lon_c, end_h - 3, end_h)
+                if ext3 > 20.0:
+                    kt = min(1.05, max(0.0, row[0] / ext3))
+                    pts.append((end_h - 1.5, kt, row[1], row[2], row[3], row[4]))
+            if len(pts) < 2:
+                continue
+            for h in range(7, 20):
+                ext1 = extraterrestrial_irradiance(day_obj, lat_c, lon_c, h - 1, h)
+                if ext1 <= 0.0:
+                    out[(m, h)] = (0.0, pts[0][2], math.nan, math.nan, math.nan)
+                    continue
+                x = h - 0.5
+                if x <= pts[0][0]:
+                    _, kt, t2, lc, mc, hc = pts[0]
+                elif x >= pts[-1][0]:
+                    _, kt, t2, lc, mc, hc = pts[-1]
+                else:
+                    kt = t2 = lc = mc = hc = 0.0
+                    for i in range(len(pts) - 1):
+                        if pts[i][0] <= x <= pts[i + 1][0]:
+                            f = (x - pts[i][0]) / (pts[i + 1][0] - pts[i][0])
+                            kt = pts[i][1] * (1.0 - f) + pts[i + 1][1] * f
+                            t2 = pts[i][2] * (1.0 - f) + pts[i + 1][2] * f
+                            lc = _pv_interp_opt(pts[i][3], pts[i + 1][3], f)
+                            mc = _pv_interp_opt(pts[i][4], pts[i + 1][4], f)
+                            hc = _pv_interp_opt(pts[i][5], pts[i + 1][5], f)
+                            break
+                out[(m, h)] = (kt * ext1, t2, lc, mc, hc)
+        return out
 
-    hourly: list[dict] = []
+    full_peak = sum(float(cm.get("peak_mw") or 0.0) for cm in city_models.values())
     denom_all = full_peak if full_peak > 0 else 1.0
+    hourly: list[dict] = []
+    slots: list[dict] = []
+
     for day_obj in day_list:
         iso = day_obj.isoformat()
-        if iso not in covered_dates:
+        city_day_nwp: dict[str, dict] = {}
+        covered_peak = 0.0
+        for city, cm in city_models.items():
+            lat_c = float(cm.get("lat") or 36.0)
+            lon_c = float(cm.get("lon") or _PV_CITY_LON.get(city, 127.5))
+            hn = _interp_city_day(city, day_obj, lat_c, lon_c)
+            if hn:
+                city_day_nwp[city] = hn
+                covered_peak += float(cm.get("peak_mw") or 0.0)
+        if covered_peak < full_peak * 0.7:
             continue
+
+        day_hourly: list[dict] = []
         for h in range(1, 25):
-            cell = hourly_acc.get((iso, h))
-            p_val = cell["p"] if cell else 0.0
-            m3_val = cell["m3"] if cell else 0.0
-            regs_out = {k: round_half_up_0(v) or 0 for k, v in (cell["regs"].items() if cell else ())} if p_val >= 1.0 else {}
-            hourly.append({
+            prop_tot = 0.0
+            mean3_tot = 0.0
+            regs_out: dict[str, int] = {}
+            if 7 <= h <= 19:
+                ha_sin = math.sin(math.radians(15.0 * ((h - 0.5) - 12.5)))
+                for city, cm in city_models.items():
+                    hn = city_day_nwp.get(city)
+                    if not hn:
+                        continue
+                    e_row = hn.get(("ECMWF", h))
+                    g_row = hn.get(("GFS", h))
+                    k_row = hn.get(("KIM", h))
+                    avail = [r for r in (e_row, g_row, k_row) if r is not None]
+                    if not avail:
+                        continue
+                    avg_dswrf = sum(r[0] for r in avail) / len(avail)
+                    if avg_dswrf <= 0.0:
+                        continue
+                    e_val = e_row[0] if e_row is not None else avg_dswrf
+                    g_val = g_row[0] if g_row is not None else avg_dswrf
+                    k_val = k_row[0] if k_row is not None else avg_dswrf
+                    ens = (e_val + g_val + k_val) / 3.0
+                    t2m = sum(r[1] for r in avail) / len(avail)
+                    lccs = [r[2] for r in avail if math.isfinite(r[2])]
+                    mccs = [r[3] for r in avail if math.isfinite(r[3])]
+                    hccs = [r[4] for r in avail if math.isfinite(r[4])]
+                    lcc = (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0
+                    mcc = (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0
+                    hcc = (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0
+                    sin_alt = _pv_solar_sin_alt_1h(iso, h, float(cm.get("lat") or 36.0))
+                    feats = [
+                        e_val, g_val, k_val,
+                        ens * (t2m - 20.0) / 100.0,
+                        ens / sin_alt * 0.1,
+                        ens * lcc, ens * mcc, ens * hcc,
+                        ens * ha_sin,
+                    ]
+                    w = cm.get("weights") or []
+                    peak_c = float(cm.get("peak_mw") or 0.0)
+                    cap = peak_c * 1.15 if peak_c > 0 else 1e9
+                    p_mw = max(0.0, min(cap, sum(a * b for a, b in zip(w, feats))))
+                    m3_mw = max(0.0, min(cap, float(cm.get("mean3_slope") or 0.0) * ens))
+                    prop_tot += p_mw
+                    mean3_tot += m3_mw
+                    if p_mw >= 1.0:
+                        regs_out[cm.get("label") or city] = round_half_up_0(p_mw) or 0
+            pt = {
                 "valid_kst": f"{iso} {h:02d}:00",
                 "date": iso,
                 "hour": h,
-                "proposed_mw": round_half_up_0(p_val) or 0,
-                "mean3_mw": round_half_up_0(m3_val) or 0,
-                "cf_pct": round_half_up_1(100.0 * p_val / denom_all) if p_val > 0 else 0.0,
+                "proposed_mw": round_half_up_0(prop_tot) or 0,
+                "mean3_mw": round_half_up_0(mean3_tot) or 0,
+                "cf_pct": round_half_up_1(100.0 * prop_tot / denom_all) if prop_tot > 0 else 0.0,
                 "regions": regs_out,
-            })
+            }
+            day_hourly.append(pt)
+            hourly.append(pt)
+
+        for end_h in (12, 15, 18):
+            blk = [p for p in day_hourly if end_h - 2 <= p["hour"] <= end_h]
+            if blk:
+                p_avg = sum(p["proposed_mw"] for p in blk) / len(blk)
+                m3_avg = sum(p["mean3_mw"] for p in blk) / len(blk)
+                slots.append({
+                    "valid_kst": f"{iso} {end_h:02d}:00",
+                    "date": iso,
+                    "hour": end_h,
+                    "proposed_mw": round_half_up_0(p_avg) or 0,
+                    "mean3_mw": round_half_up_0(m3_avg) or 0,
+                    "cf_pct": round_half_up_1(100.0 * p_avg / denom_all) if p_avg > 0 else 0.0,
+                    "regions": blk[1]["regions"] if len(blk) >= 2 else blk[0]["regions"],
+                })
 
     return {
-        "model_version": model.get("version", 1),
+        "model_version": model.get("version", 2),
+        "resolution": model.get("resolution", "1h"),
         "horizon_days": 4,
         "peak_mw": round_half_up_1(full_peak),
         "eval_peak_mw": model.get("peak_mw"),

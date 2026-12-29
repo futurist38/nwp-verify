@@ -903,7 +903,7 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   h.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
   assert.equal(h.els.emTenDayControls.hidden, true);
   assert.equal(h.els.emHourlyControls.hidden, true);
-  assert.match(h.els.emLeftLegend.innerHTML, /전국 시장 태양광 발전량 예측 \(MW\)/);
+  assert.match(h.els.emLeftLegend.innerHTML, /전력시장內 태양광 발전량 예측 \(MW/);
   assert.match(h.els.emMainChart.innerHTML, /id="emPvSvg"/);
   assert.match(h.els.emMainChart.innerHTML, /D\+0~D\+3 24시간/);
   assert.match(h.els.emMainChart.innerHTML, /3,850 MW/);
