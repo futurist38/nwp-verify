@@ -83,6 +83,7 @@
 /* 세그먼트 버튼 그룹 공통 */
 .em-seg {
   display: inline-flex;
+  max-width: 100%;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   overflow: hidden;
@@ -839,10 +840,80 @@
 .em-pv-reg-chip em { font-style: normal; font-weight: 800; }
 
 @media (max-width: 640px) {
-  .em-pv-kpis { grid-template-columns: 1fr; }
-  .em-pv-bm-scale, .em-pv-bm-row { grid-template-columns: 120px minmax(0, 1fr) 76px; font-size: 10.5px; }
+  /* 모바일 세그먼트 버튼 잘림·선택 불가 해소 + 터치 영역 확대 */
+  .em-seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    overflow: hidden;
+  }
+  .em-seg button {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+    min-height: 38px;
+    padding: 7px 8px;
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.25;
+    border-left: 1px solid #cbd5e1;
+    border-top: 1px solid #cbd5e1;
+    margin-top: -1px;
+    margin-left: -1px;
+  }
+  #emLeftViewBar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  #emLeftViewBar button {
+    min-height: 42px;
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+  .em-pv-scope-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .em-pv-cap-ctrl {
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .em-pv-cap-ctrl input {
+    width: 90px;
+    min-height: 36px;
+    font-size: 16px;
+    padding: 4px 8px;
+  }
+  .em-pv-cap-ctrl .em-seg {
+    width: auto;
+    flex: 1 1 130px;
+  }
+  .em-pv-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .em-pv-kpi:first-child {
+    grid-column: 1 / -1;
+  }
+  .em-pv-kpi b { font-size: 15.5px; }
+  .em-pv-box {
+    padding: 10px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .em-pv-svg {
+    min-width: 540px;
+  }
+  .em-pv-bm-scale, .em-pv-bm-row {
+    grid-template-columns: 108px minmax(0, 1fr) 74px;
+    gap: 6px;
+    font-size: 10.8px;
+  }
   .em-pv-reg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .em-staging-note { margin-left: 0; }
+  .em-staging-note { margin-left: 0; white-space: normal; }
   .em-lowren-bar { font-size: 12px; padding: 7px 10px; }
   .em-lowren-actions { margin-left: auto; }
   .em-norm-lab b { font-size: 15px; }
