@@ -198,10 +198,10 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
         if not payload or not payload.get("slots"):
             # staging 브랜치의 verification/forecast가 오래됐으면 origin/main 최신 예보 CSV 사용
             with tempfile.TemporaryDirectory(prefix="pv-fcst-") as tmp_fc:
-                res = _run_git(["fetch", "-q", "origin", "main"], repo)
+                res = _run_git(["fetch", "-q", "origin", "main"], cwd=repo)
                 if res.returncode == 0:
                     tar_p = Path(tmp_fc) / "fc.tar"
-                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast"], repo)
+                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast"], cwd=repo)
                     if arc.returncode == 0 and tar_p.is_file():
                         with tarfile.open(tar_p) as tf:
                             tf.extractall(Path(tmp_fc), filter=_archive_member)
