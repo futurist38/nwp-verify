@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRoleGate, MANUAL_LOCK_KEY } = require("../site/role-gate.js");
+const { createRoleGate, STORAGE_KEY } = require("../site/role-gate.js");
 
 function makeClassList() {
   const set = new Set();
@@ -17,20 +17,21 @@ function makeFakeDom() {
     emAuthBtn: { textContent: "", title: "", attrs: {}, classList: makeClassList(), setAttribute(k, v) { this.attrs[k] = v; } },
     emAuthModal: { hidden: true },
     emAuthForm: {},
-    emAuthKey: { value: "", disabled: false, focus() {}, select() {} },
+    emAuthId: { value: "", disabled: false, focus() {} },
+    emAuthKey: { value: "", disabled: false, focus() {} },
     emAuthSubmit: { disabled: false },
     emAuthCancel: {},
     emAuthStatus: { textContent: "" },
   };
   let fallbackClicked = 0;
-  let adminLeftActive = false;
+  let userLeftActive = false;
   const doc = {
     body: { classList: makeClassList() },
     documentElement: { dataset: {} },
     getElementById: id => els[id] || null,
     querySelector: sel => {
-      if (sel === "#emLeftViewBar button[data-admin-only].on" && adminLeftActive) return { on: true };
-      if (sel === '#emLeftViewBar button[data-leftview="todayHourly"]') return { click() { fallbackClicked += 1; adminLeftActive = false; } };
+      if (sel.includes("#emLeftViewBar") && sel.includes('[data-role-min="user"].on') && userLeftActive) return { on: true };
+      if (sel === '#emLeftViewBar button[data-leftview="todayHourly"]') return { click() { fallbackClicked += 1; userLeftActive = false; } };
       return null;
     },
   };
@@ -44,63 +45,55 @@ function makeFakeDom() {
     doc,
     els,
     storage,
-    setAdminLeftActive: v => { adminLeftActive = v; },
+    setUserLeftActive: v => { userLeftActive = v; },
     getFallbackClicks: () => fallbackClicked,
   };
 }
 
-test("role-gate: 기본값은 viewer(잠금)이며 기존 Supabase 세션 유효 시 자동 admin 전환", async () => {
+test("role-gate: admin/admin 로그인은 전체(admin), user/battery^7 로그인은 일부(user), 오답 거부", async () => {
   const dom = makeFakeDom();
-  const gate = createRoleGate({
-    document: dom.doc,
-    storage: dom.storage,
-    createStore: () => ({ access: async () => Date.now() + 3600000 }),
-  });
-  const role = await gate.mount();
-  assert.equal(role, "admin");
-  assert.equal(dom.doc.body.classList.contains("em-admin"), true);
-  assert.equal(dom.doc.documentElement.dataset.role, "admin");
-  assert.equal(dom.els.emAuthBtn.textContent, "🔓 관리자");
-});
+  const gate = createRoleGate({ document: dom.doc, storage: dom.storage });
+  assert.equal(gate.mount(), "guest");
+  assert.equal(dom.els.emAuthBtn.textContent, "🔒 로그인");
 
-test("role-gate: 키 입력 성공 시 admin 전환, 잘못된 키(403)는 거부, 잠금 시 기본 뷰 복귀", async () => {
-  const dom = makeFakeDom();
-  const gate = createRoleGate({
-    document: dom.doc,
-    storage: dom.storage,
-    createStore: () => ({
-      access: async () => 0,
-      unlock: async key => {
-        if (key !== "secret-key") throw Object.assign(new Error("forbidden"), { status: 403 });
-        return { ok: true };
-      },
-    }),
-  });
-  assert.equal(await gate.mount(), "viewer");
-  assert.equal(dom.doc.body.classList.contains("em-admin"), false);
-
-  // 버튼 클릭 → 모달 열림
-  dom.els.emAuthBtn.onclick();
-  assert.equal(dom.els.emAuthModal.hidden, false);
-
-  // 오답 키 입력
+  // 오답 거부
+  dom.els.emAuthId.value = "user";
   dom.els.emAuthKey.value = "wrong";
   await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
-  assert.equal(gate.getRole(), "viewer");
+  assert.equal(gate.getRole(), "guest");
   assert.match(dom.els.emAuthStatus.textContent, /올바르지 않습니다/);
 
-  // 정답 키 입력 → admin 활성화 및 모달 닫힘
-  dom.els.emAuthKey.value = "secret-key";
+  // user / battery^7 → user 역할
+  dom.els.emAuthId.value = "user";
+  dom.els.emAuthKey.value = "battery^7";
+  await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
+  assert.equal(gate.getRole(), "user");
+  assert.equal(dom.doc.body.classList.contains("em-role-user"), true);
+  assert.equal(dom.doc.body.classList.contains("em-role-admin"), false);
+  assert.equal(dom.els.emAuthBtn.textContent, "👤 user");
+  assert.equal(dom.storage.getItem(STORAGE_KEY), "user");
+
+  // 로그아웃 시 user 전용 뷰 보고 있으면 기본 뷰로 복귀
+  dom.setUserLeftActive(true);
+  dom.els.emAuthBtn.onclick();
+  assert.equal(gate.getRole(), "guest");
+  assert.equal(dom.getFallbackClicks(), 1);
+  assert.equal(dom.storage.getItem(STORAGE_KEY), null);
+
+  // admin / admin → admin 역할 (전체 기능)
+  dom.els.emAuthId.value = "admin";
+  dom.els.emAuthKey.value = "admin";
   await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
   assert.equal(gate.getRole(), "admin");
+  assert.equal(dom.doc.body.classList.contains("em-role-admin"), true);
   assert.equal(dom.doc.body.classList.contains("em-admin"), true);
-  assert.equal(dom.els.emAuthModal.hidden, true);
+  assert.equal(dom.els.emAuthBtn.textContent, "🔓 admin");
+});
 
-  // 관리자 전용 뷰(pvForecast) 보던 중 잠금 전환 시 todayHourly로 자동 복귀
-  dom.setAdminLeftActive(true);
-  dom.els.emAuthBtn.onclick();
-  assert.equal(gate.getRole(), "viewer");
-  assert.equal(dom.doc.body.classList.contains("em-admin"), false);
-  assert.equal(dom.storage.getItem(MANUAL_LOCK_KEY), "1");
-  assert.equal(dom.getFallbackClicks(), 1);
+test("role-gate: 새로고침 시 localStorage 저장 역할 자동 복원", () => {
+  const dom = makeFakeDom();
+  dom.storage.setItem(STORAGE_KEY, "admin");
+  const gate = createRoleGate({ document: dom.doc, storage: dom.storage });
+  assert.equal(gate.mount(), "admin");
+  assert.equal(dom.doc.documentElement.dataset.role, "admin");
 });

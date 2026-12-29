@@ -784,7 +784,7 @@
                     <i class="em-live-dot"></i><span>오늘(01~24시) 예보-관측</span><span id="emTodayTabDelta"></span>
                   </button>
                   <button type="button" data-leftview="ensemble" aria-pressed="false" class="em-leftview-btn">앙상블(ECMWF 50)</button>
-                  <button type="button" data-leftview="pvForecast" data-admin-only aria-pressed="false" class="em-leftview-btn">태양광 예측 (MW)</button>
+                  <button type="button" data-leftview="pvForecast" data-role-min="user" aria-pressed="false" class="em-leftview-btn">태양광 예측 (MW)</button>
                 </div>
 
                 <div id="emTenDayControls" class="em-seg" role="group" aria-label="10일 그래프 지역 기준" hidden>
@@ -2630,7 +2630,7 @@
               <button type="button" data-pvscope="total" class="em-pvscope-btn${state.pvScope === "total" ? " on" : ""}" aria-pressed="${state.pvScope === "total"}">총 태양광</button>
               <button type="button" data-pvscope="market" class="em-pvscope-btn${state.pvScope === "market" ? " on" : ""}" aria-pressed="${state.pvScope === "market"}">전력시장內</button>
             </div>
-            <div class="em-pv-cap-ctrl">
+            <div class="em-pv-cap-ctrl" data-role-min="admin">
               <label for="emPvCapInput">설비용량</label>
               <input id="emPvCapInput" type="number" min="100" max="200000" step="100" value="${Math.round(sm.capMw)}" aria-label="설비용량 MW" />
               <span>MW</span>

@@ -922,8 +922,12 @@
   .em-ens-empty { min-height: 180px; }
 }
 
-/* 사용자 로그인(역할)별 화면 분기 (Option A: [data-admin-only]) */
-body:not(.em-admin) [data-admin-only] {
+/* 사용자 로그인(역할)별 화면 분기 (Option A: guest / user / admin) */
+body:not(.em-role-user):not(.em-role-admin) [data-role-min="user"] {
+  display: none !important;
+}
+body:not(.em-role-admin) [data-role-min="admin"],
+body:not(.em-role-admin) [data-admin-only] {
   display: none !important;
 }
 .head-actions {
@@ -954,6 +958,11 @@ body:not(.em-admin) [data-admin-only] {
   background: #eff6ff;
   border-color: #93c5fd;
   color: #1d4ed8;
+}
+.em-auth-btn.user {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
 }
 .em-auth-modal {
   position: fixed;

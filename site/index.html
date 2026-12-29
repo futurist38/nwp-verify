@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="forecast-compare.css?v=2">
 <link rel="stylesheet" href="satellite.css?v=1">
 <link rel="stylesheet" href="status.css?v=3">
-<link rel="stylesheet" href="energy-main.css?v=3">
+<link rel="stylesheet" href="energy-main.css?v=4">
 <link rel="stylesheet" href="weather-3d.css?v=1">
 <link rel="stylesheet" href="weather-3d-beta.css?v=6">
 </head>
@@ -38,7 +38,7 @@
     </div>
     <div class="head-actions">
       <div id="freshPill" class="pill" title="site-data 마지막 발행 시각 기준">갱신 확인 중…</div>
-      <button id="emAuthBtn" type="button" class="em-auth-btn" aria-pressed="false" title="관리자 로그인 (전용 기능 표시)">🔒</button>
+      <button id="emAuthBtn" type="button" class="em-auth-btn" aria-pressed="false" title="로그인하여 추가 기능 표시">🔒 로그인</button>
     </div>
   </div>
   <nav id="tabs">
@@ -446,9 +446,10 @@
 <div id="chartTip" class="tip" hidden></div>
 <div id="emAuthModal" class="em-auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="emAuthTitle">
   <form id="emAuthForm" class="em-auth-card">
-    <h2 id="emAuthTitle">관리자 전용 화면 로그인</h2>
-    <p class="em-auth-desc">보고서 편집과 동일한 관리자 키를 입력하면 전용 기능(태양광 예측 등)이 표시됩니다.</p>
-    <input id="emAuthKey" type="password" autocomplete="current-password" placeholder="관리자 키 입력" aria-label="관리자 키" />
+    <h2 id="emAuthTitle">로그인</h2>
+    <p class="em-auth-desc">계정 권한에 따라 표시되는 기능과 화면이 달라집니다.</p>
+    <input id="emAuthId" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디" aria-label="아이디" />
+    <input id="emAuthKey" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호" />
     <p id="emAuthStatus" class="em-auth-status" role="status" aria-live="polite"></p>
     <div class="em-auth-actions">
       <button id="emAuthCancel" type="button" class="em-auth-cancel">닫기</button>
@@ -456,8 +457,7 @@
     </div>
   </form>
 </div>
-<script src="energy-shared.js?v=1"></script>
-<script src="role-gate.js?v=1"></script>
+<script src="role-gate.js?v=2"></script>
 <script src="overview.js?v=2"></script>
 <script src="energy-main.js?v=2"></script>
 <script src="surface-grid.js?v=4"></script>
