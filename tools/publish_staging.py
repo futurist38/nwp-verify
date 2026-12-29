@@ -201,7 +201,7 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
                 res = _run_git(["fetch", "-q", "origin", "main"], cwd=repo)
                 if res.returncode == 0:
                     tar_p = Path(tmp_fc) / "fc.tar"
-                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast"], cwd=repo)
+                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast", "verification/kmafcst"], cwd=repo)
                     if arc.returncode == 0 and tar_p.is_file():
                         with tarfile.open(tar_p) as tf:
                             tf.extractall(Path(tmp_fc), filter=_archive_member)

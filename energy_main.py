@@ -1430,14 +1430,78 @@ def build_solar_outlook(verif_p: Path, today: dt.date) -> dict:
     return outlook
 
 
-def _pv_solar_sin_alt_1h(iso_date: str, hour: int, lat_deg: float) -> float:
-    doy = dt.datetime.strptime(iso_date, "%Y-%m-%d").timetuple().tm_yday
-    hr_mid = hour - 0.5
+def _pv_clear_sky_poa_eff(
+    day: dt.date,
+    hour: int,
+    lat_deg: float,
+    lon_deg: float,
+    t2m: float,
+    tilt_deg: float = 18.0,
+) -> tuple[float, float]:
+    """Return (ghi_clear, poa_clear_eff) in W/m2 for a south-facing tilted panel."""
+    doy = day.timetuple().tm_yday
+    lat = math.radians(lat_deg)
     decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
-    ha = math.radians(15.0 * (hr_mid - 12.5))
-    lat_r = math.radians(lat_deg)
-    val = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
-    return max(0.28, val)
+    b = 2 * math.pi * (doy - 81) / 364
+    eot = 0.1645 * math.sin(2 * b) - 0.1255 * math.cos(b) - 0.025 * math.sin(b)
+    solar_hr = (hour - 0.5) + (lon_deg - 135.0) / 15.0 + eot
+    ha = math.radians(15.0 * (solar_hr - 12.0))
+    cos_z = math.sin(lat) * math.sin(decl) + math.cos(lat) * math.cos(decl) * math.cos(ha)
+    if cos_z <= 0.06:
+        return 0.0, 0.0
+    ghi_clr = 1098.0 * cos_z * math.exp(-0.059 / cos_z)
+    tilt = math.radians(tilt_deg)
+    lat_t = lat - tilt
+    cos_aoi = max(0.0, math.sin(lat_t) * math.sin(decl) + math.cos(lat_t) * math.cos(decl) * math.cos(ha))
+    rb = min(2.0, cos_aoi / max(0.15, cos_z))
+    dhi_clr = ghi_clr * 0.18
+    poa_clr = (ghi_clr - dhi_clr) * rb + dhi_clr * (1.0 + math.cos(tilt)) / 2.0 + ghi_clr * 0.20 * (1.0 - math.cos(tilt)) / 2.0
+    t_cell = t2m + 0.028 * poa_clr
+    return ghi_clr, max(0.0, poa_clr * (1.0 - 0.0038 * (t_cell - 25.0)))
+
+
+def _pv_load_latest_kma_sky(verif_p: Path, today: dt.date, target_cities: set[str]) -> tuple[str | None, dict[tuple[str, str, int], tuple[float, float]]]:
+    """Load latest KMA short-term hourly SKY & POP for D+0..D+3 from verification/kmafcst."""
+    kdir = verif_p / "kmafcst"
+    if not kdir.is_dir():
+        return None, {}
+    best_issue = ""
+    best_doc: dict | None = None
+    for offset in (0, -1, -2):
+        ymd = (today + dt.timedelta(days=offset)).strftime("%Y%m%d")
+        p = kdir / f"{ymd}.json"
+        if not p.is_file():
+            continue
+        doc = _read_json(p)
+        if not isinstance(doc, dict) or not doc:
+            continue
+        for iss_k in sorted(doc.keys(), reverse=True):
+            if iss_k > best_issue and isinstance(doc.get(iss_k), dict):
+                best_issue = iss_k
+                best_doc = doc[iss_k]
+                break
+        if best_doc:
+            break
+    if not best_doc:
+        return None, {}
+    out: dict[tuple[str, str, int], tuple[float, float]] = {}
+    for city in target_cities:
+        sky_m = best_doc.get(f"{city}#SKY") or {}
+        pop_m = best_doc.get(f"{city}#POP") or {}
+        if not isinstance(sky_m, dict):
+            continue
+        for ymdh, sv in sky_m.items():
+            if not isinstance(ymdh, str) or len(ymdh) != 10:
+                continue
+            iso = f"{ymdh[:4]}-{ymdh[4:6]}-{ymdh[6:8]}"
+            try:
+                hh = int(ymdh[8:10])
+                if 7 <= hh <= 19:
+                    out[(city, iso, hh)] = ((float(sv) - 1.0) / 3.0, float(pop_m.get(ymdh, 0.0) or 0.0) / 100.0)
+            except (TypeError, ValueError):
+                continue
+    iss_label = f"{best_issue[4:6]}/{best_issue[6:8]} {best_issue[8:10]}KST" if len(best_issue) == 10 else None
+    return iss_label, out
 
 
 def _pv_interp_opt(a: float, b: float, f: float) -> float:
@@ -1459,16 +1523,18 @@ def build_pv_forecast(
     today: dt.date,
     model_path: Path | None = None,
 ) -> dict | None:
-    """Build D+0~D+3 24h 1-hour direct national/regional market PV forecast (MW) + verified backtest."""
+    """Build D+0~D+3 24h 2-stage Clear-Sky x Cloud (+KMA SKY/POP) PV forecast (MW) + 3-model band."""
     mp = Path(model_path) if model_path is not None else (Path(BASE_DIR) / "models" / "pv_forecast.json")
     model = _read_json(mp)
     if not isinstance(model, dict) or not isinstance(model.get("models"), dict):
         return None
     city_models: dict[str, dict] = model["models"]
     target_cities = set(city_models.keys())
+    tilt_deg = float(model.get("tilt_deg") or 18.0)
     day_list = [today + dt.timedelta(days=offset) for offset in range(4)]
     days = set(day_list)
     months = {(today - dt.timedelta(days=7)).strftime("%Y-%m"), *(d.strftime("%Y-%m") for d in days)}
+    kma_issue, kma_sky = _pv_load_latest_kma_sky(verif_p, today, target_cities)
 
     latest_runs: dict[str, dt.datetime] = {}
     samples: dict[str, dict[tuple[str, str, int], tuple[float, float, float, float, float]]] = {}
@@ -1580,6 +1646,9 @@ def build_pv_forecast(
         for h in range(1, 25):
             prop_tot = 0.0
             mean3_tot = 0.0
+            clr_tot = 0.0
+            lo_tot = 0.0
+            hi_tot = 0.0
             regs_out: dict[str, int] = {}
             if 7 <= h <= 19:
                 ha_sin = math.sin(math.radians(15.0 * ((h - 0.5) - 12.5)))
@@ -1601,27 +1670,53 @@ def build_pv_forecast(
                     k_val = k_row[0] if k_row is not None else avg_dswrf
                     ens = (e_val + g_val + k_val) / 3.0
                     t2m = sum(r[1] for r in avail) / len(avail)
+                    lat_c = float(cm.get("lat") or 36.0)
+                    lon_c = float(cm.get("lon") or _PV_CITY_LON.get(city, 127.5))
+                    ghi_clr, poa_clr = _pv_clear_sky_poa_eff(day_obj, h, lat_c, lon_c, t2m, tilt_deg)
+                    if ghi_clr < 25.0 or poa_clr < 25.0:
+                        continue
+                    c_cap = float(cm.get("c_cap") or 0.0)
+                    p_clr = c_cap * poa_clr
                     lccs = [r[2] for r in avail if math.isfinite(r[2])]
                     mccs = [r[3] for r in avail if math.isfinite(r[3])]
                     hccs = [r[4] for r in avail if math.isfinite(r[4])]
                     lcc = (sum(lccs) / len(lccs) if lccs else 0.0) / 100.0
                     mcc = (sum(mccs) / len(mccs) if mccs else 0.0) / 100.0
                     hcc = (sum(hccs) / len(hccs) if hccs else 0.0) / 100.0
-                    sin_alt = _pv_solar_sin_alt_1h(iso, h, float(cm.get("lat") or 36.0))
-                    feats = [
-                        e_val, g_val, k_val,
-                        ens * (t2m - 20.0) / 100.0,
-                        ens / sin_alt * 0.1,
-                        ens * lcc, ens * mcc, ens * hcc,
-                        ens * ha_sin,
-                    ]
+                    ks, kp = kma_sky.get((city, iso, h), (0.0, 0.0))
+                    has_k = 1.0 if (city, iso, h) in kma_sky else 0.0
+                    kt_e = min(1.15, max(0.0, e_val / ghi_clr))
+                    kt_g = min(1.15, max(0.0, g_val / ghi_clr))
+                    kt_k = min(1.15, max(0.0, k_val / ghi_clr))
+                    kt_ens = (kt_e + kt_g + kt_k) / 3.0
                     w = cm.get("weights") or []
+
+                    def _eval_kc(ke: float, kg: float, kk: float) -> float:
+                        km = (ke + kg + kk) / 3.0
+                        f = [
+                            ke, kg, kk,
+                            km * lcc, km * mcc, km * hcc,
+                            km * ha_sin,
+                            km * ks * has_k, km * kp * has_k,
+                        ]
+                        return max(0.0, min(1.08, sum(a * b for a, b in zip(w, f))))
+
+                    kc_hat = _eval_kc(kt_e, kt_g, kt_k)
+                    kt_min, kt_max = min(kt_e, kt_g, kt_k), max(kt_e, kt_g, kt_k)
+                    kc_lo = min(kc_hat, _eval_kc(kt_min, kt_min, kt_min))
+                    kc_hi = max(kc_hat, _eval_kc(kt_max, kt_max, kt_max))
+
+                    p_mw = p_clr * kc_hat
+                    p_lo = p_clr * kc_lo
+                    p_hi = p_clr * kc_hi
                     peak_c = float(cm.get("peak_mw") or 0.0)
                     cap = peak_c * 1.15 if peak_c > 0 else 1e9
-                    p_mw = max(0.0, min(cap, sum(a * b for a, b in zip(w, feats))))
                     m3_mw = max(0.0, min(cap, float(cm.get("mean3_slope") or 0.0) * ens))
                     prop_tot += p_mw
                     mean3_tot += m3_mw
+                    clr_tot += p_clr
+                    lo_tot += p_lo
+                    hi_tot += p_hi
                     if p_mw >= 1.0:
                         regs_out[cm.get("label") or city] = round_half_up_0(p_mw) or 0
             pt = {
@@ -1630,6 +1725,9 @@ def build_pv_forecast(
                 "hour": h,
                 "proposed_mw": round_half_up_0(prop_tot) or 0,
                 "mean3_mw": round_half_up_0(mean3_tot) or 0,
+                "clear_sky_mw": round_half_up_0(clr_tot) or 0,
+                "band_lo_mw": round_half_up_0(lo_tot) or 0,
+                "band_hi_mw": round_half_up_0(hi_tot) or 0,
                 "cf_pct": round_half_up_1(100.0 * prop_tot / denom_all) if prop_tot > 0 else 0.0,
                 "regions": regs_out,
             }
@@ -1652,13 +1750,16 @@ def build_pv_forecast(
                 })
 
     return {
-        "model_version": model.get("version", 2),
+        "model_version": model.get("version", 3),
+        "architecture": model.get("architecture", "2stage_clearsky_cloud_kma"),
         "resolution": model.get("resolution", "1h"),
         "horizon_days": 4,
         "peak_mw": round_half_up_1(full_peak),
         "eval_peak_mw": model.get("peak_mw"),
         "total_market_peak_mw": model.get("total_market_peak_mw"),
+        "ppabtm_factors": model.get("ppabtm_factors") or {"ppa": 2.1173, "btm": 0.6777, "ppabtm": 2.7950, "total": 3.7950, "ref_date": "2026-12-27"},
         "runs": {m: run_dt.strftime("%m/%d %HUTC") for m, run_dt in sorted(latest_runs.items())},
+        "kma_issue": kma_issue,
         "hourly": hourly,
         "slots": slots,
         "backtest": {

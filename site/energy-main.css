@@ -801,6 +801,7 @@
 
 /* 태양광 발전량 예측(MW) + Walk-Forward 백테스트 뷰 */
 .em-pv-stage { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
+.em-pv-scope-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .em-pv-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .em-pv-kpi { border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 10px; background: #f8fafc; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
 .em-pv-kpi.accent { background: #ecfdf5; border-color: #a7f3d0; }
