@@ -194,20 +194,31 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
             sys.path.insert(0, str(repo))
         import energy_main
         today = energy_main.now_kst().date()
-        payload = energy_main.build_pv_forecast(repo / "verification", today, model_path=model_path)
-        if not payload or not payload.get("hourly"):
-            # staging 브랜치의 verification/forecast가 오래됐으면 origin/main 최신 예보 CSV 사용
-            with tempfile.TemporaryDirectory(prefix="pv-fcst-") as tmp_fc:
-                res = _run_git(["fetch", "-q", "origin", "main"], cwd=repo)
-                if res.returncode == 0:
+        payload = None
+        # staging 브랜치의 verification/* 가 오래됐을 수 있으므로 origin/main 최신 검증 자료를 우선 사용
+        with tempfile.TemporaryDirectory(prefix="pv-fcst-") as tmp_fc:
+            res = _run_git(["fetch", "-q", "origin", "main"], cwd=repo)
+            if res.returncode == 0:
+                want = [
+                    "verification/forecast",
+                    "verification/kmafcst",
+                    "verification/ppabtm",
+                    "verification/obs",
+                    "verification/ens",
+                ]
+                ls = _run_git(["ls-tree", "-d", "--name-only", "FETCH_HEAD", *want], cwd=repo)
+                existing_dirs = [p for p in ls.stdout.splitlines() if p.strip()] if ls.returncode == 0 else []
+                if "verification/forecast" in existing_dirs:
                     tar_p = Path(tmp_fc) / "fc.tar"
-                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", "verification/forecast", "verification/kmafcst"], cwd=repo)
+                    arc = _run_git(["archive", "--format=tar", "-o", str(tar_p), "FETCH_HEAD", *existing_dirs], cwd=repo)
                     if arc.returncode == 0 and tar_p.is_file():
                         with tarfile.open(tar_p) as tf:
                             tf.extractall(Path(tmp_fc), filter=_archive_member)
                         fresh = energy_main.build_pv_forecast(Path(tmp_fc) / "verification", today, model_path=model_path)
                         if fresh and fresh.get("hourly"):
                             payload = fresh
+        if not payload or not payload.get("hourly"):
+            payload = energy_main.build_pv_forecast(repo / "verification", today, model_path=model_path)
         if not payload:
             return False
         dest = snapshot / "energy_main" / "pv_forecast.json"

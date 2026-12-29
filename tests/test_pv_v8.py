@@ -1,0 +1,410 @@
+"""PV v8 엔진 단위테스트 (표준 라이브러리만 사용)."""
+import csv
+import datetime as dt
+import json
+import math
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+
+import energy_main as em
+import train_pv_forecast as tr
+
+TODAY = dt.date(2026, 11, 10)  # 화요일
+FC_COLS = ["model", "run_utc", "valid_kst", "step_h", "city", "t2m_C", "tcc_pct", "lcc_pct", "mcc_pct",
+           "hcc_pct", "dswrf_avg_Wm2", "tp_mm", "win_h"]
+CLEAR = {9: 90.0, 12: 480.0, 15: 510.0, 18: 90.0, 21: 0.0}
+N = len(em.PV_FEATURES)
+
+
+def head(gain: float) -> list[float]:
+    return [gain / 3] * 3 + [0.0] * (N - 3)
+
+
+class Archive:
+    """임시 verification 폴더."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.rows: list[dict] = []
+
+    def add_run(self, run: dt.datetime, days, hours=em.PV_END_HOURS, scale=1.0, models=em.PV_MODELS, **extra):
+        for m in models:
+            for day in days:
+                for h in hours:
+                    valid = dt.datetime.combine(day, dt.time(h))
+                    if valid <= run + dt.timedelta(hours=9):
+                        continue
+                    for city in tr.CITY_GEO:
+                        self.rows.append({
+                            "model": m, "run_utc": f"{run:%Y-%m-%d %H:%M}", "valid_kst": f"{valid:%Y-%m-%d %H:%M}",
+                            "city": city, "t2m_C": 12.0, "tcc_pct": 5.0, "lcc_pct": 0.0, "mcc_pct": 0.0,
+                            "hcc_pct": 0.0, "dswrf_avg_Wm2": CLEAR[h] * scale, "tp_mm": 0.0, "win_h": 3.0, **extra})
+        self.write("forecast/2026-11.csv", FC_COLS, self.rows)
+
+    def write(self, name: str, cols: list[str], rows: list[dict]):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols)
+            w.writeheader()
+            w.writerows(rows)
+
+    def write_json(self, name: str, doc):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def write_packets(self, hours: dict[tuple[dt.date, int], float], per_hour=12):
+        rows = []
+        for (day, h), mw in hours.items():
+            for k in range(1, per_hour + 1):
+                t = dt.datetime.combine(day, dt.time(h - 1)) + dt.timedelta(minutes=5 * k)
+                rows.append({"baseDateTime": f"{t:%Y%m%d%H%M%S}", "ppabtm_mw": mw,
+                             "total_pv_mw": mw * 1.4, "market_pv_mw": mw * 0.4})
+        self.write("ppabtm/2026-11.csv", ["baseDateTime", "ppabtm_mw", "total_pv_mw", "market_pv_mw"], rows)
+
+
+class PvCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.arc = Archive(self.root)
+        self.days = [TODAY + dt.timedelta(days=k) for k in range(4)]
+        self.model = {
+            "version": 8, "city_geo": tr.CITY_GEO, "capacities_mw": tr.DEFAULT_CAPACITY_MW,
+            "target_models": {t: {"capacity_mw": c, "weights": head(0.9), "weights_kma": head(0.9),
+                                  "weights_nokma": head(0.9), "mean3_slope": 1.0, "residual_trees": []}
+                              for t, c in tr.DEFAULT_CAPACITY_MW.items()},
+        }
+
+    def build(self, now=None, today=TODAY):
+        self.arc.write_json("model.json", self.model)
+        return em.build_pv_forecast(self.root, today, model_path=self.root / "model.json", now=now)
+
+    @staticmethod
+    def cf(doc, day, tgt="ppabtm", key="cf_pct"):
+        return {r["hour"]: r["targets"][tgt][key] for r in doc["hourly"] if r["date"] == day.isoformat()}
+
+
+class InterpolationTest(unittest.TestCase):
+    def test_three_hour_energy_is_preserved_exactly(self):
+        cases = [
+            {9: 90, 12: 480, 15: 510, 18: 90, 21: 0},
+            {9: 5, 12: 700, 15: 20, 18: 150, 21: 0},  # 급변: 배율이 클램프를 벗어나는 경우
+            {9: 0, 12: 0, 15: 300, 18: 0, 21: 0},
+            {9: 330, 12: 800, 15: 830, 18: 380, 21: 12},
+        ]
+        for day in (dt.date(2026, 6, 21), dt.date(2026, 12, 21)):
+            for flux in cases:
+                slots = {h: (float(v), 10.0, *[math.nan] * 5) for h, v in flux.items()}
+                out = em._pv_disaggregate_3h(slots, day, 35.17, 126.85)
+                for end_h, v in flux.items():
+                    if day.month == 12 and end_h == 21:
+                        continue  # 해가 진 뒤 블록
+                    got = sum(out[h][0] for h in range(end_h - 2, end_h + 1))
+                    self.assertAlmostEqual(got, 3 * v, places=6, msg=f"{day} {end_h} {flux}")
+                self.assertTrue(all(r[0] >= 0 for r in out.values()))
+
+    def test_requires_two_daylight_blocks(self):
+        self.assertEqual(em._pv_disaggregate_3h({12: (400.0, 5.0, 0, 0, 0, 0, 0)}, TODAY, 36.0, 127.0), {})
+
+    def test_training_uses_the_runtime_operator(self):
+        """Open-Meteo 1시간 자료도 3시간 평균 → 같은 보간을 거친다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            times = [f"2026-06-1{d}T{h:02d}:00" for d in (0, 1) for h in range(24)]
+            sw = [max(0.0, 800 * math.sin(math.pi * (int(t[11:13]) - 5) / 15)) if 5 < int(t[11:13]) < 20 else 0.0
+                  for t in times]
+            hourly = {"time": times}
+            for sfx in ("ecmwf_ifs025", "gfs_seamless"):
+                hourly[f"shortwave_radiation_{sfx}"] = sw
+                hourly[f"temperature_2m_{sfx}"] = [20.0] * 48
+                for lay in ("low", "mid", "high"):
+                    hourly[f"cloud_cover_{lay}_{sfx}"] = [50] * 48
+            for city in tr.CITY_GEO:
+                (root / f"{city}.json").write_text(json.dumps({"hourly": hourly}), encoding="utf-8")
+            (root / "a.csv").write_text("date,hour,actual_ppabtm_mw,x\n" + "".join(
+                f"2026-06-11,{h},9000,\n" for h in range(1, 25)), encoding="utf-8")
+            got = {x["h"]: x["s"] for x in tr.load_multiyear(root / "a.csv", root)}
+        noon = sum(got[h]["ghi"][0] for h in (10, 11, 12))
+        self.assertAlmostEqual(noon, sum(sw[24 + h] for h in (10, 11, 12)), places=6)
+        self.assertAlmostEqual(got[12]["tcc"], 0.875)
+        self.assertEqual(got[12]["tp"], 0.0)
+
+
+class PhysicsTest(unittest.TestCase):
+    def test_poa_gain_is_seasonal_and_bounded(self):
+        def ratio(day):
+            _clr, ext, beam = em._pv_hour_geometry(day, 13, 36.0, 127.5)
+            return em._pv_poa_eff(0.7 * ext, ext, beam, 25.0) / (0.7 * ext)
+        self.assertGreater(ratio(dt.date(2026, 12, 21)), ratio(dt.date(2026, 6, 21)))
+        for h in range(5, 21):
+            self.assertLessEqual(em._pv_hour_geometry(dt.date(2026, 12, 21), h, 36.0, 127.5)[2], 2.6)
+
+    def test_erbs_limits(self):
+        self.assertAlmostEqual(em._pv_erbs_diffuse_fraction(0.0), 1.0)
+        self.assertAlmostEqual(em._pv_erbs_diffuse_fraction(0.9), 0.165)
+        self.assertGreater(em._pv_erbs_diffuse_fraction(0.3), em._pv_erbs_diffuse_fraction(0.6))
+
+
+class ModelTest(PvCase):
+    def state(self, **kw):
+        s = {"h": 13, "lead": 1, "ghi": [600.0] * 3, "poa": [800.0] * 3, "clr": 700.0, "ext": 900.0, "sa": 0.6,
+             "t2m": 20.0, "lcc": 0.2, "mcc": 0.0, "hcc": 0.0, "tcc": 0.4, "tp": 0.5, "honam": 0.0, "cc": 0.0,
+             "yn": 0.0, "ks": 0.5, "kp": 0.2, "has_k": True, "ha_sin": 0.0, "sin_doy": 0.6, "cos_doy": 0.8}
+        return {**s, **kw}
+
+    def test_feature_vectors_match_names(self):
+        f = dict(zip(em.PV_FEATURES, em._pv_features(self.state()), strict=True))
+        self.assertEqual(len(em._pv_tree_features(self.state(), 0.5)), len(em.PV_TREE_FEATURES))
+        self.assertAlmostEqual(f["poa_tcc_ecmwf"], 0.32)
+        self.assertAlmostEqual(f["poa_log1p_tp"], 0.40)
+        self.assertAlmostEqual(f["poa_sin_doy"], 0.48)
+        self.assertAlmostEqual(f["poa_kma_sky"], 0.40)
+
+    def test_heads_are_selected_by_kma_availability(self):
+        tm = {"weights_kma": head(0.6), "weights_nokma": head(0.3), "weights": head(0.9)}
+        self.assertAlmostEqual(em._pv_predict_cf(tm, self.state(), 8), 0.48)
+        self.assertAlmostEqual(em._pv_predict_cf(tm, self.state(has_k=False), 8), 0.24)
+        self.assertAlmostEqual(em._pv_predict_cf({"weights": head(0.9)}, self.state(), 8), 0.72)
+
+    def test_length_mismatch_and_bad_trees_are_safe(self):
+        for w in ([], [0.3], head(0.5) + [9.0, 9.0]):
+            self.assertTrue(0.0 <= em._pv_predict_cf({"weights": w}, self.state(), 8) <= 1.0)
+        self.assertEqual(em._pv_tree_adjust([[99, 0.0, 0.1, 0.1]], [1.0]), 0.0)
+        self.assertEqual(em._pv_tree_adjust([[0, 0.5, None, None]], [1.0]), 0.0)
+
+    def test_tree_adjustment_is_clamped(self):
+        self.assertAlmostEqual(em._pv_tree_adjust([[0, 12, 0.01, [1, 0.5, 0.02, 0.03]]], [13, 0.4]), 0.02)
+        self.assertEqual(em._pv_tree_adjust([0.1, 0.1], []), 0.15)
+        self.assertEqual(em._pv_tree_adjust([-0.1, -0.1], []), -0.15)
+
+    def test_legacy_model_still_runs(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        self.model["version"] = 6
+        for tm in self.model["target_models"].values():
+            for k in ("weights_kma", "weights_nokma", "residual_trees"):
+                tm.pop(k)
+            tm["weights"] = [0.3] * 3 + [0.0] * 12
+        self.assertGreater(self.cf(self.build(), TODAY)[13], 30)
+
+    def test_shipped_model_contract(self):
+        path = ROOT / "models" / "pv_forecast.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(doc["version"], 8)
+        self.assertLess(path.stat().st_size, 200_000)
+        self.assertEqual(tuple(doc["feature_names"]), em.PV_FEATURES)
+        for key in ("benchmarks", "benchmarks_by_target", "monthly", "daily_eval_series", "peaks", "eval_slots"):
+            self.assertTrue(doc[key], key)
+        self.assertEqual(set(doc["benchmarks"]), set(tr.METHODS))
+
+        def leaves(node):
+            return [node] if not isinstance(node, list) else leaves(node[2]) + leaves(node[3])
+        for tm in doc["target_models"].values():
+            self.assertEqual(tm["weights"], tm["weights_kma"])
+            self.assertEqual({len(tm["weights_kma"]), len(tm["weights_nokma"])}, {N})
+            self.assertEqual([tm["weights_nokma"][i] for i in tr.KMA_IDX], [0.0, 0.0])
+            self.assertTrue(all(abs(v) <= 0.15 for t in tm["residual_trees"] for v in leaves(t)))
+
+
+class RuntimeTest(PvCase):
+    def test_late_run_keeps_morning_slots(self):
+        """00UTC 런이 도착해도 당일 09시 슬롯은 이전 런 값을 유지하고, 겹치는 슬롯은 새 런을 쓴다."""
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        before = self.cf(self.build(), TODAY)
+        self.arc.add_run(dt.datetime(2026, 11, 10, 3), self.days, scale=0.5)
+        samples, latest = em._pv_load_slots(self.root, set(self.days), set(tr.CITY_GEO))
+        iso = TODAY.isoformat()
+        self.assertEqual(samples["ECMWF"][("광주", iso, 12)][0], 480.0)
+        self.assertEqual(samples["ECMWF"][("광주", iso, 15)][0], 255.0)
+        self.assertEqual(latest["ECMWF"], dt.datetime(2026, 11, 10, 3))
+        after = self.cf(self.build(), TODAY)
+        self.assertEqual(before[8], after[8])
+        self.assertGreater(after[11], 0)
+        self.assertLess(after[14], before[14])
+
+    def test_older_run_later_in_file_does_not_win(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days, scale=0.5)
+        self.arc.add_run(dt.datetime(2026, 11, 9, 0), self.days)
+        samples, _ = em._pv_load_slots(self.root, set(self.days), set(tr.CITY_GEO))
+        self.assertEqual(samples["GFS"][("대전", TODAY.isoformat(), 12)][0], 240.0)
+
+    def test_now_hides_future_runs(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        self.arc.add_run(dt.datetime(2026, 11, 10, 6), self.days, scale=0.1)
+        doc = self.build(now=dt.datetime(2026, 11, 10, 10))
+        self.assertEqual(doc["runs"]["ECMWF"], "11/09 12UTC")
+
+    def test_output_schema(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        doc = self.build()
+        self.assertEqual(len(doc["hourly"]), 96)
+        for r in doc["hourly"]:
+            self.assertLessEqual({"valid_kst", "date", "hour", "proposed_mw", "mean3_mw", "band_lo_mw", "band_hi_mw",
+                                  "cf_pct", "targets", "regions_wm2"}, set(r))
+            for t in r["targets"].values():
+                self.assertEqual(set(t), {"cf_pct", "lo_cf_pct", "hi_cf_pct", "m3_cf_pct", "mw"})
+                self.assertTrue(t["lo_cf_pct"] <= t["cf_pct"] <= t["hi_cf_pct"])
+        json.dumps(doc, allow_nan=False)
+        self.assertIsNone(doc["nowcast"])
+        self.assertEqual(set(doc["capacity_scaler"].values()), {1.0})
+
+    def test_missing_optional_weather_fields(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days, tcc_pct="", tp_mm="", lcc_pct="", t2m_C="")
+        self.assertGreater(self.cf(self.build(), TODAY)[13], 0)
+
+    def test_kma_switches_head(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        for tm in self.model["target_models"].values():
+            tm["weights_nokma"] = head(0.45)
+        issue = {}
+        for city in tr.CITY_GEO:
+            hrs = [f"20261110{h:02d}" for h in range(6, 24)]
+            issue.update({city: dict.fromkeys(hrs, 12.0), f"{city}#SKY": dict.fromkeys(hrs, 1),
+                          f"{city}#POP": dict.fromkeys(hrs, 0)})
+        self.arc.write_json("kmafcst/20261110.json", {"2026111005": issue})
+        doc = self.build()
+        self.assertGreater(self.cf(doc, self.days[0])[13], 1.7 * self.cf(doc, self.days[1])[13])
+
+
+class NowcastTest(PvCase):
+    def setUp(self):
+        super().setUp()
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        self.base = self.cf(self.build(now=dt.datetime(2026, 11, 10, 9)), TODAY)
+
+    def actual(self, h, ratio):
+        return self.base[h] / 100 * 26000 * ratio
+
+    def test_ratio_decays_and_past_hours_stay(self):
+        self.arc.write_packets({(TODAY, h): self.actual(h, 0.8) for h in (10, 11, 12)})
+        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 3))
+        got = self.cf(doc, TODAY)
+        self.assertEqual(doc["nowcast"]["source"], "ppabtm")
+        self.assertEqual(doc["nowcast"]["h0"], 12)
+        self.assertAlmostEqual(doc["nowcast"]["ratio"]["ppabtm"], 0.8, places=2)
+        for h in (9, 11, 12):
+            self.assertEqual(got[h], self.base[h])
+        for h in (13, 15):
+            self.assertAlmostEqual(got[h] / self.base[h], 1 - 0.2 * math.exp(-(h - 12) / 4), delta=0.01)
+        self.assertEqual(self.cf(doc, self.days[1]), self.cf(self.build(now=dt.datetime(2026, 11, 10, 9)), self.days[1]))
+
+    def test_not_applied_before_11_or_with_few_packets(self):
+        self.arc.write_packets({(TODAY, h): self.actual(h, 0.5) for h in (9, 10)})
+        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 10, 30))["nowcast"])
+        self.arc.write_packets({(TODAY, 12): self.actual(12, 0.5)}, per_hour=5)
+        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 12, 30))["nowcast"])
+        self.arc.write_packets({(TODAY, 12): self.actual(12, 0.5)})
+        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 11, 58))["nowcast"])  # 시간 미확정
+
+    def test_ratio_is_clamped_and_zero_packets_ignored(self):
+        self.arc.write_packets({(TODAY, 12): self.actual(12, 0.1)})
+        self.assertEqual(self.build(now=dt.datetime(2026, 11, 10, 12, 5))["nowcast"]["ratio"]["ppabtm"], 0.6)
+        self.arc.write_packets({(TODAY, 12): 0.0})
+        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 5))
+        self.assertIsNone(doc["nowcast"])
+        self.assertEqual(self.cf(doc, TODAY), self.base)
+
+    def test_asos_fallback(self):
+        _s, _l = em._pv_load_slots(self.root, {TODAY}, set(tr.CITY_GEO))
+        hours = em._pv_day_hours(_s, tr.CITY_GEO, TODAY)
+        rows = [{"TM": "2026-11-10 12:00:00", "STN": em.PV_STN[c], "SI": hours[c][("GFS", 12)][0] * 0.0036 * 0.7}
+                for c in tr.CITY_GEO]
+        self.arc.write("obs/2026-11.csv", ["TM", "STN", "SI"], rows)
+        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 30))
+        self.assertEqual(doc["nowcast"]["source"], "asos_si")
+        self.assertAlmostEqual(doc["nowcast"]["ratio"]["ppabtm"], 0.85, places=2)
+
+    def test_capacity_scaler(self):
+        self.assertEqual(em._pv_capacity_scaler([1.05] * 7), 1.0)
+        self.assertEqual(em._pv_capacity_scaler([1.05] * 8), 1.05)
+        self.assertEqual(em._pv_capacity_scaler([2.0] * 8), 1.12)
+        self.assertEqual(em._pv_capacity_scaler([0.2] * 8), 0.92)
+        past = [TODAY - dt.timedelta(days=k) for k in range(1, 8)]  # 토·일 포함
+        for d in past:
+            self.arc.add_run(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(12)), [d])
+        self.arc.write_packets({(d, h): self.actual(h, 1.0) * (1.08 if d.weekday() < 5 else 3.0)
+                                for d in past for h in (11, 12, 13, 14)})
+        doc_off = self.build(now=dt.datetime(2026, 11, 10, 9))
+        self.assertEqual(doc_off["capacity_scaler"]["ppabtm"], 1.0)
+        doc = em.build_pv_forecast(self.root, TODAY, model_path=self.root / "model.json",
+                                   now=dt.datetime(2026, 11, 10, 9), enable_capacity_scaler=True)
+        self.assertAlmostEqual(doc["capacity_scaler"]["ppabtm"], 1.08, delta=0.03)
+        self.assertAlmostEqual(self.cf(doc, TODAY)[13] / self.base[13], doc["capacity_scaler"]["ppabtm"], delta=0.01)
+
+
+class EnsembleTest(PvCase):
+    def setUp(self):
+        super().setUp()
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        self.now = dt.datetime(2026, 11, 10, 9)
+        self.base = self.build(now=self.now)
+
+    def write_ens(self, run="2026110912", scale=(0.4, 0.8, 1.1), **extra):
+        vk = [(d, h) for d in self.days for h in em.PV_END_HOURS]
+        body = {"step": list(range(len(vk))), "valid_kst": [f"{d:%Y%m%d}{h:02d}" for d, h in vk]}
+        for key, k in zip(("p10", "p50", "p90"), scale):
+            body[key] = [CLEAR[h] * k for _d, h in vk]
+        self.arc.write_json(f"ens/ssrd_{run}.json", {
+            "run": run, "param": "ssrd_Wm2", "win_h": 3, "n_members": 50, "cities": {c: body for c in tr.CITY_GEO}, **extra})
+
+    def test_blends_only_day2_and_day3(self):
+        self.write_ens()
+        doc = self.build(now=self.now)
+        self.assertEqual(doc["ens_run"], "11/09 12UTC")
+        for lead, day in enumerate(self.days):
+            old, new = self.cf(self.base, day), self.cf(doc, day)
+            if lead < 2:
+                self.assertEqual(old, new)
+            else:
+                self.assertLess(new[13], old[13])
+                self.assertLess(self.cf(doc, day, key="lo_cf_pct")[13], 0.6 * new[13])
+                self.assertGreater(self.cf(doc, day, key="hi_cf_pct")[13], new[13])
+
+    def test_missing_stale_or_broken_files_fall_back(self):
+        self.write_ens(run="2026110100")
+        self.write_ens(run="2026110912", param="unknown")
+        (self.root / "ens" / "ssrd_2026110900.json").write_text("{", encoding="utf-8")
+        doc = self.build(now=self.now)
+        self.assertIsNone(doc["ens_run"])
+        self.assertEqual(doc["hourly"], self.base["hourly"])
+
+    def test_temperature_ensemble_ignores_ssrd(self):
+        self.write_ens()
+        self.arc.write_json("ens/2026110900.json", {"run": "2026110900", "param": "2t", "cities": {"서울": {"p50": [1]}}})
+        self.assertEqual(em.load_latest_ens(self.root, self.now)["param"], "2t")
+
+
+class TrainerTest(unittest.TestCase):
+    def test_irls_resists_outliers(self):
+        X = [[1.0, i / 50] for i in range(100)]
+        y = [0.2 + 0.3 * x[1] for x in X]
+        for i in range(0, 100, 10):
+            y[i] += 5.0
+        w = tr.fit_irls(X, y, strength=1e-9, iters=60)
+        self.assertAlmostEqual(w[0], 0.2, delta=0.01)
+        self.assertAlmostEqual(w[1], 0.3, delta=0.01)
+
+    def test_prior_and_frozen_columns(self):
+        X, y = [[1.0, 1.0]] * 20, [0.5] * 20
+        w = tr.fit_irls(X, y, prior=[0.1, 9.0], strength=1e6, frozen=[1])
+        self.assertAlmostEqual(w[0], 0.1, places=3)
+        self.assertEqual(w[1], 0.0)
+
+    def test_trees_respect_min_leaf_and_match_runtime(self):
+        X = [[i % 24, i / 400] for i in range(400)]
+        r = [0.05 if x[1] > 0.5 else -0.05 for x in X]
+        trees = tr.fit_trees(X, r, n_trees=30, depth=2, min_leaf=80, lr=0.2)
+        self.assertAlmostEqual(em._pv_tree_adjust(trees, [3, 0.9]), 0.05, delta=0.005)
+        self.assertAlmostEqual(em._pv_tree_adjust(trees, [3, 0.1]), -0.05, delta=0.005)
+        self.assertNotIsInstance(tr.fit_trees(X[:150], r[:150], n_trees=1, min_leaf=80)[0], list)
+
+
+if __name__ == "__main__":
+    unittest.main()
