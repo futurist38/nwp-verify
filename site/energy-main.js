@@ -2562,6 +2562,7 @@
           `;
           return;
         }
+        const hourly = Array.isArray(pvData.hourly) ? pvData.hourly : [];
         const slots = Array.isArray(pvData.slots) ? pvData.slots : [];
         const bt = pvData.backtest || {};
         const bm = bt.benchmarks || {};
@@ -2575,69 +2576,119 @@
         const impEcmwf = finite(ecmwfBm.mae) && ecmwfBm.mae > 0 && finite(propBm.mae)
           ? Math.round((propBm.mae - ecmwfBm.mae) / ecmwfBm.mae * 1000) / 10 : null;
 
-        // 1) D+0~D+4 3시간 예측 SVG
+        // 1) D+0~D+3 24시간 연속 시계열 SVG (hourly 우선, 구버전 호환 시 slots fallback)
+        const fcstSeries = hourly.length ? hourly : slots;
+        const isHourlyPv = hourly.length > 0;
         let fcstHtml = "";
-        if (slots.length) {
-          const maxSlot = slots.reduce((a, b) => (b.proposed_mw > a.proposed_mw ? b : a), slots[0]);
-          const maxSlotInfo = fmtDate(maxSlot.date);
-          const W = 740, H = 225, L = 48, R = 16, T = 22, B = 42, PW = W - L - R, PH = H - T - B;
-          const maxY = Math.max(peakMw * 0.85, ...slots.map(s => Math.max(s.proposed_mw || 0, s.mean3_mw || 0))) * 1.1;
+        if (fcstSeries.length) {
+          const maxPt = fcstSeries.reduce((a, b) => ((b.proposed_mw || 0) > (a.proposed_mw || 0) ? b : a), fcstSeries[0]);
+          const maxPtInfo = fmtDate(maxPt.date);
+          const maxHrLabel = isHourlyPv ? `${String(maxPt.hour).padStart(2, "0")}시` : `${maxPt.hour - 3}~${maxPt.hour}시`;
+          const W = 740, H = 232, L = 48, R = 16, T = 24, B = 42, PW = W - L - R, PH = H - T - B;
+          const maxY = Math.max(peakMw * 0.78, ...fcstSeries.map(s => Math.max(s.proposed_mw || 0, s.mean3_mw || 0))) * 1.12;
           const yStep = maxY > 5000 ? 1500 : 1000;
           const yTop = Math.ceil(maxY / yStep) * yStep;
           const Y = v => T + PH - (v / yTop) * PH;
-          const n = slots.length;
-          const stepX = PW / n;
-          const barW = Math.max(10, Math.min(28, stepX * 0.56));
-          let grid = "", bars = "", meanPts = [], dayLabels = "", lastDate = "";
+          const n = fcstSeries.length;
+          const X = i => n > 1 ? L + (i / (n - 1)) * PW : L + PW / 2;
+          const stepX = n > 1 ? PW / (n - 1) : PW;
+
+          let grid = "", nightBg = "", dayLabels = "", peakLabels = "", hitAreas = "";
           for (let gv = 0; gv <= yTop; gv += yStep) {
             const gy = Y(gv).toFixed(1);
             grid += `<line x1="${L}" y1="${gy}" x2="${W - R}" y2="${gy}" stroke="#e2e8f0" stroke-width="1"/>`;
             grid += `<text x="${L - 6}" y="${(Number(gy) + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#64748b">${gv.toLocaleString()}</text>`;
           }
-          slots.forEach((s, i) => {
-            const cx = L + (i + 0.5) * stepX;
-            const yVal = Y(s.proposed_mw || 0);
-            const bh = Math.max(1, T + PH - yVal);
-            const m3y = Y(s.mean3_mw || 0);
-            meanPts.push(`${cx.toFixed(1)},${m3y.toFixed(1)}`);
-            const isNewDay = s.date !== lastDate;
-            if (isNewDay && i > 0) {
-              const sepX = (L + i * stepX).toFixed(1);
-              grid += `<line x1="${sepX}" y1="${T}" x2="${sepX}" y2="${T + PH}" stroke="#cbd5e1" stroke-dasharray="3 3" stroke-width="1"/>`;
-            }
-            if (isNewDay) {
-              const dInfo = fmtDate(s.date);
-              const daySlots = slots.filter(x => x.date === s.date).length;
-              const midX = L + (i + daySlots / 2) * stepX;
-              dayLabels += `<text x="${midX.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${esc(dInfo.md)}(${esc(dInfo.dow)})</text>`;
-              lastDate = s.date;
-            }
-            const hrLbl = `${s.hour - 3}~${s.hour}`;
-            const topRegs = Object.entries(s.regions || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${v.toLocaleString()}MW`).join(", ");
-            const tipTitle = `${s.date} ${hrLbl}시 KST · 보정예측 ${(s.proposed_mw || 0).toLocaleString()}MW (${s.cf_pct ?? 0}%) · 3모델평균 ${(s.mean3_mw || 0).toLocaleString()}MW${topRegs ? ` · 주요권역: ${topRegs}` : ""}`;
-            const fill = s.hour === 15 ? "#f59e0b" : "#fbbf24";
-            bars += `<g class="em-pv-bar" data-pvidx="${i}">
-              <rect x="${(cx - barW / 2).toFixed(1)}" y="${yVal.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" stroke="#d97706" stroke-width="0.9"><title>${esc(tipTitle)}</title></rect>
-              <text x="${cx.toFixed(1)}" y="${(T + PH + 13).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#64748b">${s.hour}시</text>
-              ${s.hour === 15 ? `<text x="${cx.toFixed(1)}" y="${Math.max(T + 10, yVal - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">${Math.round((s.proposed_mw || 0) / 100) / 10}G</text>` : ""}
-            </g>`;
-          });
-          const meanLine = `<polyline fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" points="${meanPts.join(" ")}"/>`
-            + meanPts.map(pt => { const [px, py] = pt.split(","); return `<circle cx="${px}" cy="${py}" r="2.6" fill="#475569"/>`; }).join("");
-          fcstHtml = `
-            <div class="em-pv-kpis">
-              <div class="em-pv-kpi"><span>최대 예측 출력</span><b>${(maxSlot.proposed_mw || 0).toLocaleString()} MW</b><em>${esc(maxSlotInfo.md)} ${maxSlot.hour - 3}~${maxSlot.hour}시 (${maxSlot.cf_pct ?? 0}%)</em></div>
-              <div class="em-pv-kpi accent"><span>Walk-Forward 오차 (nMAE)</span><b>${finite(propBm.nmae_pct) ? propBm.nmae_pct.toFixed(2) + "%p" : "—"}</b><em>MAE ${finite(propBm.mae) ? Math.round(propBm.mae).toLocaleString() + " MW" : "—"} · KPX 6% 기준 통과</em></div>
-              <div class="em-pv-kpi"><span>3모델 단순평균 대비</span><b>${finite(impMean3) ? impMean3.toFixed(1) + "%" : "—"}</b><em>ECMWF 단독 대비 ${finite(impEcmwf) ? impEcmwf.toFixed(1) + "%" : "—"}</em></div>
-            </div>
-            <div class="em-pv-box">
-              <div class="em-pv-head"><span>D+0~D+4 3시간 전국 시장 태양광 예측 (MW)</span><span class="em-muted">막대=보정예측 · 점선=3모델 단순평균 · 마우스 오버 시 권역별 MW</span></div>
-              <svg viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="D+0~D+4 3시간 태양광 발전량 예측 그래프">
-                <text x="${L}" y="13" font-size="10" fill="#64748b">MW</text>
-                ${grid}${bars}${meanLine}${dayLabels}
-              </svg>
-            </div>
-          `;
+
+          if (isHourlyPv) {
+            const byDate = [];
+            fcstSeries.forEach((p, idx) => {
+              let g = byDate[byDate.length - 1];
+              if (!g || g.date !== p.date) { g = {date: p.date, start: idx, end: idx, peak: p, peakIdx: idx}; byDate.push(g); }
+              g.end = idx;
+              if ((p.proposed_mw || 0) > (g.peak.proposed_mw || 0)) { g.peak = p; g.peakIdx = idx; }
+            });
+            byDate.forEach((g, di) => {
+              if (di > 0) {
+                const sepX = (X(g.start) - stepX * 0.5).toFixed(1);
+                grid += `<line x1="${sepX}" y1="${T}" x2="${sepX}" y2="${T + PH}" stroke="#cbd5e1" stroke-dasharray="3 3" stroke-width="1"/>`;
+              }
+              // 야간 구간(01~06시, 19~24시) 연한 음영
+              const n1x = Math.max(L, X(g.start) - stepX * 0.5), n1w = Math.max(0, X(Math.min(g.end, g.start + 5)) - n1x);
+              if (n1w > 1) nightBg += `<rect x="${n1x.toFixed(1)}" y="${T}" width="${n1w.toFixed(1)}" height="${PH}" fill="#f1f5f9" opacity="0.65"/>`;
+              const n2s = Math.min(g.end, g.start + 18);
+              const n2x = X(n2s), n2e = Math.min(W - R, X(g.end) + stepX * 0.5);
+              if (n2e > n2x + 1) nightBg += `<rect x="${n2x.toFixed(1)}" y="${T}" width="${(n2e - n2x).toFixed(1)}" height="${PH}" fill="#f1f5f9" opacity="0.65"/>`;
+
+              const dInfo = fmtDate(g.date);
+              const midX = (X(g.start) + X(g.end)) / 2;
+              dayLabels += `<text x="${midX.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${esc(dInfo.md)}(${esc(dInfo.dow)})</text>`;
+              [6, 12, 18].forEach(hh => {
+                const hi = fcstSeries.findIndex((p, k) => k >= g.start && k <= g.end && p.hour === hh);
+                if (hi >= 0) dayLabels += `<text x="${X(hi).toFixed(1)}" y="${(T + PH + 13).toFixed(1)}" text-anchor="middle" font-size="9" fill="#94a3b8">${String(hh).padStart(2, "0")}</text>`;
+              });
+              if ((g.peak.proposed_mw || 0) >= 200) {
+                const px = X(g.peakIdx), py = Y(g.peak.proposed_mw || 0);
+                peakLabels += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.2" fill="#d97706" stroke="#ffffff" stroke-width="1.2"/>`
+                  + `<text x="${px.toFixed(1)}" y="${Math.max(T + 10, py - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#92400e">${(Math.round((g.peak.proposed_mw || 0) / 100) / 10).toFixed(1)}G</text>`;
+              }
+            });
+            const propPts = fcstSeries.map((p, i) => `${X(i).toFixed(1)},${Y(p.proposed_mw || 0).toFixed(1)}`);
+            const meanPts = fcstSeries.map((p, i) => `${X(i).toFixed(1)},${Y(p.mean3_mw || 0).toFixed(1)}`);
+            const areaPath = `M ${X(0).toFixed(1)},${(T + PH).toFixed(1)} L ${propPts.join(" L ")} L ${X(n - 1).toFixed(1)},${(T + PH).toFixed(1)} Z`;
+            hitAreas = fcstSeries.map((p, i) => {
+              const hx = Math.max(L, X(i) - stepX / 2), hw = Math.max(3, stepX);
+              return `<rect x="${hx.toFixed(1)}" y="${T}" width="${hw.toFixed(1)}" height="${PH}" fill="transparent" data-pvhr="${i}" style="cursor:crosshair"/>`;
+            }).join("");
+            fcstHtml = `
+              <div class="em-pv-kpis">
+                <div class="em-pv-kpi"><span>D+0~D+3 최대 예측 출력</span><b>${(maxPt.proposed_mw || 0).toLocaleString()} MW</b><em>${esc(maxPtInfo.md)} ${maxHrLabel} (${maxPt.cf_pct ?? 0}%)</em></div>
+                <div class="em-pv-kpi accent"><span>Walk-Forward 오차 (nMAE)</span><b>${finite(propBm.nmae_pct) ? propBm.nmae_pct.toFixed(2) + "%p" : "—"}</b><em>MAE ${finite(propBm.mae) ? Math.round(propBm.mae).toLocaleString() + " MW" : "—"} · KPX 6% 기준 통과</em></div>
+                <div class="em-pv-kpi"><span>3모델 단순평균 대비</span><b>${finite(impMean3) ? impMean3.toFixed(1) + "%" : "—"}</b><em>ECMWF 단독 대비 ${finite(impEcmwf) ? impEcmwf.toFixed(1) + "%" : "—"}</em></div>
+              </div>
+              <div class="em-pv-box">
+                <div class="em-pv-head"><span>D+0~D+3 24시간 전국 시장 태양광 예측 시계열 (MW · 96시간)</span><span class="em-muted">주황=보정예측 · 점선=3모델 단순평균 · 음영=야간 · 커서 이동 시 시간·권역별 MW</span></div>
+                <svg id="emPvSvg" viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="D+0~D+3 24시간 태양광 발전량 예측 시계열">
+                  <defs><linearGradient id="emPvGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.34"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0.03"/></linearGradient></defs>
+                  <text x="${L}" y="13" font-size="10" fill="#64748b">MW</text>
+                  ${nightBg}${grid}
+                  <path d="${areaPath}" fill="url(#emPvGrad)"/>
+                  <polyline fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3" points="${meanPts.join(" ")}"/>
+                  <polyline fill="none" stroke="#d97706" stroke-width="2.2" points="${propPts.join(" ")}"/>
+                  ${peakLabels}${dayLabels}
+                  <line id="emPvCross" x1="${L}" y1="${T}" x2="${L}" y2="${T + PH}" stroke="#0f172a" stroke-width="1" stroke-dasharray="3 2" opacity="0"/>
+                  <circle id="emPvDot" cx="${L}" cy="${T + PH}" r="4" fill="#d97706" stroke="#ffffff" stroke-width="1.5" opacity="0"/>
+                  ${hitAreas}
+                </svg>
+              </div>
+            `;
+          } else {
+            const barW = Math.max(10, Math.min(28, (PW / n) * 0.56));
+            let bars = "", meanPts = [], lastDate = "";
+            fcstSeries.forEach((s, i) => {
+              const cx = L + (i + 0.5) * (PW / n);
+              const yVal = Y(s.proposed_mw || 0);
+              meanPts.push(`${cx.toFixed(1)},${Y(s.mean3_mw || 0).toFixed(1)}`);
+              if (s.date !== lastDate) {
+                const dInfo = fmtDate(s.date);
+                const dayCnt = fcstSeries.filter(x => x.date === s.date).length;
+                dayLabels += `<text x="${(L + (i + dayCnt / 2) * (PW / n)).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">${esc(dInfo.md)}(${esc(dInfo.dow)})</text>`;
+                lastDate = s.date;
+              }
+              bars += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${yVal.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, T + PH - yVal).toFixed(1)}" rx="3" fill="#f59e0b" stroke="#d97706" stroke-width="0.9"/>`;
+            });
+            fcstHtml = `
+              <div class="em-pv-kpis">
+                <div class="em-pv-kpi"><span>최대 예측 출력</span><b>${(maxPt.proposed_mw || 0).toLocaleString()} MW</b><em>${esc(maxPtInfo.md)} ${maxHrLabel} (${maxPt.cf_pct ?? 0}%)</em></div>
+                <div class="em-pv-kpi accent"><span>Walk-Forward 오차 (nMAE)</span><b>${finite(propBm.nmae_pct) ? propBm.nmae_pct.toFixed(2) + "%p" : "—"}</b><em>MAE ${finite(propBm.mae) ? Math.round(propBm.mae).toLocaleString() + " MW" : "—"} · KPX 6% 기준 통과</em></div>
+                <div class="em-pv-kpi"><span>3모델 단순평균 대비</span><b>${finite(impMean3) ? impMean3.toFixed(1) + "%" : "—"}</b><em>ECMWF 단독 대비 ${finite(impEcmwf) ? impEcmwf.toFixed(1) + "%" : "—"}</em></div>
+              </div>
+              <div class="em-pv-box">
+                <div class="em-pv-head"><span>D+0~D+3 전국 시장 태양광 예측 (MW)</span><span class="em-muted">막대=보정예측 · 점선=3모델 단순평균</span></div>
+                <svg viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="태양광 발전량 예측 그래프">${grid}${bars}<polyline fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" points="${meanPts.join(" ")}"/>${dayLabels}</svg>
+              </div>
+            `;
+          }
         } else {
           fcstHtml = `
             <div class="em-pv-kpis">
@@ -2742,6 +2793,44 @@
         ` : "";
 
         chartHost.innerHTML = `<div class="em-pv-stage">${fcstHtml}${bmHtml}${evalSvg}${regHtml}</div>`;
+
+        if (isHourlyPv && fcstSeries.length) {
+          const tip = $id("emKmafTip");
+          const cross = $id("emPvCross");
+          const dotEl = $id("emPvDot");
+          const W = 740, H = 232, L = 48, R = 16, T = 24, B = 42, PW = W - L - R, PH = H - T - B;
+          const maxY = Math.max(peakMw * 0.78, ...fcstSeries.map(s => Math.max(s.proposed_mw || 0, s.mean3_mw || 0))) * 1.12;
+          const yStep = maxY > 5000 ? 1500 : 1000;
+          const yTop = Math.ceil(maxY / yStep) * yStep;
+          const X = i => fcstSeries.length > 1 ? L + (i / (fcstSeries.length - 1)) * PW : L + PW / 2;
+          const Y = v => T + PH - (v / yTop) * PH;
+          const show = (el, cx, cy) => {
+            const idx = Number(el.dataset.pvhr);
+            const p = fcstSeries[idx];
+            if (!p || !tip) return;
+            const px = X(idx).toFixed(1), py = Y(p.proposed_mw || 0).toFixed(1);
+            cross?.setAttribute("x1", px); cross?.setAttribute("x2", px); cross?.setAttribute("opacity", "0.6");
+            dotEl?.setAttribute("cx", px); dotEl?.setAttribute("cy", py); dotEl?.setAttribute("opacity", "1");
+            const dInfo = fmtDate(p.date);
+            const diff = (p.proposed_mw || 0) - (p.mean3_mw || 0);
+            const topRegs = Object.entries(p.regions || {}).sort((a, b) => b[1] - a[1]).slice(0, 5)
+              .map(([k, v]) => `${esc(k)} <b>${v.toLocaleString()}</b>`).join(" · ");
+            tip.innerHTML = `<div style="border-bottom:1px solid rgba(148,163,184,0.28);padding-bottom:3px;margin-bottom:4px"><b>${esc(dInfo.md)}(${esc(dInfo.dow)}) ${String(p.hour).padStart(2, "0")}시 KST</b></div>`
+              + `<div>보정 예측: <b style="color:#fbbf24">${(p.proposed_mw || 0).toLocaleString()} MW</b> (${p.cf_pct ?? 0}%)</div>`
+              + `<div style="color:#cbd5e1">3모델 단순평균: ${(p.mean3_mw || 0).toLocaleString()} MW (${diff >= 0 ? "+" : ""}${diff.toLocaleString()} MW)</div>`
+              + (topRegs ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed rgba(148,163,184,0.24);font-size:11px;color:#e2e8f0">${topRegs}</div>` : `<div style="margin-top:3px;font-size:11px;color:#94a3b8">야간 (일사 없음)</div>`);
+            tip.style.display = "block";
+            const vw = root.innerWidth || 1280;
+            tip.style.left = Math.min(Math.max(8, cx + 15), vw - 330) + "px";
+            tip.style.top = Math.max(8, cy - 96) + "px";
+          };
+          const hide = () => { if (tip) tip.style.display = "none"; cross?.setAttribute("opacity", "0"); dotEl?.setAttribute("opacity", "0"); };
+          chartHost.querySelectorAll("[data-pvhr]").forEach(el => {
+            el.onmousemove = ev => show(el, ev.clientX, ev.clientY);
+            el.onmouseleave = hide;
+            el.onclick = ev => show(el, ev.clientX, ev.clientY);
+          });
+        }
       }
 
       function renderAll() {

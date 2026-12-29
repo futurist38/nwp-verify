@@ -864,9 +864,16 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   const b = makeSampleBundle(false);
   b.pv_forecast = {
     model_version: 1,
+    horizon_days: 4,
     peak_mw: 7050.0,
     eval_peak_mw: 6558.5,
     runs: {ECMWF: "12/20 00UTC", GFS: "12/20 00UTC", KIM: "12/20 00UTC"},
+    hourly: Array.from({length: 96}, (_, i) => {
+      const d = Math.floor(i / 24), h = (i % 24) + 1;
+      const iso = `2026-12-${String(16 + d).padStart(2, "0")}`;
+      const mw = (h >= 9 && h <= 17) ? Math.round(3850 * Math.sin((h - 8) / 10 * Math.PI)) : 0;
+      return {valid_kst: `${iso} ${String(h).padStart(2, "0")}:00`, date: iso, hour: h, proposed_mw: mw, mean3_mw: Math.round(mw * 0.88), cf_pct: Math.round(mw / 70.5 * 10) / 10, regions: mw ? {"전남·광주": Math.round(mw * 0.33)} : {}};
+    }),
     slots: [
       {valid_kst: "2026-12-16 12:00", date: "2026-12-16", hour: 12, proposed_mw: 3100, mean3_mw: 2800, cf_pct: 44.0, regions: {"전남·광주": 1050, "충청권": 720}},
       {valid_kst: "2026-12-16 15:00", date: "2026-12-16", hour: 15, proposed_mw: 3850, mean3_mw: 3420, cf_pct: 54.6, regions: {"전남·광주": 1320, "충청권": 890}},
@@ -897,6 +904,8 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   assert.equal(h.els.emTenDayControls.hidden, true);
   assert.equal(h.els.emHourlyControls.hidden, true);
   assert.match(h.els.emLeftLegend.innerHTML, /전국 시장 태양광 발전량 예측 \(MW\)/);
+  assert.match(h.els.emMainChart.innerHTML, /id="emPvSvg"/);
+  assert.match(h.els.emMainChart.innerHTML, /D\+0~D\+3 24시간/);
   assert.match(h.els.emMainChart.innerHTML, /3,850 MW/);
   assert.match(h.els.emMainChart.innerHTML, /4\.56%p/);
   assert.match(h.els.emMainChart.innerHTML, /KPX 6%/);
