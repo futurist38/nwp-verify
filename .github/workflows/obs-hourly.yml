@@ -67,6 +67,7 @@ on:
       - 'tests/vilage_excel.test.cjs'
       - 'energy_main.py'
       - 'fetch_ens.py'
+      - 'fetch_ppabtm.py'
       - 'ecmwf_parallel.py'
       - 'site/energy-main.*'
       - 'tests/test_energy_main.py'
@@ -95,6 +96,7 @@ env:
   PYTHONIOENCODING: utf-8
   PYTHONUNBUFFERED: "1"
   KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+  DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
   # Cloudflare R2 (2026-09-08, 그림 저장소). 비어 있으면 그림을 site-data 에 두는 예전 방식으로 동작
   R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
   R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -182,6 +184,7 @@ jobs:
           node --test tests/vilage_excel.test.cjs
           python -m unittest discover -s tests -p 'test_energy_main.py'
           python -m unittest discover -s tests -p 'test_ens_and_solar.py'
+          python -m unittest discover -s tests -p 'test_fetch_ppabtm.py'
           node --test tests/energy_main.test.cjs
 
 
@@ -223,6 +226,9 @@ jobs:
 
       - name: 에너지기상 메인(풍력 9대 단지권 단기예보·서울 평년) 수집
         run: timeout 240 python energy_main.py --collect || echo "::warning::에너지기상 메인 풍력·평년 수집 지연 — 계속"
+
+      - name: 비계량 태양광(PPABTM · KPX 5분 발전원별 현황) 누적 수집
+        run: timeout 60 python fetch_ppabtm.py || echo "::warning::PPABTM 수집 지연 — 계속"
 
       - name: ECMWF 50멤버 앙상블 수집 (기수집 런 즉시 스킵 · 스텝 병렬)
         run: |
@@ -297,4 +303,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens verification/ppabtm

@@ -24,6 +24,7 @@ KEYS = {
     'city_forecast': ('model', 'run_utc', 'city', 'step_h'),
     'scores': ('valid_kst', 'city', 'model', 'run_utc', 'var'),
     'nowcast': ('issue_utc', 'lead_min', 'method'),
+    'ppabtm': ('baseDateTime',),
 }
 MISSING = object()
 
