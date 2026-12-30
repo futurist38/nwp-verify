@@ -2647,6 +2647,46 @@
         $id("emChartFootnote").textContent = `${sm.note}. 모델은 무차원 이용률(CF %)을 직접 예측하며, 설비용량 변경 시 재학습 없이 최신 용량을 곱해 MW를 산출합니다. Walk-Forward 검증(${rng}, ${bt.eval_slots || 0}시간 · 10–12월 동절기 포함) 기준입니다.`;
       }
 
+      // 한국형 재생e 수급압박지수(K-RSI): 총 태양광 기준이며 화면의 대상·단위 선택과 무관하다.
+      function buildKrsiPanel() {
+        const k = pvData?.krsi;
+        const days = Array.isArray(k?.days) ? k.days.filter(d => d && d.date && finite(d.score)) : [];
+        if (!days.length) return "";
+        const tierCls = {"태양광 관심": "t1", "태양광 유의": "t2", "태양광 경고": "t3"};
+        const pt = v => finite(v) ? String(round1(v)) : "—";
+        const cards = days.map(d => {
+          const info = fmtDate(d.date);
+          const tip = `정오대(11–15시) 예측 ${pt(d.output_gw)} GW / 계절 기대 ${pt(d.expected_gw)} GW (−${pt(d.rel_drop_pct)}%)`
+            + (finite(d.temp_anom) ? ` · 기온 평년차 ${d.temp_anom > 0 ? "+" : ""}${pt(d.temp_anom)}℃` : "")
+            + (d.capped ? " · 휴일 또는 단일일 상한 적용" : "");
+          return `
+              <div class="em-krsi-card ${tierCls[d.tier] || "t0"}" title="${esc(tip)}">
+                <div class="em-krsi-top"><span>D+${Number(d.lead) || 0} · ${esc(info.md)}(${esc(info.dow)})${d.offday && !info.isWeekend ? " 휴일" : ""}</span><i class="em-krsi-tier">${esc(d.tier)}</i></div>
+                <div class="em-krsi-main"><b>${Math.round(d.score)}</b><small>/100</small><em>정오대 결손 ${finite(d.deficit_gw) && d.deficit_gw >= 0.05 ? `−${d.deficit_gw.toFixed(1)}` : "0.0"} GW</em></div>
+                <div class="em-krsi-parts">공급 ${pt(d.s)} · 수요·정비 ${pt(d.d)} · 지속 ${pt(d.p)}${d.capped ? " (상한)" : ""}</div>
+              </div>`;
+        }).join("");
+        const sk = k.sukub;
+        let live = `<span class="em-krsi-live off">공급예비력(Sukub5mToday) 연동 대기</span>`;
+        if (sk && finite(sk.supp_reserve_gw)) {
+          const d0 = days.find(d => d.lead === 0);
+          const stamp = String(sk.kst_iso || "");
+          const hm = stamp.slice(11, 16);
+          const isMidday = stamp.slice(0, 10) === d0?.date && hm >= "11:00" && hm <= "15:00";
+          live = `<span class="em-krsi-live">실시간 공급예비력 ${sk.supp_reserve_gw.toFixed(1)} GW`
+            + (finite(d0?.erosion_pct) ? ` · 잠식률 ${Math.round(d0.erosion_pct)}%` : "")
+            + (hm ? ` <small>${esc(stamp.slice(5, 10).replace("-", "/"))} ${esc(hm)} 기준${isMidday ? "" : " · 낮 시간대 외 참고"}</small>` : "")
+            + `</span>`;
+        }
+        return `
+            <section class="em-krsi" aria-label="한국형 재생e 수급압박지수 K-RSI">
+              <div class="em-pv-head"><span>한국형 재생e 수급압박지수 (K-RSI, D+0–D+3)</span>${live}</div>
+              <div class="em-krsi-grid">${cards}
+              </div>
+              <div class="em-krsi-note">총 태양광 기준 · 정상 0–39 · 관심 40–59 · 유의 60–79 · 경고 80–100 · 공급예비력은 참고값(점수 미반영) · 전력수급 비상단계와 무관</div>
+            </section>`;
+      }
+
       function renderPvForecastChart() {
         const chartHost = $id("emMainChart");
         if (!pvData) {
@@ -2798,6 +2838,7 @@
               <div class="em-pv-kpi"><span>최대 3모델 불확실성 폭</span><b>${spanTxt}</b><em>${esc(spanSub)}</em></div>
               <div class="em-pv-kpi accent"><span>1시간 백테스트 nMAE (${esc(sm.short)})</span><b>${finite(propBm.nmae_pct) ? propBm.nmae_pct.toFixed(2) + "%p" : "—"}</b><em>MAE ${finite(propBm.mae) ? Math.round(propBm.mae).toLocaleString() + " MW" : "—"} · 3모델 평균 대비 ${finite(impMean3) ? impMean3.toFixed(1) + "%" : "—"}</em></div>
             </div>
+            ${buildKrsiPanel()}
             <div class="em-pv-box">
               <div class="em-pv-head"><span>D+0–D+3 24시간 ${esc(sm.short)} ${isCf ? "이용률(%)" : "발전량(MW)"} 시계열 (96시간)</span><span class="em-muted">주황 띠=3모델 범위 · 점선=3모델 평균 · 커서 이동 시 이용률·MW 상세</span></div>
               <svg id="emPvSvg" viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="D+0–D+3 24시간 태양광 예측 시계열">

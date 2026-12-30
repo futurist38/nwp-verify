@@ -68,6 +68,8 @@ on:
       - 'energy_main.py'
       - 'fetch_ens.py'
       - 'fetch_ppabtm.py'
+      - 'fetch_sukub.py'
+      - 'tests/test_fetch_sukub.py'
       - 'ecmwf_parallel.py'
       - 'site/energy-main.*'
       - 'tests/test_energy_main.py'
@@ -185,6 +187,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_energy_main.py'
           python -m unittest discover -s tests -p 'test_ens_and_solar.py'
           python -m unittest discover -s tests -p 'test_fetch_ppabtm.py'
+          python -m unittest discover -s tests -p 'test_fetch_sukub.py'
           node --test tests/energy_main.test.cjs
 
 
@@ -229,6 +232,11 @@ jobs:
 
       - name: 비계량 태양광(PPABTM · KPX 5분 발전원별 현황) 누적 수집
         run: timeout 60 python fetch_ppabtm.py || echo "::warning::PPABTM 수집 지연 — 계속"
+
+      - name: 전력수급현황(Sukub5mToday · KPX 5분) 누적 수집
+        env:
+          KPX_API_KEY: ${{ secrets.KPX_API_KEY || secrets.DATA_GO_KR_KEY }}
+        run: timeout 60 python fetch_sukub.py || echo "::warning::전력수급현황(Sukub5mToday) 수집 지연 — 계속"
 
       - name: ECMWF 50멤버 앙상블 수집 (기수집 런 즉시 스킵 · 스텝 병렬)
         run: |
@@ -303,4 +311,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens verification/ppabtm
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens verification/ppabtm verification/sukub

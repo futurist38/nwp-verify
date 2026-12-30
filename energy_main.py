@@ -2043,6 +2043,191 @@ def _pv_si_ratio(verif_p: Path, now: dt.datetime, states: dict[int, dict], hours
     return None
 
 
+# ── 한국형 재생e 수급압박지수(K-RSI, D+0–D+3) ──────────────────────────────────
+# 월 중순(15일) 정오대 기대 이용률(%) — 반올림한 계절 대표값만 싣고 일별 실적은 저장소에 두지 않는다.
+KRSI_EXPECTED_CF = (44.7, 51.9, 58.3, 59.7, 61.6, 54.8, 48.2, 51.5, 48.7, 48.7, 44.2, 34.5)
+KRSI_HOURS = (12, 13, 14, 15)  # 끝시각 기준 = 11:00–15:00 KST (2022–2026 보정과 동일 구간)
+# 양력 고정 공휴일(MM-DD)과 2027년 음력·대체공휴일. 음력·대체공휴일은 해마다 추가해야 한다.
+KRSI_FIXED_HOLIDAYS = frozenset((
+    "01-01", "03-01", "05-01", "05-05", "06-06", "07-17", "08-15", "10-03", "10-09", "12-25",
+))
+KRSI_EXTRA_HOLIDAYS = frozenset((
+    "2027-02-08", "2027-02-09", "2027-05-13", "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16",
+    "2027-10-04", "2027-10-11", "2027-12-27",
+))
+
+
+def _krsi_expected_gw(day: dt.date, total_cap_mw: float) -> float:
+    """12개 월 중순 이용률을 날짜로 선형보간(12월↔1월 연결)한 정오대 기대 출력(GW)."""
+    first = day.replace(day=1)
+    left = first if day.day >= 15 else first - dt.timedelta(days=1)
+    start = left.replace(day=15)
+    end = (start + dt.timedelta(days=31)).replace(day=15)
+    a, b = KRSI_EXPECTED_CF[start.month - 1], KRSI_EXPECTED_CF[end.month - 1]
+    cf = a + (b - a) * (day - start).days / (end - start).days
+    return cf / 100.0 * total_cap_mw / 1000.0
+
+
+def _krsi_offday(day: dt.date) -> bool:
+    return day.weekday() >= 5 or f"{day:%m-%d}" in KRSI_FIXED_HOLIDAYS or day.isoformat() in KRSI_EXTRA_HOLIDAYS
+
+
+def _pv_load_latest_sukub(verif_p: Path, today: dt.date, now: dt.datetime | None = None) -> dict | None:
+    """now(KST) 이전 24시간 안의 가장 최근 전력수급현황(Sukub5mToday). 공급예비력이 없는 행은 건너뛴다."""
+    if now is None:
+        now = dt.datetime.combine(today, dt.time(23, 59, 59))
+    elif now.tzinfo is not None:
+        now = now.astimezone(KST).replace(tzinfo=None)
+    since = now - dt.timedelta(hours=24)
+    best: tuple[dt.datetime, dict] | None = None
+    for month in sorted({f"{since:%Y-%m}", f"{now:%Y-%m}"}):
+        try:
+            with (Path(verif_p) / "sukub" / f"{month}.csv").open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    try:
+                        stamp = dt.datetime.strptime((row.get("baseDateTime") or "").strip(), "%Y%m%d%H%M%S")
+                    except ValueError:
+                        continue
+                    if since <= stamp <= now and (best is None or stamp >= best[0]) \
+                            and finite_num(row.get("supp_reserve_mw"), 0.0, 200000.0) is not None:
+                        best = (stamp, row)
+        except (OSError, UnicodeError, csv.Error):
+            continue
+    if best is None:
+        return None
+    stamp, row = best
+
+    def gw(col: str) -> float | None:
+        v = finite_num(row.get(col), 0.0, 200000.0)
+        return None if v is None else round(v / 1000.0, 3)
+
+    return {
+        "kst_iso": f"{stamp:%Y-%m-%d %H:%M}",
+        "supp_ability_gw": gw("supp_ability_mw"),
+        "curr_pwr_tot_gw": gw("curr_pwr_tot_mw"),
+        "forecast_load_gw": gw("forecast_load_mw"),
+        "supp_reserve_gw": gw("supp_reserve_mw"),
+        "supp_reserve_rate": finite_num(row.get("supp_reserve_rate"), 0.0, 1000.0),
+        "oper_reserve_gw": gw("oper_reserve_mw"),
+    }
+
+
+def _krsi_temp_anomalies(verif_p: Path, day_list: list[dt.date], now: dt.datetime | None = None) -> dict[str, float]:
+    """단기예보 전국가중 일평균((TMN+TMX)/2) − 1991–2020 평년(℃). 최저·최고가 갖춰지지 않은 날은 뺀다."""
+    limit = now.strftime("%Y%m%d%H") if now is not None else "9" * 10
+    issues: dict[str, dict] = {}
+    for offset in (-2, -1, 0):
+        doc = _read_json(Path(verif_p) / "kmafcst" / f"{day_list[0] + dt.timedelta(days=offset):%Y%m%d}.json")
+        for key, body in (doc.items() if isinstance(doc, dict) else ()):
+            if isinstance(body, dict) and re.fullmatch(r"[0-9]{10}", str(key)) and key <= limit:
+                issues[key] = body
+    temps: dict[tuple[str, str, str], float] = {}  # 최신 발표가 이전 발표를 덮는다(당일 최저는 이전 발표에만 있음)
+    for key in sorted(issues):
+        for city in CITY_ORDER:
+            for kind in ("TMN", "TMX"):
+                series = issues[key].get(f"{city}#{kind}")
+                for ymdh, raw in (series.items() if isinstance(series, dict) else ()):
+                    v = finite_num(raw, -60.0, 60.0)
+                    if v is not None:
+                        temps[(city, kind, str(ymdh)[:8])] = v
+    normals = _read_json(Path(BASE_DIR) / "energy_runtime" / "energy_normals.json") or {}
+    out: dict[str, float] = {}
+    for day in day_list:
+        norm = normals.get(f"{day:%m-%d}") or {}
+        vals = [weighted_8city_1({c: temps.get((c, kind, f"{day:%Y%m%d}")) for c in CITY_ORDER}) for kind in ("TMN", "TMX")]
+        vals += [finite_num((norm.get(k) or {}).get("mean")) for k in ("min", "max")]
+        if None not in vals:
+            out[day.isoformat()] = round((vals[0] + vals[1] - vals[2] - vals[3]) / 2.0, 1) + 0.0  # -0.0 방지
+    return out
+
+
+def _krsi_tier(score: int) -> str:
+    # KPX 전력수급 비상단계(관심·주의·경계·심각)와 혼동하지 않도록 '태양광'을 붙인다.
+    return "태양광 경고" if score >= 80 else "태양광 유의" if score >= 60 else "태양광 관심" if score >= 40 else "정상"
+
+
+def _build_krsi(
+    hourly: list[dict],
+    day_list: list[dt.date],
+    total_cap_mw: float,
+    sukub: dict | None = None,
+    temp_anom_by_date: dict[str, float] | None = None,
+) -> dict:
+    """총 태양광 예측으로 D+0–D+3 수급압박지수를 만든다: 공급결손 S(0–60) + 수요·정비 D(0–25) + 지속 P(0–15).
+
+    공급예비력 항목은 참고값이며 점수에 넣지 않는다. 실시간 예비력에는 당일 태양광 결손이 이미
+    반영돼 있으므로, 당일 결손을 되돌린 '평상 일사 예비력'에서 각 날의 결손을 한 번만 뺀다.
+    """
+    midday: dict[str, dict[int, float]] = {}
+    for row in hourly:
+        mw = finite_num(((row.get("targets") or {}).get("total") or {}).get("mw"), 0.0, 1e6)
+        # 기상 입력이 없는 시각은 0 MW 로 채워지므로(regions_wm2 가 빔) 결손으로 세지 않는다.
+        if row.get("hour") in KRSI_HOURS and mw is not None and row.get("regions_wm2") != {}:
+            midday.setdefault(row["date"], {})[row["hour"]] = mw
+    reserve = finite_num((sukub or {}).get("supp_reserve_gw"), 0.0, 200.0)
+    d0_deficit: float | None = None
+    days: list[dict] = []
+    streak = 0
+    for lead, day in enumerate(day_list):
+        iso = day.isoformat()
+        got = midday.get(iso, {})
+        expected = _krsi_expected_gw(day, total_cap_mw)
+        if len(got) < len(KRSI_HOURS) or expected <= 0.0:
+            streak = 0
+            continue
+        output = sum(got.values()) / len(got) / 1000.0
+        deficit = max(0.0, expected - output)
+        rel = 100.0 * deficit / expected
+        streak = streak + 1 if rel >= 40.0 else 0
+        offday = _krsi_offday(day)
+        anom = finite_num((temp_anom_by_date or {}).get(iso), -40.0, 40.0)
+
+        s = min(40.0, 2.0 * deficit) + min(20.0, 0.25 * rel)
+        d = 0.0
+        if not offday and deficit >= 5.0:
+            if day.month in (12, 1, 2):
+                d = 15.0 - 1.5 * (anom or 0.0)
+            elif day.month in (6, 7, 8):
+                d = 5.0 + 3.0 * (anom or 0.0)
+            else:
+                d = 10.0
+            d = max(0.0, min(25.0, d))
+        p = 0.0 if streak < 2 else 10.0 if streak == 2 else 15.0
+        raw = int(s + d + p + 0.5)
+        score = min(raw, 59) if offday else raw
+        if lead >= 2 and streak < 2:
+            score = min(score, 79)
+
+        if lead == 0:
+            d0_deficit = deficit
+        normal_reserve = expected_reserve = erosion = None
+        if lead <= 1 and reserve and d0_deficit is not None:
+            normal_reserve = reserve + d0_deficit
+            expected_reserve = normal_reserve - deficit
+            erosion = round(100.0 * deficit / normal_reserve, 1)
+        days.append({
+            "date": iso,
+            "lead": lead,
+            "offday": offday,
+            "output_gw": round(output, 2),
+            "expected_gw": round(expected, 2),
+            "deficit_gw": round(deficit, 2),
+            "rel_drop_pct": round(rel, 1),
+            "temp_anom": anom,
+            "streak": streak,
+            "s": round(s, 1),
+            "d": round(d, 1),
+            "p": round(p, 1),
+            "score": score,
+            "capped": score < raw,
+            "tier": _krsi_tier(score),
+            "normal_sun_reserve_gw": None if normal_reserve is None else round(normal_reserve, 2),
+            "expected_reserve_gw": None if expected_reserve is None else round(expected_reserve, 2),
+            "erosion_pct": erosion,
+        })
+    return {"version": 1, "days": days, "sukub": sukub, "scope": "total_pv_national"}
+
+
 def build_pv_forecast(
     verif_p: Path,
     today: dt.date,
@@ -2051,6 +2236,7 @@ def build_pv_forecast(
     enable_capacity_scaler: bool = False,
     enable_nowcast: bool = False,
     enable_kim_solar_1h: bool = False,
+    temp_anom_by_date: dict[str, float] | None = None,
 ) -> dict | None:
     """D+0–D+3 1시간 이용률(CF %)·MW 예측 (PPABTM / 전체 / 시장內).
 
@@ -2204,6 +2390,10 @@ def build_pv_forecast(
                 "regions_wm2": s["regions"] if s else {},
             })
 
+    if temp_anom_by_date is None:
+        temp_anom_by_date = _krsi_temp_anomalies(verif_p, day_list, now)
+    krsi = _build_krsi(hourly, day_list, caps.get("total", 0.0), _pv_load_latest_sukub(verif_p, today, now), temp_anom_by_date)
+
     return {
         "model_version": model.get("version", 5),
         "architecture": model.get("architecture", "direct_cf_1h_kpx_ppabtm"),
@@ -2219,6 +2409,7 @@ def build_pv_forecast(
         "capacity_scaler": {t: round(v, 4) for t, v in scaler.items()},
         "nowcast": nowcast,
         "hourly": hourly,
+        "krsi": krsi,
         "backtest": {
             "data_range": model.get("data_range"),
             "eval_range": model.get("eval_range"),

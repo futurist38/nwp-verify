@@ -548,6 +548,137 @@ class LeadShrinkTest(PvCase):
         self.assertEqual([r["pred"]["ppabtm"]["proposed"] for r in folds[1][0]], [10.0, 10.0, 13.5, 13.5])
 
 
+class KrsiTest(PvCase):
+    CAP = 42547.06
+    MON = dt.date(2026, 4, 13)  # 봄 평일
+
+    def krsi(self, start, drops, sukub=None, anom=None):
+        """drops: D+0부터의 정오대 결손율(%)."""
+        days = [start + dt.timedelta(days=k) for k in range(4)]
+        hourly = [{"date": d.isoformat(), "hour": h, "targets": {"total": {
+            "mw": em._krsi_expected_gw(d, self.CAP) * 1000.0 * (1.0 - drop / 100.0) if 12 <= h <= 15 else 0}}}
+            for d, drop in zip(days, drops) for h in range(1, 25)]
+        doc = em._build_krsi(hourly, days, self.CAP, sukub, anom)
+        json.dumps(doc, allow_nan=False)
+        return doc["days"]
+
+    def write_sukub(self, rows, month="2026-11"):
+        cols = ["baseDateTime", "kst_iso", "supp_ability_mw", "curr_pwr_tot_mw", "forecast_load_mw", "supp_reserve_mw",
+                "supp_reserve_rate", "oper_reserve_mw", "oper_reserve_rate", "fetched_utc"]
+        self.arc.write(f"sukub/{month}.csv", cols, [
+            {"baseDateTime": stamp, "supp_ability_mw": 90000, "curr_pwr_tot_mw": 70000, "forecast_load_mw": 75000,
+             "supp_reserve_mw": reserve, "supp_reserve_rate": 28.57, "oper_reserve_mw": 12000} for stamp, reserve in rows])
+
+    def test_expected_output_is_smooth_and_seasonal(self):
+        exp = {d: em._krsi_expected_gw(d, self.CAP) for d in (dt.date(2024, 1, 1) + dt.timedelta(days=k) for k in range(732))}
+        self.assertAlmostEqual(exp[dt.date(2024, 12, 15)], 14.7, places=1)
+        self.assertAlmostEqual(exp[dt.date(2024, 5, 15)], 26.2, places=1)
+        self.assertEqual((min(exp, key=exp.get).month, max(exp, key=exp.get).month), (12, 5))
+        self.assertLess(max(abs(exp[d + dt.timedelta(days=1)] - v) for d, v in exp.items() if d + dt.timedelta(days=1) in exp), 0.2)
+        mid = em._krsi_expected_gw(dt.date(2024, 12, 31), self.CAP)
+        self.assertAlmostEqual(mid, (34.5 + (44.7 - 34.5) * 16 / 31) / 100 * 42.54706)
+
+    def test_tiers_and_streak_bonus(self):
+        days = self.krsi(self.MON, [0, 50, 100, 100])
+        self.assertEqual([d["streak"] for d in days], [0, 1, 2, 3])
+        self.assertEqual([d["p"] for d in days], [0, 0, 10, 15])
+        self.assertEqual([d["score"] for d in days], [0, 48, 80, 85])
+        self.assertEqual([d["tier"] for d in days], ["정상", "태양광 관심", "태양광 경고", "태양광 경고"])
+        self.assertEqual(self.krsi(self.MON, [80, 0, 0, 0])[0]["tier"], "태양광 유의")
+        self.assertEqual([em._krsi_tier(v) for v in (39, 40, 59, 60, 79, 80)],
+                         ["정상", "태양광 관심", "태양광 관심", "태양광 유의", "태양광 유의", "태양광 경고"])
+        # 40% 미만인 날은 연속일수를 끊는다.
+        self.assertEqual([d["p"] for d in self.krsi(self.MON, [50, 50, 39, 50])], [0, 10, 0, 0])
+
+    def test_demand_term_by_season(self):
+        def d0(day, anom, drop=100):
+            return self.krsi(day, [drop, 0, 0, 0], anom={day.isoformat(): anom} if anom is not None else None)[0]["d"]
+        winter, summer = dt.date(2026, 12, 14), dt.date(2026, 8, 10)
+        self.assertEqual([d0(winter, a) for a in (None, 0, 4, -4, -9, 12)], [15, 15, 9, 21, 25, 0])
+        self.assertEqual([d0(summer, a) for a in (None, 2, 9, -3)], [5, 11, 25, 0])
+        self.assertEqual(d0(self.MON, 5), 10)
+        self.assertEqual(d0(winter, -9, drop=30), 0)  # 결손 5 GW 미만
+
+    def test_offday_and_single_day_caps(self):
+        sat = self.krsi(dt.date(2026, 4, 18), [100, 100, 0, 0])
+        self.assertEqual([(d["d"], d["score"], d["capped"], d["tier"]) for d in sat[:2]], [(0, 59, True, "태양광 관심")] * 2)
+        new_year = self.krsi(dt.date(2027, 1, 1), [100, 0, 0, 0])[0]
+        self.assertTrue(new_year["offday"])
+        self.assertLessEqual(new_year["score"], 59)
+        # 2월 한파 평일: 같은 하루짜리 결손도 D+2부터는 79점을 넘지 못한다.
+        cold = {f"2026-02-{d}": -10.0 for d in range(23, 27)}
+        near = self.krsi(dt.date(2026, 2, 23), [100, 0, 0, 0], anom=cold)[0]
+        self.assertEqual((near["score"], near["tier"]), (85, "태양광 경고"))
+        for lead in (2, 3):
+            far = self.krsi(dt.date(2026, 2, 23), [100 if k == lead else 0 for k in range(4)], anom=cold)[lead]
+            self.assertEqual((far["streak"], far["score"], far["tier"]), (1, 79, "태양광 유의"))
+
+    def test_reserve_erosion_does_not_double_count(self):
+        drops = [40, 60, 60, 0]
+        plain, live = self.krsi(self.MON, drops), self.krsi(self.MON, drops, sukub={"supp_reserve_gw": 15.0})
+        d0, d1 = live[0]["deficit_gw"], live[1]["deficit_gw"]
+        self.assertAlmostEqual(live[0]["expected_reserve_gw"], 15.0)  # 당일은 실측 예비력 그대로
+        self.assertAlmostEqual(live[1]["expected_reserve_gw"], 15.0 + d0 - d1, delta=0.02)
+        for day, deficit in ((live[0], d0), (live[1], d1)):
+            self.assertAlmostEqual(day["normal_sun_reserve_gw"], 15.0 + d0, delta=0.01)
+            self.assertAlmostEqual(day["erosion_pct"], 100 * deficit / (15.0 + d0), delta=0.1)
+        shadow = ("normal_sun_reserve_gw", "expected_reserve_gw", "erosion_pct")
+        self.assertTrue(all(d[k] is None for d in [*live[2:], *plain] for k in shadow))
+        for a, b in zip(plain, live):  # 참고값은 점수를 바꾸지 않는다.
+            self.assertEqual({k: v for k, v in a.items() if k not in shadow}, {k: v for k, v in b.items() if k not in shadow})
+        self.assertIsNone(self.krsi(self.MON, drops, sukub={"supp_reserve_gw": 0.0})[0]["erosion_pct"])
+
+    def test_missing_midday_input_is_not_a_deficit(self):
+        rows = [{"date": TODAY.isoformat(), "hour": h, "regions_wm2": {}, "targets": {"total": {"mw": 0}}} for h in range(1, 25)]
+        self.assertEqual(em._build_krsi(rows, self.days, self.CAP)["days"], [])
+
+    def test_sukub_loader_picks_latest_row_at_or_before_now(self):
+        now = dt.datetime(2026, 11, 10, 14, 2)
+        self.assertIsNone(em._pv_load_latest_sukub(self.root, TODAY, now))
+        self.write_sukub([("20261110135500", 21000), ("20261110140000", ""), ("broken", 1), ("20261110140500", 9000)])
+        got = em._pv_load_latest_sukub(self.root, TODAY, now)
+        self.assertEqual((got["kst_iso"], got["supp_reserve_gw"], got["supp_ability_gw"]), ("2026-11-10 13:55", 21.0, 90.0))
+        self.assertEqual(em._pv_load_latest_sukub(self.root, TODAY, now.replace(tzinfo=em.KST)), got)
+        self.assertIsNone(em._pv_load_latest_sukub(self.root, TODAY, dt.datetime(2026, 11, 10, 13, 0)))
+        self.assertIsNone(em._pv_load_latest_sukub(self.root, TODAY, dt.datetime(2026, 11, 11, 15, 0)))
+        # 월 경계: 전날 밤 자료는 지난달 파일에서 읽는다.
+        self.write_sukub([("20261130235500", 18000)])
+        got = em._pv_load_latest_sukub(self.root, dt.date(2026, 12, 1), dt.datetime(2026, 12, 1, 0, 3))
+        self.assertEqual(got["supp_reserve_gw"], 18.0)
+
+    def test_temperature_anomaly_uses_latest_min_max(self):
+        def issue(tmn, tmx, days):
+            return {f"{c}#{k}": {f"{d:%Y%m%d}{h}": v for d in days} for c in em.CITY_ORDER
+                    for k, h, v in (("TMN", "06", tmn), ("TMX", "15", tmx))}
+        self.arc.write_json("kmafcst/20261109.json", {"2026110917": issue(0.0, 10.0, self.days[:3])})
+        self.arc.write_json("kmafcst/20261110.json", {"2026111005": issue(2.0, 12.0, self.days[1:3]),
+                                                       "2026111017": issue(30.0, 30.0, self.days)})
+        norm = json.loads((ROOT / "energy_runtime" / "energy_normals.json").read_text(encoding="utf-8"))
+        got = em._krsi_temp_anomalies(self.root, self.days, dt.datetime(2026, 11, 10, 9))
+        self.assertEqual(list(got), [d.isoformat() for d in self.days[:3]])
+        for d, mean in zip(self.days, (5.0, 7.0, 7.0)):
+            n = norm[f"{d:%m-%d}"]
+            self.assertAlmostEqual(got[d.isoformat()], mean - (n["min"]["mean"] + n["max"]["mean"]) / 2, delta=0.051)
+
+    def test_payload_with_and_without_sukub(self):
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days, scale=0.4)
+        now = dt.datetime(2026, 11, 10, 13, 0)
+        plain = self.build(now=now)
+        self.assertEqual((plain["krsi"]["version"], plain["krsi"]["scope"], plain["krsi"]["sukub"]), (1, "total_pv_national", None))
+        self.assertEqual([d["date"] for d in plain["krsi"]["days"]], [d.isoformat() for d in self.days])
+        self.assertTrue(all(0 <= d["score"] <= 100 and d["deficit_gw"] > 0 for d in plain["krsi"]["days"]))
+        mw = [r["targets"]["total"]["mw"] for r in plain["hourly"] if r["date"] == TODAY.isoformat() and 12 <= r["hour"] <= 15]
+        self.assertAlmostEqual(plain["krsi"]["days"][0]["output_gw"], sum(mw) / 4000, delta=0.006)
+        self.write_sukub([("20261110125500", 20000)])
+        live = self.build(now=now)
+        self.assertEqual(live["krsi"]["sukub"]["supp_reserve_gw"], 20.0)
+        self.assertGreater(live["krsi"]["days"][0]["erosion_pct"], 0)
+        self.assertEqual([d["score"] for d in live["krsi"]["days"]], [d["score"] for d in plain["krsi"]["days"]])
+        self.assertEqual(live["hourly"], plain["hourly"])
+        for doc in (plain, live):
+            json.dumps(doc, allow_nan=False)
+
+
 class TrainerTest(unittest.TestCase):
     def test_irls_resists_outliers(self):
         X = [[1.0, i / 50] for i in range(100)]

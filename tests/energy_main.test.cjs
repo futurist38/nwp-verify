@@ -116,8 +116,8 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
-  assert.match(html, /href="energy-main\.css\?v=8"/);
-  assert.match(html, /src="energy-main\.js\?v=5"/);
+  assert.match(html, /href="energy-main\.css\?v=9"/);
+  assert.match(html, /src="energy-main\.js\?v=6"/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
   assert.ok(html.indexOf("energy-main.js") < html.indexOf("app.js"));
   assert.ok(fs.existsSync("docs/mockups/energy_briefing_mockup_v1.html"));
@@ -914,6 +914,41 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   assert.match(h.els.emMainChart.innerHTML, /15,600 MW/);
   assert.match(h.els.emMainChart.innerHTML, /3\.90%p/);
   assert.match(h.els.emMainChart.innerHTML, /12월/);
+  assert.ok(!/em-krsi/.test(h.els.emMainChart.innerHTML)); // krsi 미포함 번들은 기존 화면 그대로
+
+  // K-RSI 패널: 차트 바로 위, 예비력 미수신/수신 두 상태
+  const day = (lead, date, score, tier, extra = {}) => ({
+    date, lead, offday: false, output_gw: 6.1, expected_gw: 14.7, deficit_gw: 8.6, rel_drop_pct: 58.5, temp_anom: 2.1,
+    streak: 1, s: 31.8, d: 11.9, p: 0, score, capped: false, tier, erosion_pct: null, ...extra
+  });
+  const renderKrsi = async sukub => {
+    const hk = createHarness();
+    const bundle = makeSampleBundle(false);
+    bundle.pv_forecast = {...b.pv_forecast, krsi: {version: 1, scope: "total_pv_national", sukub, days: [
+      day(0, "2026-12-15", 44, "태양광 관심", {erosion_pct: sukub ? 32.6 : null}),
+      day(1, "2026-12-16", 65, "태양광 유의"),
+      day(2, "2026-12-17", 82, "태양광 경고"),
+      day(3, "2026-12-18", 0, "정상", {deficit_gw: 0, s: 0, d: 0})
+    ]}};
+    await hk.mount(bundle);
+    hk.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
+    return hk.els.emMainChart.innerHTML;
+  };
+  const waiting = await renderKrsi(null);
+  assert.match(waiting, /한국형 재생e 수급압박지수 \(K-RSI, D\+0–D\+3\)/);
+  assert.equal((waiting.match(/class="em-krsi-card /g) || []).length, 4);
+  for (const t of ["태양광 관심", "태양광 유의", "태양광 경고", "정상"]) assert.ok(waiting.includes(`<i class="em-krsi-tier">${t}</i>`));
+  assert.match(waiting, /D\+0 · 12\/15\(화\)/);
+  assert.match(waiting, /−8\.6 GW/);
+  assert.match(waiting, /결손 0\.0 GW/);
+  assert.match(waiting, /공급 31\.8 · 수요·정비 11\.9 · 지속 0/);
+  assert.match(waiting, /공급예비력\(Sukub5mToday\) 연동 대기/);
+  assert.ok(waiting.indexOf("em-krsi") < waiting.indexOf('id="emPvSvg"'));
+  assert.ok(!/undefined|NaN|~/.test(waiting.slice(waiting.indexOf('<section class="em-krsi"'), waiting.indexOf("</section>"))));
+  const live = await renderKrsi({kst_iso: "2026-12-15 13:05", supp_reserve_gw: 17.8});
+  assert.match(live, /실시간 공급예비력 17\.8 GW · 잠식률 33%/);
+  assert.ok(!/연동 대기|낮 시간대 외/.test(live));
+  assert.match(await renderKrsi({kst_iso: "2026-12-14 20:05", supp_reserve_gw: 17.8}), /12\/14 20:05 기준 · 낮 시간대 외 참고/);
 
   // pv_forecast 없을 때 안전한 안내
   const h2 = createHarness();
