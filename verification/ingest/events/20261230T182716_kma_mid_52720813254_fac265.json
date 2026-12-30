@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_mid",
+  "label": "기상청 중기예보",
+  "kind": "forecast",
+  "issue": "2026123018",
+  "started_kst": "2026-12-30T18:27:12+09:00",
+  "ended_kst": "2026-12-30T18:27:16+09:00",
+  "duration_s": 3.7,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "52720813254",
+  "run_attempt": "1"
+}
