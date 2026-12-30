@@ -93,7 +93,7 @@ test("role-gate: 관리자 로그인", {skip: !process.env.ADMIN_TEST_PASSWORD},
   const dom = makeFakeDom();
   const gate = createRoleGate({ document: dom.doc, storage: dom.storage });
   gate.mount();
-  dom.els.emAuthId.value = "admin";
+  dom.els.emAuthId.value = "26109329";
   dom.els.emAuthKey.value = process.env.ADMIN_TEST_PASSWORD;
   await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
   assert.equal(gate.getRole(), "admin");
