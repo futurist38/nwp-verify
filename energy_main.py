@@ -1965,6 +1965,7 @@ def build_pv_forecast(
     model_path: Path | None = None,
     now: dt.datetime | None = None,
     enable_capacity_scaler: bool = False,
+    enable_nowcast: bool = False,
 ) -> dict | None:
     """D+0–D+3 1시간 이용률(CF %)·MW 예측 (PPABTM / 전체 / 시장內).
 
@@ -1991,7 +1992,8 @@ def build_pv_forecast(
 
     day_list = [today + dt.timedelta(days=offset) for offset in range(4)]
     past = [today - dt.timedelta(days=k) for k in range(1, 15)]
-    actuals = _pv_load_actuals(verif_p, past[-1] if enable_capacity_scaler else today, now, caps) if now is not None else {}
+    need_actuals = now is not None and (enable_capacity_scaler or enable_nowcast)
+    actuals = _pv_load_actuals(verif_p, past[-1] if enable_capacity_scaler else today, now, caps) if need_actuals else {}
     recent = [d for d in past if enable_capacity_scaler and d.weekday() < 5 and any((d.isoformat(), h) in actuals for h in range(11, 15))]
     kma_issue, kma_sky = _pv_load_latest_kma_sky(verif_p, today, target_cities, now)
     samples, latest_runs = _pv_load_slots(verif_p, {*day_list, *recent}, target_cities, now)
@@ -2040,10 +2042,10 @@ def build_pv_forecast(
         base = {(t, h): scaler[t] * _pv_predict_cf(tm, s, version)
                 for t, tm in target_models.items() for h, s in states.items()}
 
-        # 당일 나우캐스팅: 11시 이후 최신 확정 시간의 실적 비율, 실적이 없으면 ASOS 일사 비율
+        # 당일 나우캐스팅 (기본 OFF: D+0–D+3 NWP 중심 운영, enable_nowcast=True 로 옵트인 가능)
         h0: dict[str, int] = {}
         ratio: dict[str, float] = {}
-        if lead == 0 and now is not None and now.date() == today:
+        if enable_nowcast and lead == 0 and now is not None and now.date() == today:
             for tgt in target_models:
                 done = [h for h in states if h >= 11 and tgt in actuals.get((iso, h), {})
                         and base[(tgt, h)] >= 0.05]

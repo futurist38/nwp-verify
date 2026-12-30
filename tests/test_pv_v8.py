@@ -282,9 +282,16 @@ class NowcastTest(PvCase):
     def actual(self, h, ratio):
         return self.base[h] / 100 * 26000 * ratio
 
+    def build_nc(self, now=None):
+        self.arc.write_json("model.json", self.model)
+        return em.build_pv_forecast(self.root, TODAY, model_path=self.root / "model.json",
+                                    now=now, enable_nowcast=True)
+
     def test_ratio_decays_and_past_hours_stay(self):
         self.arc.write_packets({(TODAY, h): self.actual(h, 0.8) for h in (10, 11, 12)})
-        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 3))
+        # 기본값(enable_nowcast=False)에서는 나우캐스팅 미적용
+        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 12, 3))["nowcast"])
+        doc = self.build_nc(now=dt.datetime(2026, 11, 10, 12, 3))
         got = self.cf(doc, TODAY)
         self.assertEqual(doc["nowcast"]["source"], "ppabtm")
         self.assertEqual(doc["nowcast"]["h0"], 12)
@@ -297,17 +304,17 @@ class NowcastTest(PvCase):
 
     def test_not_applied_before_11_or_with_few_packets(self):
         self.arc.write_packets({(TODAY, h): self.actual(h, 0.5) for h in (9, 10)})
-        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 10, 30))["nowcast"])
+        self.assertIsNone(self.build_nc(now=dt.datetime(2026, 11, 10, 10, 30))["nowcast"])
         self.arc.write_packets({(TODAY, 12): self.actual(12, 0.5)}, per_hour=5)
-        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 12, 30))["nowcast"])
+        self.assertIsNone(self.build_nc(now=dt.datetime(2026, 11, 10, 12, 30))["nowcast"])
         self.arc.write_packets({(TODAY, 12): self.actual(12, 0.5)})
-        self.assertIsNone(self.build(now=dt.datetime(2026, 11, 10, 11, 58))["nowcast"])  # 시간 미확정
+        self.assertIsNone(self.build_nc(now=dt.datetime(2026, 11, 10, 11, 58))["nowcast"])  # 시간 미확정
 
     def test_ratio_is_clamped_and_zero_packets_ignored(self):
         self.arc.write_packets({(TODAY, 12): self.actual(12, 0.1)})
-        self.assertEqual(self.build(now=dt.datetime(2026, 11, 10, 12, 5))["nowcast"]["ratio"]["ppabtm"], 0.6)
+        self.assertEqual(self.build_nc(now=dt.datetime(2026, 11, 10, 12, 5))["nowcast"]["ratio"]["ppabtm"], 0.6)
         self.arc.write_packets({(TODAY, 12): 0.0})
-        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 5))
+        doc = self.build_nc(now=dt.datetime(2026, 11, 10, 12, 5))
         self.assertIsNone(doc["nowcast"])
         self.assertEqual(self.cf(doc, TODAY), self.base)
 
@@ -317,7 +324,7 @@ class NowcastTest(PvCase):
         rows = [{"TM": "2026-11-10 12:00:00", "STN": em.PV_STN[c], "SI": hours[c][("GFS", 12)][0] * 0.0036 * 0.7}
                 for c in tr.CITY_GEO]
         self.arc.write("obs/2026-11.csv", ["TM", "STN", "SI"], rows)
-        doc = self.build(now=dt.datetime(2026, 11, 10, 12, 30))
+        doc = self.build_nc(now=dt.datetime(2026, 11, 10, 12, 30))
         self.assertEqual(doc["nowcast"]["source"], "asos_si")
         self.assertAlmostEqual(doc["nowcast"]["ratio"]["ppabtm"], 0.85, places=2)
 
