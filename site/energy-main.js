@@ -91,6 +91,36 @@
     return {code:"clear", label:"맑음", rank:0};
   }
 
+  const CENTRAL_CITIES = ["서울", "인천", "수원", "원주", "대전"];
+  const SOUTH_CITIES = ["광주", "대구", "부산", "전주", "제주"];
+  const REGION_CITY_WEIGHT = {서울: 0.4376, 인천: 0.0558, 수원: 0.0448, 원주: 0.0306, 대전: 0.0633, 광주: 0.30, 대구: 0.30, 부산: 0.25, 전주: 0.10, 제주: 0.05};
+
+  function summarizeRegionSky(row, cityList) {
+    if (!row || !row.cities) return null;
+    let clearW = 0, cloudyW = 0, overcastW = 0, precipW = 0, hasSnow = false, totalW = 0;
+    for (const c of cityList) {
+      const wxArr = row.cities[c]?.wx;
+      if (!wxArr || (!wxArr[0] && !wxArr[1])) continue;
+      const w = REGION_CITY_WEIGHT[c] || WEIGHTS[c] || 0.1;
+      const slots = [wxArr[0] || wxArr[1], wxArr[1] || wxArr[0]];
+      for (const text of slots) {
+        const sc = skyClass(text || "");
+        totalW += w;
+        if (sc.code === "snow" || sc.code === "mix") hasSnow = true;
+        if (sc.rank === 3) precipW += w;
+        else if (sc.rank === 2) overcastW += w;
+        else if (sc.rank === 1) cloudyW += w;
+        else clearW += w;
+      }
+    }
+    if (totalW <= 0) return {code: "cloudy", label: "—", rank: 1};
+    const pR = precipW / totalW, oR = overcastW / totalW, cR = clearW / totalW;
+    if (pR >= 0.30) return {code: hasSnow ? "snow" : "rain", label: hasSnow ? "비/눈" : "비", rank: 3};
+    if (pR + oR >= 0.50) return {code: "overcast", label: "흐림", rank: 2};
+    if (cR >= 0.55) return {code: "clear", label: "맑음", rank: 0};
+    return {code: "cloudy", label: "구름많음", rank: 1};
+  }
+
   function summarizeSlotSky(row, slotIdx) {
     if (!row || !row.cities) return null;
     let clearW = 0, cloudyW = 0, overcastW = 0, precipW = 0, hasSnow = false, totalW = 0;
@@ -284,6 +314,10 @@
 
       const curAm = summarizeSlotSky(cur, 0), curPm = summarizeSlotSky(cur, 1);
       const prevAm = summarizeSlotSky(prev, 0), prevPm = summarizeSlotSky(prev, 1);
+      const curCentral = summarizeRegionSky(cur, CENTRAL_CITIES);
+      const curSouth = summarizeRegionSky(cur, SOUTH_CITIES);
+      const prevCentral = summarizeRegionSky(prev, CENTRAL_CITIES);
+      const prevSouth = summarizeRegionSky(prev, SOUTH_CITIES);
       const amWorse = Boolean(prevAm && curAm && curAm.rank > prevAm.rank && curAm.rank >= 2);
       const pmWorse = Boolean(prevPm && curPm && curPm.rank > prevPm.rank && curPm.rank >= 2);
       const amBetter = Boolean(prevAm && curAm && curAm.rank < prevAm.rank && curAm.rank <= 1);
@@ -297,7 +331,8 @@
       return {
         date: cur.date, ...fmtDate(cur.date), cur, prev, norm,
         dMin, dMax, dMean,
-        curAm, curPm, prevAm, prevPm, amWorse, pmWorse, amBetter, pmBetter,
+        curAm, curPm, prevAm, prevPm, curCentral, curSouth, prevCentral, prevSouth,
+        amWorse, pmWorse, amBetter, pmBetter,
         curAnom, prevAnom, windCur, windPrev
       };
     });
@@ -916,13 +951,17 @@
             : better ? `<span class="em-slot-better">${svgHtml}</span>`
             : svgHtml;
 
-          const amCode = r.curAm?.code || "cloudy", pmCode = r.curPm?.code || "cloudy";
-          const sameIcon = Boolean(r.cur.display_only_day_wx || (amCode === pmCode && !mixedSky));
-          const iconsHtml = sameIcon
-            ? wxSvgIcon(pmCode, 26)
-            : `${wrapSlot(wxSvgIcon(amCode, 20), mixedSky && r.amWorse, mixedSky && r.amBetter)}<span class="em-muted">/</span>${wrapSlot(wxSvgIcon(pmCode, 20), mixedSky && r.pmWorse, mixedSky && r.pmBetter)}`;
+          const cCode = r.curCentral?.code || r.curPm?.code || "cloudy";
+          const sCode = r.curSouth?.code || r.curPm?.code || "cloudy";
+          const cWorse = Boolean(r.prevCentral && r.curCentral && r.curCentral.rank > r.prevCentral.rank && r.curCentral.rank >= 2);
+          const cBetter = Boolean(r.prevCentral && r.curCentral && r.curCentral.rank < r.prevCentral.rank && r.curCentral.rank <= 1);
+          const sWorse = Boolean(r.prevSouth && r.curSouth && r.curSouth.rank > r.prevSouth.rank && r.curSouth.rank >= 2);
+          const sBetter = Boolean(r.prevSouth && r.curSouth && r.curSouth.rank < r.prevSouth.rank && r.curSouth.rank <= 1);
+          const iconsHtml =
+            `<span class="em-ns-slot">${wrapSlot(`<i>중</i>${wxSvgIcon(cCode, 18)}`, cWorse, cBetter)}</span>` +
+            `<span class="em-ns-slot">${wrapSlot(`<i>남</i>${wxSvgIcon(sCode, 18)}`, sWorse, sBetter)}</span>`;
 
-          const skyTip = `오전 ${r.prevAm ? `${r.prevAm.label}→` : ""}${r.curAm?.label || "—"} / 오후 ${r.prevPm ? `${r.prevPm.label}→` : ""}${r.curPm?.label || "—"}`;
+          const skyTip = `중부 ${r.prevCentral ? `${r.prevCentral.label}→` : ""}${r.curCentral?.label || "—"} · 남부 ${r.prevSouth ? `${r.prevSouth.label}→` : ""}${r.curSouth?.label || "—"}`;
           const minTxt = finite(r.cur.min) ? `${r.cur.min.toFixed(1)}℃` : "—";
           const maxTxt = finite(r.cur.max) ? `${r.cur.max.toFixed(1)}℃` : "—";
           const lrCls = `${lrLand.has(r.date) ? ` ${lrLandCls}` : ""}${lrJeju.has(r.date) ? " lr-jeju" : ""}`;
