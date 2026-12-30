@@ -1,4 +1,4 @@
-"""PV v8 학습·검증: 다년치(Open-Meteo + PPABTM) + 실전 예보 아카이브 결합.
+"""PV v9 학습·검증: 다년치(Open-Meteo + PPABTM) + 실전 예보 아카이브 결합.
 
 실행 (표준 라이브러리만 사용):
   python tools/train_pv_forecast.py \\
@@ -14,6 +14,11 @@
   2) B단계: D+0–D+3 실전 예보로 미세조정. A단계 계수를 사전값으로 두므로 두 헤드
      (weights_kma / weights_nokma)가 서로 크게 벌어지지 않는다.
   3) 잔차 트리: 깊이 3, 리프 중앙값
+  4) 리드타임 축소(D+2·D+3): 시간별 청천 대비 이용률을 그날 평균으로 α 만큼 당긴다. 하루 발전량은
+     그대로다. α 는 두 리드 공통이며, 평가 블록마다 그 이전 블록의 예측만으로 고른다. 1–3 단계는
+     건드리지 않으므로 D+0·D+1 과 다년치 OOS 는 v8 과 같다.
+     벨트항·트리 감쇠, 기후값 혼합, 이전 런 평균, 중기 육상예보(midland)로 D+3 KMA 결측을 메우는
+     방법도 같은 틀에서 비교했으나 개선이 확인되지 않아 넣지 않았다 (2026-10–12).
 
 검증은 블록 walk-forward. 발표시각 10 KST 에 실제로 받을 수 있었던 런만 쓰고, 학습 자료는 평가
 블록 시작 4일 전까지로 끊어 D+3 예측이 미래 실적을 보지 않게 한다.
@@ -33,6 +38,7 @@ import multiprocessing
 from operator import itemgetter, mul
 import os
 from pathlib import Path
+import random
 from statistics import median
 import subprocess
 import sys
@@ -67,6 +73,9 @@ RUN_LATENCY_H = {"ECMWF": 8, "GFS": 5, "KIM": 6}
 PURGE_DAYS = 4
 EVAL_START = "2026-10-01"
 N_BLOCKS = 7
+TUNE_BLOCK = ("2026-09-17", "2026-09-30")  # 첫 평가 블록의 α 선택용. 성적 집계에는 넣지 않는다.
+SHRINK_LEADS = (2, 3)
+SHRINK_GRID = (0.0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35)
 # 하이퍼파라미터 (다년치 2025-07–2026-07 OOS 에서 선택)
 HUBER_DELTA = 0.01
 RIDGE = 1e-3
@@ -466,8 +475,19 @@ def eval_fold(first: str, last: str) -> tuple[list[dict], dict]:
         tms[tgt] = fit_target(tgt, tr_m, tr_l, growth)
         base[tgt] = {m: ridge([f[m] for f in feats], [x["mw"][tgt] / cap for x in near]) for m in feats[0]}
     rows = []
-    for x in _DATA["live"]:
-        if not first <= x["date"] <= last or not 8 <= x["h"] <= 18 or sum(x["s"]["ghi"]) < 30.0:
+    block = [x for x in _DATA["live"] if first <= x["date"] <= last]
+    days: dict[tuple[str, int], dict[int, dict]] = {}
+    for x in block:
+        days.setdefault((x["date"], x["lead"]), {})[x["h"]] = x["s"]
+    flat = {}  # α = 1 로 축소한 값. 축소는 α 에 선형이라 이 값과 원래 예측만 있으면 된다.
+    for (iso, lead), states in days.items():
+        clr = {h: s["clr"] for h, s in states.items()}
+        for tgt in TARGETS:
+            for name, drop in (("proposed", {}), ("proposed_nokma", {"has_k": False})):
+                cf = {h: em._pv_predict_cf(tms[tgt], {**s, **drop}, 9) for h, s in states.items()}
+                flat[(iso, lead, tgt, name)] = em._pv_shrink_day(cf, clr, 1.0)
+    for x in block:
+        if not 8 <= x["h"] <= 18 or sum(x["s"]["ghi"]) < 30.0:
             continue
         fx = _baseline_rows(x["s"])
         pred = {}
@@ -475,19 +495,63 @@ def eval_fold(first: str, last: str) -> tuple[list[dict], dict]:
             cap = DEFAULT_CAPACITY_MW[tgt]
             p = {m: max(0.0, min(1.0, _dot(w, fx[m]))) * cap for m, w in base[tgt].items()}
             p["persistence"] = (x["prev"] or x["mw"])[tgt]
-            p["proposed"] = em._pv_predict_cf(tms[tgt], x["s"], 8) * cap
-            p["proposed_nokma"] = em._pv_predict_cf(tms[tgt], {**x["s"], "has_k": False}, 8) * cap
+            p["proposed"] = em._pv_predict_cf(tms[tgt], x["s"], 9) * cap
+            p["proposed_nokma"] = em._pv_predict_cf(tms[tgt], {**x["s"], "has_k": False}, 9) * cap
+            p["flat"] = {m: flat[(x["date"], x["lead"], tgt, m)][x["h"]] * cap for m in ("proposed", "proposed_nokma")}
             pred[tgt] = p
         rows.append({"date": x["date"], "h": x["h"], "lead": x["lead"], "has_k": x["s"]["has_k"],
                      "obs": x["mw"], "pred": pred})
     return rows, {"start": first, "end": last, "target_models": tms}
 
 
+def select_shrink(rows: list[dict]) -> float:
+    """D+2·D+3 PPABTM MAE 를 가장 낮추는 α (같으면 작은 쪽)."""
+    sel = [(r["pred"]["ppabtm"], r["obs"]["ppabtm"]) for r in rows if r["lead"] in SHRINK_LEADS]
+    return min(SHRINK_GRID, key=lambda a: sum(
+        abs((1.0 - a) * p["proposed"] + a * p["flat"]["proposed"] - o) for p, o in sel))
+
+
+def shrink_table(alpha: float) -> dict[str, float]:
+    return {str(lead): alpha for lead in SHRINK_LEADS}
+
+
+def apply_nested_shrink(folds: list[tuple[list[dict], dict]]) -> None:
+    """블록마다 시작 4일 전까지의 예측으로 α 를 골라 proposed 에 반영한다. 원래 값은 unshrunk 로 남긴다."""
+    raw = [r for rows, _fold in folds for r in rows]
+    picks = [select_shrink([r for r in raw if r["date"] <= shift(fold["start"], -PURGE_DAYS)]) for _rows, fold in folds]
+    for alpha, (rows, fold) in zip(picks, folds):
+        fold["lead_shrink"] = shrink_table(alpha)
+        for r in rows:
+            for p in r["pred"].values():
+                p["unshrunk"] = p["proposed"]
+                if r["lead"] in SHRINK_LEADS:
+                    for m, v in p["flat"].items():
+                        p[m] = (1.0 - alpha) * p[m] + alpha * v
+
+
+def bootstrap_delta(rows: list[dict], new: str, old: str, n_boot: int = 2000) -> dict:
+    """날짜 단위 블록 부트스트랩: ΔMAE·ΔRMSE (new − old, MW) 와 95% 신뢰구간."""
+    days: dict[str, list[float]] = {}
+    for r in rows:
+        p, o = r["pred"]["ppabtm"], r["obs"]["ppabtm"]
+        a, b = p[new] - o, p[old] - o
+        days[r["date"]] = [x + y for x, y in zip(days.get(r["date"], [0.0] * 5), (1.0, abs(a), abs(b), a * a, b * b))]
+
+    def delta(sample) -> tuple[float, float]:
+        n, a1, b1, a2, b2 = map(sum, zip(*sample))
+        return (a1 - b1) / n, math.sqrt(a2 / n) - math.sqrt(b2 / n)
+
+    pool, rnd = list(days.values()), random.Random(0)
+    boots = [sorted(v) for v in zip(*(delta(rnd.choices(pool, k=len(pool))) for _ in range(n_boot)))]
+    return {name: {"delta": round(d, 1), "ci95": [round(b[int(0.025 * n_boot)], 1), round(b[int(0.975 * n_boot)], 1)]}
+            for name, d, b in zip(("mae", "rmse"), delta(pool), boots)}
+
+
 def multiyear_fold(first: str, stop: str) -> list[tuple[str, float, float]]:
     cap = DEFAULT_CAPACITY_MW["ppabtm"]
     tr = [x for x in _DATA["multi"] if x["date"] < first]
     tm = fit_target("ppabtm", tr, [], capacity_trend(tr))
-    return [(x["date"][:7], em._pv_predict_cf(tm, x["s"], 8) * cap, x["mw"]["ppabtm"]) for x in _DATA["multi"]
+    return [(x["date"][:7], em._pv_predict_cf(tm, x["s"], 9) * cap, x["mw"]["ppabtm"]) for x in _DATA["multi"]
             if first <= x["date"] < stop and 8 <= x["h"] <= 18 and sum(x["s"]["ghi"]) >= 30.0]
 
 
@@ -533,7 +597,8 @@ def summarize(rows: list[dict]) -> dict:
         sel = [r for r in rows if r["lead"] == lead]
         leads[f"D+{lead}"] = {
             "kma_share": round(sum(r["has_k"] for r in sel) / max(1, len(sel)), 3),
-            **{m: score(sel, "ppabtm", m) for m in ("mean3", "v5_ridge", "proposed", "proposed_nokma")},
+            **{m: score(sel, "ppabtm", m) for m in ("mean3", "v5_ridge", "unshrunk", "proposed", "proposed_nokma")},
+            "shrink_effect": bootstrap_delta(sel, "proposed", "unshrunk"),
         }
     return {
         "eval_range": [min(r["date"] for r in rows), max(r["date"] for r in rows)],
@@ -582,12 +647,15 @@ def main() -> int:
     print(f"samples: multiyear={len(multi)}, live={len(live)}", flush=True)
 
     _DATA.update(multi=multi, live=live)
-    folds = _parallel(eval_fold, eval_blocks(live))
-    rows = [r for part, _fold in folds for r in part]
+    folds = _parallel(eval_fold, [TUNE_BLOCK, *eval_blocks(live)])
+    alpha = select_shrink([r for part, _fold in folds for r in part])
+    apply_nested_shrink(folds)
+    rows = [r for part, _fold in folds[1:] for r in part]
     if args.folds_dir:
         args.folds_dir.mkdir(parents=True, exist_ok=True)
         for _part, fold in folds:
-            dump_model({"version": 8, "eval": [fold["start"], fold["end"]], "city_geo": CITY_GEO,
+            dump_model({"version": 9, "eval": [fold["start"], fold["end"]], "city_geo": CITY_GEO,
+                        "lead_shrink": fold["lead_shrink"],
                         "target_models": fold["target_models"]}, args.folds_dir / f"{fold['start']}.json")
     summary = summarize(rows)
     if multi:
@@ -600,8 +668,8 @@ def main() -> int:
         peaks[tgt] = round(noon[int(len(noon) * 0.98)], 1)
         target_models[tgt] = {"peak_mw": peaks[tgt], **fitted[tgt]}
     payload = {
-        "version": 8,
-        "architecture": "poa_irls_dual_head_residual_trees",
+        "version": 9,
+        "architecture": "poa_irls_dual_head_residual_trees_lead_shrink",
         "resolution": "1h",
         "trained_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "data_source": "openmeteo_ppabtm_multiyear_plus_live_archive" if multi else "live_archive",
@@ -611,6 +679,8 @@ def main() -> int:
         "capacities_mw": DEFAULT_CAPACITY_MW,
         "peaks": peaks,
         "peak_mw": peaks["ppabtm"],
+        "lead_shrink": shrink_table(alpha),
+        "lead_shrink_folds": {fold["start"]: fold["lead_shrink"]["2"] for _part, fold in folds[1:]},
         **summary,
         "feature_names": em.PV_FEATURES,
         "tree_feature_names": em.PV_TREE_FEATURES,
@@ -621,7 +691,10 @@ def main() -> int:
     print(f"\nWalk-forward {summary['eval_range'][0]}–{summary['eval_range'][1]} (PPABTM, 발표 {ISSUE_HOUR} KST)")
     for lead, v in summary["lead_benchmarks"].items():
         print(f"  {lead} (KMA {v['kma_share']:.0%}): " + " | ".join(
-            f"{m} {v[m]['mae']:.0f}/{v[m]['bias']:+.0f}" for m in ("mean3", "v5_ridge", "proposed", "proposed_nokma")))
+            f"{m} {v[m]['mae']:.0f}/{v[m]['bias']:+.0f}" for m in ("mean3", "v5_ridge", "unshrunk", "proposed", "proposed_nokma")))
+        if int(lead[-1]) in SHRINK_LEADS:
+            print(f"      축소 효과(proposed − unshrunk): {v['shrink_effect']}")
+    print(f"lead_shrink: {payload['lead_shrink']} (블록별 {payload['lead_shrink_folds']})")
     print("D+1 benchmarks: " + ", ".join(f"{m}={b['mae']:.0f}" for m, b in summary["benchmarks"].items()))
     print("D+1 monthly: " + ", ".join(f"{k}={v['proposed_mae']:.0f}" for k, v in summary["monthly"].items()))
     if multi:
@@ -630,7 +703,7 @@ def main() -> int:
     if not args.no_write:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         dump_model(payload, args.out)
-        print(f"saved v8 → {args.out} ({args.out.stat().st_size:,} bytes)")
+        print(f"saved v9 → {args.out} ({args.out.stat().st_size:,} bytes)")
     return 0
 
 
