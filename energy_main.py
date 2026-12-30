@@ -1806,7 +1806,11 @@ def _pv_slot_row(row: dict) -> tuple[float, ...] | None:
 
 
 def _pv_load_slots(
-    verif_p: Path, days: set[dt.date], target_cities: set[str], now: dt.datetime | None = None,
+    verif_p: Path,
+    days: set[dt.date],
+    target_cities: set[str],
+    now: dt.datetime | None = None,
+    enable_kim_solar_1h: bool = True,
 ) -> tuple[dict[str, dict[tuple[str, str, int], tuple[float, ...]]], dict[str, dt.datetime]]:
     """(도시, 날짜, 끝시각) 슬롯마다 가장 최신 런을 남긴다.
 
@@ -1849,14 +1853,15 @@ def _pv_load_slots(
     latest: dict[str, dt.datetime] = {}
     for (m, *_key), run in slot_run.items():
         latest[m] = max(run, latest.get(m, run))
-    native = {}
-    for (city, iso, h), (run, flux) in _pv_load_kim_1h(verif_p, days, target_cities, now).items():
-        slot = slot_run.get(("KIM", city, iso, (h + 2) // 3 * 3))
-        if slot is None or run >= slot:
-            native[(city, iso, h)] = flux
-            latest["KIM"] = max(run, latest.get("KIM", run))
-    if native:
-        samples[PV_KIM_1H] = native
+    if enable_kim_solar_1h:
+        native = {}
+        for (city, iso, h), (run, flux) in _pv_load_kim_1h(verif_p, days, target_cities, now).items():
+            slot = slot_run.get(("KIM", city, iso, (h + 2) // 3 * 3))
+            if slot is None or run >= slot:
+                native[(city, iso, h)] = flux
+                latest["KIM"] = max(run, latest.get("KIM", run))
+        if native:
+            samples[PV_KIM_1H] = native
     return samples, latest
 
 
@@ -2045,6 +2050,7 @@ def build_pv_forecast(
     now: dt.datetime | None = None,
     enable_capacity_scaler: bool = False,
     enable_nowcast: bool = False,
+    enable_kim_solar_1h: bool = False,
 ) -> dict | None:
     """D+0–D+3 1시간 이용률(CF %)·MW 예측 (PPABTM / 전체 / 시장內).
 
@@ -2075,7 +2081,9 @@ def build_pv_forecast(
     actuals = _pv_load_actuals(verif_p, past[-1] if enable_capacity_scaler else today, now, caps) if need_actuals else {}
     recent = [d for d in past if enable_capacity_scaler and d.weekday() < 5 and any((d.isoformat(), h) in actuals for h in range(11, 15))]
     kma_issue, kma_sky = _pv_load_latest_kma_sky(verif_p, today, target_cities, now)
-    samples, latest_runs = _pv_load_slots(verif_p, {*day_list, *recent}, target_cities, now)
+    samples, latest_runs = _pv_load_slots(
+        verif_p, {*day_list, *recent}, target_cities, now, enable_kim_solar_1h=enable_kim_solar_1h,
+    )
     horizon = {d.isoformat() for d in day_list}
     kim_1h_hours = len({k[1:] for k in samples.get(PV_KIM_1H, ()) if k[1] in horizon})
 

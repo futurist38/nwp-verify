@@ -98,9 +98,9 @@ class PvCase(unittest.TestCase):
                               for t, c in tr.DEFAULT_CAPACITY_MW.items()},
         }
 
-    def build(self, now=None, today=TODAY):
+    def build(self, now=None, today=TODAY, **kw):
         self.arc.write_json("model.json", self.model)
-        return em.build_pv_forecast(self.root, today, model_path=self.root / "model.json", now=now)
+        return em.build_pv_forecast(self.root, today, model_path=self.root / "model.json", now=now, **kw)
 
     @staticmethod
     def cf(doc, day, tgt="ppabtm", key="cf_pct"):
@@ -399,9 +399,9 @@ class EnsembleTest(PvCase):
 
     def test_blend_also_reaches_native_kim_hours(self):
         self.arc.write_kim_1h({dt.datetime(2026, 11, 9, 12): 0.4}, self.days)
-        plain = self.build(now=self.now)
+        plain = self.build(now=self.now, enable_kim_solar_1h=True)
         self.write_ens(scale=(0.0, 0.0, 1.1))
-        doc = self.build(now=self.now)
+        doc = self.build(now=self.now, enable_kim_solar_1h=True)
         self.assertEqual(doc["kim_solar_1h_hours"], 60)
         for lead, blend in ((2, 0.25), (3, 0.35)):
             old, new = (self.cf(d, self.days[lead], key="m3_cf_pct")[13] for d in (plain, doc))
@@ -464,13 +464,14 @@ class KimHourlySolarTest(PvCase):
         self.arc.write("forecast/2026-11.csv", FC_COLS, self.arc.rows)
         self.arc.write_kim_1h({self.RUN: 0.5}, self.days)
         self.assertEqual(self.kim()[0][12][0], 600.0)
-        self.assertGreater(self.cf(self.build(now=self.NOW), TODAY)[13], 0)
+        self.assertGreater(self.cf(self.build(now=self.NOW, enable_kim_solar_1h=True), TODAY)[13], 0)
 
     def test_payload_count_and_clean_noop_without_files(self):
-        plain = self.build(now=self.NOW)
+        plain = self.build(now=self.NOW, enable_kim_solar_1h=True)
         self.assertEqual(plain["kim_solar_1h_hours"], 0)
         self.arc.write_kim_1h({self.RUN: 0.5}, self.days[:1])
-        doc = self.build(now=self.NOW)
+        self.assertEqual(self.build(now=self.NOW)["kim_solar_1h_hours"], 0)  # 기본 OFF
+        doc = self.build(now=self.NOW, enable_kim_solar_1h=True)
         self.assertEqual(doc["kim_solar_1h_hours"], 15)
         self.assertNotEqual(self.cf(doc, TODAY), self.cf(plain, TODAY))
         for d in self.days[1:]:
