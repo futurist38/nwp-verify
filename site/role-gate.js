@@ -9,7 +9,7 @@
 
   const STORAGE_KEY = 'kpx-energy-login-role-v1';
   const CREDENTIAL_HASHES = {
-    '8da193366e1554c08b2870c50f737b9587c3372b656151c4a96028af26f51334': 'admin',
+    '116c32ccd637f39d2ce7ccf55a16ac6ba3cd2e05176a3fee16ebb2a9271d4223': 'admin',
     '79673207714ff228a6563544963cdeb3fc84fd032b2f4e1dcc93f636f5c004dd': 'user',
   };
 

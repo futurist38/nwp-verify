@@ -50,7 +50,7 @@ function makeFakeDom() {
   };
 }
 
-test("role-gate: admin/admin 로그인은 전체(admin), user/battery^7 로그인은 일부(user), 오답 거부", async () => {
+test("role-gate: 26109329/admin_26109329 로그인은 전체(admin), user/battery^7 로그인은 일부(user), 오답 거부", async () => {
   const dom = makeFakeDom();
   const gate = createRoleGate({ document: dom.doc, storage: dom.storage });
   assert.equal(gate.mount(), "guest");
@@ -80,9 +80,15 @@ test("role-gate: admin/admin 로그인은 전체(admin), user/battery^7 로그�
   assert.equal(dom.getFallbackClicks(), 1);
   assert.equal(dom.storage.getItem(STORAGE_KEY), null);
 
-  // admin / admin → admin 역할 (전체 기능)
+  // 구 admin/admin 거부 확인
   dom.els.emAuthId.value = "admin";
   dom.els.emAuthKey.value = "admin";
+  await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
+  assert.equal(gate.getRole(), "guest");
+
+  // 26109329 / admin_26109329 → admin 역할 (전체 기능)
+  dom.els.emAuthId.value = "26109329";
+  dom.els.emAuthKey.value = "admin_26109329";
   await dom.els.emAuthForm.onsubmit({ preventDefault() {} });
   assert.equal(gate.getRole(), "admin");
   assert.equal(dom.doc.body.classList.contains("em-role-admin"), true);
