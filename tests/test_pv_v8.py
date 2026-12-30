@@ -552,13 +552,13 @@ class KrsiTest(PvCase):
     CAP = 42547.06
     MON = dt.date(2026, 4, 13)  # 봄 평일
 
-    def krsi(self, start, drops, sukub=None, anom=None):
+    def krsi(self, start, drops, sukub=None, anom=None, initial_streak=0):
         """drops: D+0부터의 정오대 결손율(%)."""
         days = [start + dt.timedelta(days=k) for k in range(4)]
         hourly = [{"date": d.isoformat(), "hour": h, "targets": {"total": {
             "mw": em._krsi_expected_gw(d, self.CAP) * 1000.0 * (1.0 - drop / 100.0) if 12 <= h <= 15 else 0}}}
             for d, drop in zip(days, drops) for h in range(1, 25)]
-        doc = em._build_krsi(hourly, days, self.CAP, sukub, anom)
+        doc = em._build_krsi(hourly, days, self.CAP, sukub, anom, initial_streak=initial_streak)
         json.dumps(doc, allow_nan=False)
         return doc["days"]
 
@@ -581,14 +581,18 @@ class KrsiTest(PvCase):
     def test_tiers_and_streak_bonus(self):
         days = self.krsi(self.MON, [0, 50, 100, 100])
         self.assertEqual([d["streak"] for d in days], [0, 1, 2, 3])
-        self.assertEqual([d["p"] for d in days], [0, 0, 10, 15])
-        self.assertEqual([d["score"] for d in days], [0, 48, 80, 85])
-        self.assertEqual([d["tier"] for d in days], ["정상", "태양광 관심", "태양광 경고", "태양광 경고"])
+        self.assertEqual([d["p"] for d in days], [0, 0, 8, 12])
+        self.assertEqual([d["score"] for d in days], [0, 48, 78, 82])
+        self.assertEqual([d["tier"] for d in days], ["정상", "태양광 관심", "태양광 유의", "태양광 경고"])
+        # 직전 2일 연속 저출력이 이어질 때 3일/4일/5일/6일 연속 가점 확인
+        cont = self.krsi(self.MON, [50, 50, 50, 50], initial_streak=2)
+        self.assertEqual([d["streak"] for d in cont], [3, 4, 5, 6])
+        self.assertEqual([d["p"] for d in cont], [12, 15, 18, 18])
         self.assertEqual(self.krsi(self.MON, [80, 0, 0, 0])[0]["tier"], "태양광 유의")
         self.assertEqual([em._krsi_tier(v) for v in (39, 40, 59, 60, 79, 80)],
                          ["정상", "태양광 관심", "태양광 관심", "태양광 유의", "태양광 유의", "태양광 경고"])
         # 40% 미만인 날은 연속일수를 끊는다.
-        self.assertEqual([d["p"] for d in self.krsi(self.MON, [50, 50, 39, 50])], [0, 10, 0, 0])
+        self.assertEqual([d["p"] for d in self.krsi(self.MON, [50, 50, 39, 50])], [0, 8, 0, 0])
 
     def test_demand_term_by_season(self):
         def d0(day, anom, drop=100):

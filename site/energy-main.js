@@ -681,6 +681,45 @@
       };
     }
 
+    // K-RSI 정량 지수(D+0–D+3)가 제공되면 육지 유의·경고는 K-RSI 60점 이상 기준으로 대체
+    const krsiDays = Array.isArray(opts.krsi?.days) ? opts.krsi.days : null;
+    if (krsiDays && krsiDays.length) {
+      const hits = krsiDays.filter(d => finite(d?.score) && d.score >= 60);
+      if (hits.length) {
+        const peak = hits.slice().sort((a, b) => (b.score - a.score) || ((a.lead ?? 0) - (b.lead ?? 0)))[0];
+        const firstInfo = fmtDate(hits[0].date);
+        const lastInfo = fmtDate(hits[hits.length - 1].date);
+        const rangeLabel = hits.length === 1
+          ? `${firstInfo.md}(${firstInfo.dow})`
+          : `${firstInfo.md}(${firstInfo.dow})–${lastInfo.md}(${lastInfo.dow})`;
+        landAlert = {
+          level: peak.score >= 80 ? "alert" : "warn",
+          days: peak.streak >= 2 ? peak.streak : hits.length,
+          dates: hits.map(d => d.date),
+          rangeLabel,
+          demandTags: [],
+          hasSnow: false,
+          lightLoadNote: false,
+          hasWeakWind: false,
+          basis: "krsi",
+          transPcts: [],
+          modelsAgreeMin: null,
+          krsi: {
+            score: Math.round(peak.score),
+            tier: peak.tier || (peak.score >= 80 ? "태양광 경고" : "태양광 유의"),
+            deficit_gw: finite(peak.deficit_gw) ? peak.deficit_gw : 0,
+            streak: Number(peak.streak) || 0,
+            s: finite(peak.s) ? peak.s : 0,
+            d: finite(peak.d) ? peak.d : 0,
+            p: finite(peak.p) ? peak.p : 0,
+            sukub: opts.krsi?.sukub || null,
+          },
+        };
+      } else {
+        landAlert = null;
+      }
+    }
+
     let jejuAlert = null;
     const jejuStreaks = allStreaks(jejuFlags, 2).sort((a, b) => (b.len - a.len) || (a.start - b.start));
     if (jejuStreaks.length) {
@@ -1020,28 +1059,48 @@
         const previewTag = res.isPreview ? `<span class="em-staging-inline" title="실제 캘린더 기온·날씨와 무관한 시나리오 점검용 예시">점검 예시</span>` : "";
         if (res.landAlert) {
           const la = res.landAlert;
-          const extras = [];
-          if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
-          if (la.hasSnow) extras.push("적설 지속 유의");
-          if (la.lightLoadNote) extras.push("경부하기·계획정비시 참고");
-          if (la.hasWeakWind) extras.push("육지 약풍 동반");
-          const basisTxt = la.basis === "nwp"
-            ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
-            : la.basis === "mixed"
-              ? `NWP 일사(${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%) + 하늘상태(흐림·강수) 병합 판정`
-              : "태양광 설비권역(호남·충청·영남) 가중 흐림·강수 ≥60%";
-          parts.push(`
-            <div class="em-lowren-bar ${la.level}" role="status">
-              <div class="em-lowren-main">
-                ${previewTag}
-                <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
-                <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
-                ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
-                <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
+          if (la.basis === "krsi" && la.krsi) {
+            const kr = la.krsi;
+            const streakTxt = kr.streak >= 2 ? ` · ${kr.streak}일 연속` : "";
+            const defTxt = kr.deficit_gw >= 0.05 ? `−${kr.deficit_gw.toFixed(1)} GW` : "0.0 GW";
+            const sk = kr.sukub;
+            const resTxt = (sk && finite(sk.supp_reserve_gw)) ? ` · 실시간 예비력 ${sk.supp_reserve_gw.toFixed(1)} GW` : "";
+            parts.push(`
+              <div class="em-lowren-bar ${la.level}" role="status">
+                <div class="em-lowren-main">
+                  ${previewTag}
+                  <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
+                  <strong>K-RSI ${kr.score}점 (${esc(la.rangeLabel)}${esc(streakTxt)})</strong>
+                  <span>· 정오 결손 <b>${esc(defTxt)}</b></span>
+                  <span class="em-lowren-sub">· 공급 ${round1(kr.s)} · 수요·정비 ${round1(kr.d)} · 지속 ${round1(kr.p)}${esc(resTxt)}</span>
+                </div>
+                ${detailBtn}
               </div>
-              ${detailBtn}
-            </div>
-          `);
+            `);
+          } else {
+            const extras = [];
+            if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
+            if (la.hasSnow) extras.push("적설 지속 유의");
+            if (la.lightLoadNote) extras.push("경부하기·계획정비시 참고");
+            if (la.hasWeakWind) extras.push("육지 약풍 동반");
+            const basisTxt = la.basis === "nwp"
+              ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
+              : la.basis === "mixed"
+                ? `NWP 일사(${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%) + 하늘상태(흐림·강수) 병합 판정`
+                : "태양광 설비권역(호남·충청·영남) 가중 흐림·강수 ≥60%";
+            parts.push(`
+              <div class="em-lowren-bar ${la.level}" role="status">
+                <div class="em-lowren-main">
+                  ${previewTag}
+                  <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
+                  <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
+                  ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
+                  <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
+                </div>
+                ${detailBtn}
+              </div>
+            `);
+          }
         }
         if (res.jejuAlert) {
           const ja = res.jejuAlert;
@@ -2661,7 +2720,7 @@
             + (d.capped ? " · 휴일 또는 단일일 상한 적용" : "");
           return `
               <div class="em-krsi-card ${tierCls[d.tier] || "t0"}" title="${esc(tip)}">
-                <div class="em-krsi-top"><span>D+${Number(d.lead) || 0} · ${esc(info.md)}(${esc(info.dow)})${d.offday && !info.isWeekend ? " 휴일" : ""}</span><i class="em-krsi-tier">${esc(d.tier)}</i></div>
+                <div class="em-krsi-top"><span>D+${Number(d.lead) || 0} · ${esc(info.md)}(${esc(info.dow)})${d.offday && !info.isWeekend ? " 휴일" : ""}${Number(d.streak) >= 2 ? ` · ${Number(d.streak)}일 연속` : ""}</span><i class="em-krsi-tier">${esc(d.tier)}</i></div>
                 <div class="em-krsi-main"><b>${Math.round(d.score)}</b><small>/100</small><em>정오대 결손 ${finite(d.deficit_gw) && d.deficit_gw >= 0.05 ? `−${d.deficit_gw.toFixed(1)}` : "0.0"} GW</em></div>
                 <div class="em-krsi-parts">공급 ${pt(d.s)} · 수요·정비 ${pt(d.d)} · 지속 ${pt(d.p)}${d.capped ? " (상한)" : ""}</div>
               </div>`;
@@ -3103,7 +3162,7 @@
         // 조건부 1줄 알림: 운영에서는 실데이터만 사용, Dev(staging)에서 버튼 선택 시 미리보기 표시
         const lowRen = (isStaging && state.devLowRen !== "real")
           ? buildDevLowRen(state.devLowRen, rows)
-          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings});
+          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings, krsi: pvData?.krsi || null});
         if (isStaging) {
           const bar = $id("emStagingBar");
           if (bar) bar.hidden = !state.showDevPanel;

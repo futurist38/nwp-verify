@@ -2146,14 +2146,47 @@ def _krsi_tier(score: int) -> str:
     return "태양광 경고" if score >= 80 else "태양광 유의" if score >= 60 else "태양광 관심" if score >= 40 else "정상"
 
 
+def _krsi_prior_streak(
+    verif_p: Path,
+    today: dt.date,
+    total_cap_mw: float,
+    now: dt.datetime | None = None,
+    max_lookback: int = 7,
+) -> int:
+    """직전 실적(verification/ppabtm)에서 어제까지 이어진 정오대 40% 이상 저출력 연속일수를 센다."""
+    if total_cap_mw <= 0.0:
+        return 0
+    start = today - dt.timedelta(days=max_lookback)
+    cutoff = now if now is not None else dt.datetime.combine(today, dt.time(0, 0))
+    actuals = _pv_load_actuals(verif_p, start, cutoff, {"total": total_cap_mw})
+    if not actuals:
+        return 0
+    streak = 0
+    for k in range(1, max_lookback + 1):
+        day = today - dt.timedelta(days=k)
+        iso = day.isoformat()
+        vals = [actuals[(iso, h)]["total"] for h in KRSI_HOURS if (iso, h) in actuals and "total" in actuals[(iso, h)]]
+        expected = _krsi_expected_gw(day, total_cap_mw)
+        if len(vals) < len(KRSI_HOURS) or expected <= 0.0:
+            break
+        output = sum(vals) / len(vals) / 1000.0
+        rel = 100.0 * max(0.0, expected - output) / expected
+        if rel >= 40.0:
+            streak += 1
+        else:
+            break
+    return streak
+
+
 def _build_krsi(
     hourly: list[dict],
     day_list: list[dt.date],
     total_cap_mw: float,
     sukub: dict | None = None,
     temp_anom_by_date: dict[str, float] | None = None,
+    initial_streak: int = 0,
 ) -> dict:
-    """총 태양광 예측으로 D+0–D+3 수급압박지수를 만든다: 공급결손 S(0–60) + 수요·정비 D(0–25) + 지속 P(0–15).
+    """총 태양광 예측으로 D+0–D+3 수급압박지수를 만든다: 공급결손 S(0–60) + 수요·정비 D(0–25) + 지속 P(0–18).
 
     공급예비력 항목은 참고값이며 점수에 넣지 않는다. 실시간 예비력에는 당일 태양광 결손이 이미
     반영돼 있으므로, 당일 결손을 되돌린 '평상 일사 예비력'에서 각 날의 결손을 한 번만 뺀다.
@@ -2167,7 +2200,7 @@ def _build_krsi(
     reserve = finite_num((sukub or {}).get("supp_reserve_gw"), 0.0, 200.0)
     d0_deficit: float | None = None
     days: list[dict] = []
-    streak = 0
+    streak = max(0, int(initial_streak))
     for lead, day in enumerate(day_list):
         iso = day.isoformat()
         got = midday.get(iso, {})
@@ -2192,8 +2225,8 @@ def _build_krsi(
             else:
                 d = 10.0
             d = max(0.0, min(25.0, d))
-        p = 0.0 if streak < 2 else 10.0 if streak == 2 else 15.0
-        raw = int(s + d + p + 0.5)
+        p = 0.0 if streak < 2 else 8.0 if streak == 2 else 12.0 if streak == 3 else 15.0 if streak == 4 else 18.0
+        raw = min(100, int(s + d + p + 0.5))
         score = min(raw, 59) if offday else raw
         if lead >= 2 and streak < 2:
             score = min(score, 79)
@@ -2392,7 +2425,12 @@ def build_pv_forecast(
 
     if temp_anom_by_date is None:
         temp_anom_by_date = _krsi_temp_anomalies(verif_p, day_list, now)
-    krsi = _build_krsi(hourly, day_list, caps.get("total", 0.0), _pv_load_latest_sukub(verif_p, today, now), temp_anom_by_date)
+    prior_streak = _krsi_prior_streak(verif_p, today, caps.get("total", 0.0), now)
+    krsi = _build_krsi(
+        hourly, day_list, caps.get("total", 0.0),
+        _pv_load_latest_sukub(verif_p, today, now), temp_anom_by_date,
+        initial_streak=prior_streak,
+    )
 
     return {
         "model_version": model.get("version", 5),
