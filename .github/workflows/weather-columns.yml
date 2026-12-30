@@ -1,0 +1,65 @@
+name: 3D weather columns
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/weather-columns.yml'
+      - 'column_grid.py'
+      - 'cloud_blend.py'
+      - 'models/cloud_blend.json'
+  schedule:
+    - cron: '15 5,17 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: weather-columns
+  cancel-in-progress: false
+jobs:
+  columns:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate and restore previous grids
+        run: |
+          pip install -q numpy requests truststore eccodes
+          python -m unittest discover -s tests -p 'test_column_grid.py'
+          python -m unittest discover -s tests -p 'test_cloud_blend.py'
+          git fetch -q --depth=1 origin site-data
+          if git cat-file -e FETCH_HEAD:column; then
+            git archive FETCH_HEAD column | tar -x
+          fi
+      - name: Collect GFS and KIM local and blend
+        env:
+          KMA_INSTITUTION_AUTH_KEY: ${{ secrets.KMA_INSTITUTION_AUTH_KEY }}
+        run: |
+          timeout 720 python column_grid.py --model GFS --out column --max-minutes 9 || echo "::warning::GFS 수신 지연"
+          timeout 1620 python column_grid.py --model KIML --out column --max-minutes 25 || echo "::warning::KIM 국지 수신 지연"
+          timeout 600 python cloud_blend.py --out column || echo "::warning::합성 지연"
+          python -c "import column_grid as cg,json; cg.refresh_index('column'); assert any(json.load(open('column/index.json'))['models'].values())"
+      - name: Publish only column data with a lease
+        run: |
+          git config user.name nwp-bot
+          git config user.email actions@users.noreply.github.com
+          export GIT_INDEX_FILE="$RUNNER_TEMP/column-index"
+          for i in 1 2 3 4; do
+            git fetch -q --depth=1 origin site-data
+            base=$(git rev-parse FETCH_HEAD)
+            git read-tree "$base"
+            git add -f -A -- column/
+            tree=$(git write-tree)
+            commit=$(git commit-tree "$tree" -m "3D columns $(date -u +%FT%RZ)")
+            if git push --force-with-lease="refs/heads/site-data:$base" origin "$commit:refs/heads/site-data"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Mirror Pages
+        env:
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+        run: python tools/mirror_pages.py
