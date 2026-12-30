@@ -83,6 +83,7 @@
 /* 세그먼트 버튼 그룹 공통 */
 .em-seg {
   display: inline-flex;
+  max-width: 100%;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   overflow: hidden;
@@ -799,12 +800,244 @@
 .em-devens-btn.on { background: #2563eb; border-color: #2563eb; color: #ffffff; }
 .em-staging-note { margin-left: auto; font-size: 11px; color: #64748b; white-space: nowrap; }
 
+/* 태양광 발전량 예측(MW) + Walk-Forward 백테스트 뷰 */
+.em-pv-stage { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
+.em-pv-scope-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.em-pv-cap-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #475569; }
+.em-pv-cap-ctrl input { width: 78px; padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 700; text-align: right; color: #0f172a; background: #ffffff; font-variant-numeric: tabular-nums; }
+.em-pv-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.em-pv-kpi { border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 10px; background: #f8fafc; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.em-pv-kpi.accent { background: #ecfdf5; border-color: #a7f3d0; }
+.em-pv-kpi span { font-size: 11px; font-weight: 700; color: #475569; }
+.em-pv-kpi b { font-size: 16px; font-weight: 900; color: #0f172a; letter-spacing: -0.02em; }
+.em-pv-kpi.accent b { color: #047857; }
+.em-pv-kpi em { font-style: normal; font-size: 10.5px; color: #64748b; }
+.em-pv-box { border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; padding: 9px 11px; }
+.em-pv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: 12px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+.em-pv-head .em-muted { font-weight: 600; font-size: 11px; }
+.em-pv-svg { width: 100%; height: auto; display: block; }
+.em-pv-bm-wrap { display: flex; flex-direction: column; gap: 4px; }
+.em-pv-bm-scale { display: grid; grid-template-columns: 168px minmax(0, 1fr) 96px; gap: 8px; padding: 0 6px; height: 14px; }
+.em-pv-bm-scale-bar { position: relative; }
+.em-pv-bm-scale-bar i { position: absolute; top: 0; transform: translateX(-50%); font-style: normal; font-size: 9.5px; font-weight: 800; color: #047857; white-space: nowrap; }
+.em-pv-bm-scale-bar i.warn { color: #b45309; }
+.em-pv-bm-row { display: grid; grid-template-columns: 168px minmax(0, 1fr) 96px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.em-pv-bm-row.hi { background: #ecfdf5; border: 1px solid #a7f3d0; }
+.em-pv-bm-lab { display: flex; flex-direction: column; line-height: 1.25; }
+.em-pv-bm-lab b { color: #0f172a; font-weight: 700; }
+.em-pv-bm-lab small { font-size: 10px; color: #64748b; }
+.em-pv-bm-track { position: relative; height: 11px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+.em-pv-bm-fill { height: 100%; border-radius: 999px; }
+.em-pv-bm-tick { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed #059669; pointer-events: none; }
+.em-pv-bm-tick.warn { border-left-color: #d97706; }
+.em-pv-bm-val { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+.em-pv-bm-val b { color: #0f172a; font-weight: 800; }
+.em-pv-bm-row.hi .em-pv-bm-val b { color: #047857; }
+.em-pv-bm-val small { font-size: 10px; color: #64748b; }
+.em-pv-reg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.em-pv-reg-chip { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 8px; background: #f8fafc; display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.em-pv-reg-chip b { color: #0f172a; }
+.em-pv-reg-chip em { font-style: normal; font-weight: 800; }
+
 @media (max-width: 640px) {
-  .em-staging-note { margin-left: 0; }
+  /* 모바일 세그먼트 버튼 잘림·선택 불가 해소 + 터치 영역 확대 */
+  .em-seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    overflow: hidden;
+  }
+  .em-seg button {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+    min-height: 38px;
+    padding: 7px 8px;
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.25;
+    border-left: 1px solid #cbd5e1;
+    border-top: 1px solid #cbd5e1;
+    margin-top: -1px;
+    margin-left: -1px;
+  }
+  #emLeftViewBar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  #emLeftViewBar button {
+    min-height: 42px;
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+  .em-pv-scope-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .em-pv-cap-ctrl {
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .em-pv-cap-ctrl input {
+    width: 90px;
+    min-height: 36px;
+    font-size: 16px;
+    padding: 4px 8px;
+  }
+  .em-pv-cap-ctrl .em-seg {
+    width: auto;
+    flex: 1 1 130px;
+  }
+  .em-pv-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .em-pv-kpi:first-child {
+    grid-column: 1 / -1;
+  }
+  .em-pv-kpi b { font-size: 15.5px; }
+  .em-pv-box {
+    padding: 10px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .em-pv-svg {
+    min-width: 540px;
+  }
+  .em-pv-bm-scale, .em-pv-bm-row {
+    grid-template-columns: 108px minmax(0, 1fr) 74px;
+    gap: 6px;
+    font-size: 10.8px;
+  }
+  .em-pv-reg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .em-staging-note { margin-left: 0; white-space: normal; }
   .em-lowren-bar { font-size: 12px; padding: 7px 10px; }
   .em-lowren-actions { margin-left: auto; }
   .em-norm-lab b { font-size: 15px; }
   .em-norm-mark-pct { font-size: 13px; padding: 2.5px 8px; }
   .em-norm-pct-hl { font-size: 14.5px; }
   .em-ens-empty { min-height: 180px; }
+}
+
+/* 사용자 로그인(역할)별 화면 분기 (Option A: guest / user / admin) */
+body:not(.em-role-user):not(.em-role-admin) [data-role-min="user"] {
+  display: none !important;
+}
+body:not(.em-role-admin) [data-role-min="admin"],
+body:not(.em-role-admin) [data-admin-only] {
+  display: none !important;
+}
+.head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.em-auth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.em-auth-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.em-auth-btn.on {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.em-auth-btn.user {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.em-auth-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.em-auth-modal[hidden] {
+  display: none;
+}
+.em-auth-card {
+  width: 100%;
+  max-width: 340px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.em-auth-card h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.em-auth-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.em-auth-card input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 16px;
+  color: #0f172a;
+}
+.em-auth-status {
+  margin: 0;
+  min-height: 16px;
+  font-size: 12px;
+  color: #dc2626;
+  font-weight: 600;
+}
+.em-auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.em-auth-cancel,
+.em-auth-submit {
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.em-auth-cancel {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+}
+.em-auth-submit {
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
 }

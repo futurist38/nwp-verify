@@ -74,6 +74,11 @@ document.querySelectorAll("#tabs button").forEach((b) => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
     b.classList.add("on");
     $("tab-" + b.dataset.tab).classList.add("on");
+    // 3D 기상장 α: 탭을 열 때만 초기화, 떠나면 렌더 루프·자동재생 정지
+    if (window.Weather3DBeta) {
+      if (b.dataset.tab === "3d") window.Weather3DBeta.activate();
+      else window.Weather3DBeta.deactivate();
+    }
   };
 });
 // ?tab=이름 으로 열면 그 탭을 바로 보여준다 (구 ?tab=today 북마크는 에너지기상 메인으로 연결)
@@ -87,6 +92,7 @@ document.querySelectorAll("#tabs button").forEach((b) => {
 // ── 방향키 탐색: 활성 탭의 이전/다음 버튼에 연결 ──
 const ARROW_BTN = { "tab-energy": ["emPrevDay", "emNextDay"],
                     "tab-charts": ["stepPrev", "stepNext"],
+                    "tab-3d": ["w3bPrev", "w3bNext"],
                     "tab-obs": ["obsPrev", "obsNext"],
                     "tab-nowcast": ["ncPrev", "ncNext"] };
 document.addEventListener("keydown", (ev) => {

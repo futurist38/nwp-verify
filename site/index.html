@@ -26,7 +26,9 @@
 <link rel="stylesheet" href="forecast-compare.css?v=2">
 <link rel="stylesheet" href="satellite.css?v=1">
 <link rel="stylesheet" href="status.css?v=3">
-<link rel="stylesheet" href="energy-main.css?v=2">
+<link rel="stylesheet" href="energy-main.css?v=4">
+<link rel="stylesheet" href="weather-3d.css?v=1">
+<link rel="stylesheet" href="weather-3d-beta.css?v=6">
 </head>
 <body>
 <header>
@@ -34,13 +36,17 @@
     <div>
       <h1>에너지기상정보 플랫폼</h1>
     </div>
-    <div id="freshPill" class="pill" title="site-data 마지막 발행 시각 기준">갱신 확인 중…</div>
+    <div class="head-actions">
+      <div id="freshPill" class="pill" title="site-data 마지막 발행 시각 기준">갱신 확인 중…</div>
+      <button id="emAuthBtn" type="button" class="em-auth-btn" aria-pressed="false" title="로그인하여 추가 기능 표시">🔒 로그인</button>
+    </div>
   </div>
   <nav id="tabs">
-    <a href="energy-weather.html" class="em-report-link" title="07시 에너지기상 슬라이드·PDF 보고서 및 공동 편집 화면">에너지기상(보고용) ↗</a>
-    <span class="em-nav-sep" aria-hidden="true"></span>
+    <a href="energy-weather.html" class="em-report-link" data-role-min="user" title="07시 에너지기상 슬라이드·PDF 보고서 및 공동 편집 화면">에너지기상(보고용) ↗</a>
+    <span class="em-nav-sep" data-role-min="user" aria-hidden="true"></span>
     <button data-tab="energy" class="on">에너지기상</button>
     <button data-tab="charts">NWP</button>
+    <button data-tab="3d">3D 기상장 α</button>
     <button data-tab="obs">관측</button>
     <button data-tab="nowcast" id="nowcastTabBtn" hidden>초단기 운량예측</button>
     <button data-tab="kmaf">예보-관측</button>
@@ -86,6 +92,10 @@
   </section>
   <section id="tab-energy" class="tab on">
     <div id="energyMainApp" aria-busy="true"><div class="card"><p role="status">최신 에너지기상 자료를 불러오는 중…</p></div></div>
+  </section>
+
+  <section id="tab-3d" class="tab card">
+    <div id="w3bApp" class="w3d-app"></div>
   </section>
 
   <section id="tab-charts" class="tab card">
@@ -430,10 +440,25 @@
   </section>
 </main>
 <div id="chartTip" class="tip" hidden></div>
+<div id="emAuthModal" class="em-auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="emAuthTitle">
+  <form id="emAuthForm" class="em-auth-card">
+    <h2 id="emAuthTitle">로그인</h2>
+    <p class="em-auth-desc">계정 권한에 따라 표시되는 기능과 화면이 달라집니다.</p>
+    <input id="emAuthId" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디" aria-label="아이디" />
+    <input id="emAuthKey" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호" />
+    <p id="emAuthStatus" class="em-auth-status" role="status" aria-live="polite"></p>
+    <div class="em-auth-actions">
+      <button id="emAuthCancel" type="button" class="em-auth-cancel">닫기</button>
+      <button id="emAuthSubmit" type="submit" class="em-auth-submit">로그인</button>
+    </div>
+  </form>
+</div>
+<script src="role-gate.js?v=3"></script>
 <script src="overview.js?v=2"></script>
-<script src="energy-main.js?v=2"></script>
-<script src="surface-grid.js?v=3"></script>
-<script src="app.js?v=41"></script>
+<script src="energy-main.js?v=3"></script>
+<script src="surface-grid.js?v=4"></script>
+<script src="weather-3d-beta.js?v=16"></script>
+<script src="app.js?v=43"></script>
 <script src="satellite.js?v=1"></script>
 <script src="forecast-compare.js?v=5"></script>
 <script src="status.js?v=4"></script>

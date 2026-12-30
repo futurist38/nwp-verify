@@ -116,8 +116,8 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
-  assert.match(html, /href="energy-main\.css\?v=2"/);
-  assert.match(html, /src="energy-main\.js\?v=2"/);
+  assert.match(html, /href="energy-main\.css\?v=4"/);
+  assert.match(html, /src="energy-main\.js\?v=3"/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
   assert.ok(html.indexOf("energy-main.js") < html.indexOf("app.js"));
   assert.ok(fs.existsSync("docs/mockups/energy_briefing_mockup_v1.html"));
@@ -857,4 +857,67 @@ test("스테이징 전용 접이식 시나리오 점검 도구: 운영에서는 
 
   const txt = await dev.copy();
   assert.ok(!/점검 예시|TEST 미리보기|태양광 연속|앙상블/.test(txt));
+});
+
+test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테스트 벤치마크 + 미준비 안내", async () => {
+  const h = createHarness();
+  const b = makeSampleBundle(false);
+  b.pv_forecast = {
+    model_version: 5,
+    horizon_days: 4,
+    capacities_mw: {ppabtm: 26000, total: 36500, market: 10500},
+    runs: {ECMWF: "12/20 00UTC", GFS: "12/20 00UTC", KIM: "12/20 00UTC"},
+    kma_issue: "12/20 17KST",
+    hourly: Array.from({length: 96}, (_, i) => {
+      const d = Math.floor(i / 24), h = (i % 24) + 1;
+      const iso = `2026-12-${String(16 + d).padStart(2, "0")}`;
+      const cf = (h >= 9 && h <= 17) ? Math.round(60.0 * Math.sin((h - 8) / 10 * Math.PI) * 10) / 10 : 0;
+      return {
+        valid_kst: `${iso} ${String(h).padStart(2, "0")}:00`, date: iso, hour: h,
+        proposed_mw: Math.round(cf / 100 * 26000), mean3_mw: Math.round(cf * 0.88 / 100 * 26000),
+        band_lo_mw: Math.round(cf * 0.85 / 100 * 26000), band_hi_mw: Math.round(cf * 1.1 / 100 * 26000),
+        cf_pct: cf,
+        targets: {
+          ppabtm: {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 26000)},
+          total:  {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 36500)},
+          market: {cf_pct: cf, lo_cf_pct: Math.round(cf * 8.5) / 10, hi_cf_pct: Math.round(cf * 11) / 10, m3_cf_pct: Math.round(cf * 8.8) / 10, mw: Math.round(cf / 100 * 10500)},
+        },
+        regions_wm2: cf ? {"전남·광주": 450} : {},
+      };
+    }),
+    backtest: {
+      eval_range: ["2026-10-01", "2026-12-28"],
+      eval_slots: 893,
+      benchmarks: {
+        persistence: {n: 893, mae: 3188.1, rmse: 4817.0, bias: 81.9, nmae_pct: 12.26},
+        mean3: {n: 893, mae: 1332.9, rmse: 1769.6, bias: -561.2, nmae_pct: 5.13},
+        proposed: {n: 893, mae: 1014.0, rmse: 1320.1, bias: -186.1, nmae_pct: 3.90},
+      },
+      monthly: {
+        "2026-10": {label: "10월", n: 336, mean3_nmae_pct: 6.01, proposed_nmae_pct: 4.81, improve_pct: -20.0},
+        "2026-12": {label: "12월", n: 255, mean3_nmae_pct: 3.73, proposed_nmae_pct: 3.51, improve_pct: -5.9},
+      },
+      daily_eval_series: [
+        {date: "2026-10-01", actual_mw: 14000, mean3_mw: 15500, proposed_mw: 14200},
+        {date: "2026-12-27", actual_mw: 14179, mean3_mw: 11200, proposed_mw: 13900},
+      ],
+    },
+  };
+  await h.mount(b);
+  h.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
+  assert.equal(h.els.emTenDayControls.hidden, true);
+  assert.equal(h.els.emHourlyControls.hidden, true);
+  assert.match(h.els.emLeftLegend.innerHTML, /PPABTM \(한전PPA \+ 자가용 · 직접학습\)/);
+  assert.match(h.els.emMainChart.innerHTML, /id="emPvSvg"/);
+  assert.match(h.els.emMainChart.innerHTML, /id="emPvCapInput"/);
+  assert.match(h.els.emMainChart.innerHTML, /<polygon points=/);
+  assert.match(h.els.emMainChart.innerHTML, /15,600 MW/);
+  assert.match(h.els.emMainChart.innerHTML, /3\.90%p/);
+  assert.match(h.els.emMainChart.innerHTML, /12월/);
+
+  // pv_forecast 없을 때 안전한 안내
+  const h2 = createHarness();
+  await h2.mount(makeSampleBundle(false));
+  h2.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
+  assert.match(h2.els.emMainChart.innerHTML, /준비 중입니다/);
 });
