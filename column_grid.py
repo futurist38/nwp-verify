@@ -513,12 +513,27 @@ def fetch_local_columns(out_dir, max_minutes, workers=3):
             except k.AuthError:
                 raise
             except Exception as e:                # noqa: BLE001
-                fails.append(str(e))
+                fails.append(futs[f])
                 if len(fails) <= 5:
                     log(f"KIML 실패: {str(e)[:150]}")
                 streak += 1
                 if streak >= 8:                   # 연결이 막힌 상태에서 계속 두드리지 않는다
                     raise RuntimeError(f"연속 {streak}건 실패 — 중단") from None
+        # Retry isolated misses after the initial queue drains, within the original budget.
+        if 0 < len(fails) <= 8:
+            retry, fails = fails, []
+            for job in retry:
+                remaining = max_minutes * 60 - (time.time() - t0)
+                if remaining <= 0:
+                    fails.append(job)
+                    continue
+                try:
+                    ex.submit(work, job).result(timeout=remaining)
+                    log(f"KIML 재수신 완료: {job}")
+                except (k.AuthError, cf.TimeoutError):
+                    raise
+                except Exception:
+                    fails.append(job)
     except cf.TimeoutError:
         log(f"KIML 시간 상한 {max_minutes}분 — 남은 요청 취소")
     finally:
