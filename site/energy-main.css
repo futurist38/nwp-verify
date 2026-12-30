@@ -285,6 +285,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: inherit;
   border-radius: 6px;
   background: rgba(245, 158, 11, 0.15);
   border: 1.4px solid rgba(245, 158, 11, 0.85);
@@ -294,6 +295,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: inherit;
   border-radius: 6px;
   background: rgba(16, 185, 129, 0.14);
   border: 1.4px solid rgba(16, 185, 129, 0.85);
@@ -315,7 +317,7 @@
   font-size: 10px;
 }
 .em-tile-icons {
-  min-height: 44px;
+  min-height: 46px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -326,14 +328,35 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
 }
 .em-ns-slot i {
   font-style: normal;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #64748b;
   line-height: 1;
+}
+.em-ns-slot svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+@media (min-width: 900px) {
+  .em-tile-icons {
+    min-height: 58px;
+    gap: 3px;
+  }
+  .em-ns-slot {
+    gap: 5px;
+  }
+  .em-ns-slot i {
+    font-size: 11.5px;
+  }
+  .em-ns-slot svg {
+    width: 26px;
+    height: 26px;
+  }
 }
 .em-tile-temp {
   font-size: 11.8px;

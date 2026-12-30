@@ -201,6 +201,7 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
             if res.returncode == 0:
                 want = [
                     "verification/forecast",
+                    "verification/kim_solar_1h",
                     "verification/kmafcst",
                     "verification/ppabtm",
                     "verification/obs",

@@ -1433,9 +1433,10 @@ def build_solar_outlook(verif_p: Path, today: dt.date) -> dict:
     return outlook
 
 
-# ── PV v8: 학습(tools/train_pv_forecast.py)과 추론이 아래 연산자를 그대로 공유한다 ──────
+# ── PV v9: 학습(tools/train_pv_forecast.py)과 추론이 아래 연산자를 그대로 공유한다 ──────
 PV_MODELS = ("ECMWF", "GFS", "KIM")
 PV_END_HOURS = (9, 12, 15, 18, 21)
+PV_KIM_1H = "KIM_1H"  # samples 안의 KIM 매시 일사: {(도시, 날짜, 끝시각): W/m²}
 PV_TILT_DEG = 20.0
 PV_TREE_CLAMP = 0.15
 PV_ENS_BLEND = {2: 0.25, 3: 0.35}  # D+2/D+3 에서 ENS p50 이 차지하는 비중
@@ -1569,6 +1570,12 @@ def _pv_city_hours(
         slots = {e: got[(city, iso, e)] for e in PV_END_HOURS if (city, iso, e) in got}
         for h, row in _pv_disaggregate_3h(slots, day, lat, lon).items():
             out[(m, h)] = row
+    # KIM 매시 일사가 있으면 3시간 분해값 대신 그대로 쓴다. 기온·구름은 3시간 자료에서 온다.
+    native = samples.get(PV_KIM_1H) or {}
+    for h in range(7, 22) if native else ():
+        flux = native.get((city, iso, h))
+        if flux is not None:
+            out[("KIM", h)] = (flux, *out.get(("KIM", h), (math.nan,) * 7)[1:])
     return out
 
 
@@ -1719,6 +1726,24 @@ def _pv_predict_cf(tm: dict, s: dict, version: float, pick: int | None = None) -
     return max(0.0, min(1.0, cf)) if math.isfinite(cf) else 0.0
 
 
+def _pv_lead_shrink(model: dict, lead: int) -> float:
+    """model["lead_shrink"] = {"2": α, "3": α}. 없거나 잘못된 값이면 0(축소 없음)."""
+    table = model.get("lead_shrink")
+    return finite_num(table.get(str(lead)), 0.0, 1.0) or 0.0 if isinstance(table, dict) else 0.0
+
+
+def _pv_shrink_day(cf: dict[int, float], clr: dict[int, float], alpha: float) -> dict[int, float]:
+    """하루 안의 청천 대비 이용률을 그날 평균으로 α 만큼 당긴다.
+
+    먼 리드에서는 구름의 시간 위치가 맞지 않으므로 시간별 요철만 줄인다. 하루 발전량은 보존된다.
+    """
+    total = sum(clr[h] for h in cf)
+    if alpha <= 0.0 or total <= 0.0:
+        return cf
+    ratio = sum(cf.values()) / total
+    return {h: (1.0 - alpha) * v + alpha * ratio * clr[h] for h, v in cf.items()}
+
+
 def _pv_solar_sin_alt_1h(day: dt.date, hour: int, lat_deg: float) -> float:
     doy = day.timetuple().tm_yday
     decl = math.radians(23.44 * math.sin(2.0 * math.pi * (284 + doy) / 365.0))
@@ -1786,6 +1811,7 @@ def _pv_load_slots(
     """(도시, 날짜, 끝시각) 슬롯마다 가장 최신 런을 남긴다.
 
     00/06UTC 런이 도착해도 그 런이 다루지 않는 당일 오전 슬롯은 이전 런 값을 유지한다.
+    KIM 매시 일사는 같은 시각의 3시간 슬롯보다 오래되지 않은 런일 때만 samples[PV_KIM_1H] 에 넣는다.
     """
     first = min(days)
     months = {f"{first - dt.timedelta(days=7):%Y-%m}", *(f"{d:%Y-%m}" for d in days)}
@@ -1823,7 +1849,60 @@ def _pv_load_slots(
     latest: dict[str, dt.datetime] = {}
     for (m, *_key), run in slot_run.items():
         latest[m] = max(run, latest.get(m, run))
+    native = {}
+    for (city, iso, h), (run, flux) in _pv_load_kim_1h(verif_p, days, target_cities, now).items():
+        slot = slot_run.get(("KIM", city, iso, (h + 2) // 3 * 3))
+        if slot is None or run >= slot:
+            native[(city, iso, h)] = flux
+            latest["KIM"] = max(run, latest.get("KIM", run))
+    if native:
+        samples[PV_KIM_1H] = native
     return samples, latest
+
+
+def _pv_load_kim_1h(
+    verif_p: Path, days: set[dt.date], target_cities: set[str], now: dt.datetime | None = None,
+) -> dict[tuple[str, str, int], tuple[dt.datetime, float]]:
+    """KIM (h-1, h] 평균 일사 {(도시, 날짜, 끝시각 h): (런, W/m²)}. 시각별 최신 런, 파일이 없으면 빈 dict."""
+    first = min(days)
+    months = {f"{first - dt.timedelta(days=7):%Y-%m}", *(f"{d:%Y-%m}" for d in days)}
+    limit = now - dt.timedelta(hours=9) if now is not None else None
+    out: dict[tuple[str, str, int], tuple[dt.datetime, float]] = {}
+    for month in sorted(months):
+        try:
+            with (verif_p / "kim_solar_1h" / f"{month}.csv").open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    city = (row.get("city") or "").strip()
+                    flux = finite_num(row.get("dswrf_1h_Wm2"), -5.0, 2000.0)
+                    if city not in target_cities or flux is None:
+                        continue
+                    try:
+                        valid = _forecast_time(row.get("valid_kst"), KST)
+                        run = _forecast_time(row.get("run_utc"), dt.timezone.utc)
+                    except (ValueError, OverflowError):
+                        continue
+                    if valid.date() not in days or not 7 <= valid.hour <= 21 or valid.minute != 0:
+                        continue
+                    key = (city, valid.date().isoformat(), valid.hour)
+                    if (limit is not None and run > limit) or (key in out and run < out[key][0]):
+                        continue
+                    out[key] = (run, max(0.0, flux))
+        except (OSError, UnicodeError, csv.Error):
+            continue
+    return out
+
+
+def _pv_blend_kim_1h(
+    native: dict[tuple[str, str, int], float], q: float, blend: float, key: tuple[str, str, int], cg: dict,
+) -> None:
+    """3시간 슬롯에 쓰는 ENS p50 블렌딩을 매시 일사에도 적용한다. p50 은 블록 안에서 청천일사 모양으로 나눈다."""
+    city, iso, end_h = key
+    day = dt.date.fromisoformat(iso)
+    clr = {h: _pv_hour_geometry(day, h, float(cg["lat"]), float(cg["lon"]))[0] for h in range(end_h - 2, end_h + 1)}
+    total = sum(clr.values())
+    for h, c in clr.items():
+        if (city, iso, h) in native and total > 0.0:
+            native[(city, iso, h)] = (1.0 - blend) * native[(city, iso, h)] + blend * 3.0 * q * c / total
 
 
 def _pv_load_ens_ssrd(verif_p: Path, now: dt.datetime) -> tuple[str | None, dict[tuple[str, str, int], tuple[float, float, float]]]:
@@ -1997,6 +2076,8 @@ def build_pv_forecast(
     recent = [d for d in past if enable_capacity_scaler and d.weekday() < 5 and any((d.isoformat(), h) in actuals for h in range(11, 15))]
     kma_issue, kma_sky = _pv_load_latest_kma_sky(verif_p, today, target_cities, now)
     samples, latest_runs = _pv_load_slots(verif_p, {*day_list, *recent}, target_cities, now)
+    horizon = {d.isoformat() for d in day_list}
+    kim_1h_hours = len({k[1:] for k in samples.get(PV_KIM_1H, ()) if k[1] in horizon})
 
     # 최근 14일 청천 평일 정오(11–14시) 실적/예측 → 유효설비용량 배율 (기본 OFF: 선택 편향 방지)
     scaler = {t: 1.0 for t in target_models}
@@ -2017,10 +2098,12 @@ def build_pv_forecast(
 
     # D+2–D+3: ENS p50 블렌딩, p10/p90 은 밴드 계산용 별도 시나리오
     ens_run, ens = _pv_load_ens_ssrd(verif_p, now or dt.datetime.combine(today, dt.time(23)))
-    ens_bands: list[dict[str, dict]] = [{m: {} for m in samples} for _ in range(2)]
+    ens_bands: list[dict[str, dict]] = [{m: {} for m in PV_MODELS} for _ in range(2)]
     for lead, blend in PV_ENS_BLEND.items():
         iso = day_list[lead].isoformat()
-        for m, slots in samples.items():
+        for key in [k for k in ens if k[1] == iso and k[2] in PV_END_HOURS and k[0] in city_geo and PV_KIM_1H in samples]:
+            _pv_blend_kim_1h(samples[PV_KIM_1H], ens[key][1], blend, key, city_geo[key[0]])
+        for m, slots in ((m, samples[m]) for m in PV_MODELS if m in samples):
             for key in [k for k in slots if k[1] == iso]:
                 q = ens.get(key)
                 if q is not None:
@@ -2039,8 +2122,14 @@ def build_pv_forecast(
             continue
         states = {h: _pv_hour_state(hours, city_geo, day_obj, h, kma_sky, lead) for h in range(7, 20)}
         states = {h: s for h, s in states.items() if s is not None}
-        base = {(t, h): scaler[t] * _pv_predict_cf(tm, s, version)
-                for t, tm in target_models.items() for h, s in states.items()}
+        clear = {h: s["clr"] for h, s in states.items()}
+        alpha = _pv_lead_shrink(model, lead)
+
+        def day_cf(tm: dict, by_hour: dict[int, dict], pick: dict[int, int] | None = None) -> dict[int, float]:
+            raw = {h: _pv_predict_cf(tm, s, version, pick=pick[h] if pick else None) for h, s in by_hour.items()}
+            return _pv_shrink_day(raw, clear, alpha)
+
+        base = {(t, h): scaler[t] * v for t, tm in target_models.items() for h, v in day_cf(tm, states).items()}
 
         # 당일 나우캐스팅 (기본 OFF: D+0–D+3 NWP 중심 운영, enable_nowcast=True 로 옵트인 가능)
         h0: dict[str, int] = {}
@@ -2070,6 +2159,9 @@ def build_pv_forecast(
                 ens_states.append({h: s for h in states if hn and (
                     s := _pv_hour_state(hn, city_geo, day_obj, h, kma_sky, lead)) is not None})
             ens_used = True
+        order = {h: sorted(range(3), key=lambda i: s["ghi"][i]) for h, s in states.items()}
+        members = {t: [*(day_cf(tm, states, {h: o[i] for h, o in order.items()}) for i in (0, -1)),
+                       *(day_cf(tm, es) for es in ens_states)] for t, tm in target_models.items()}
 
         for h in range(1, 25):
             targets_out: dict[str, dict] = {}
@@ -2078,12 +2170,9 @@ def build_pv_forecast(
                 if s is None:
                     targets_out[tgt] = {"cf_pct": 0.0, "lo_cf_pct": 0.0, "hi_cf_pct": 0.0, "m3_cf_pct": 0.0, "mw": 0}
                     continue
-                order = sorted(range(3), key=lambda i: s["ghi"][i])
-                members = [_pv_predict_cf(tm, s, version, pick=i) for i in (order[0], order[-1])]
-                members += [_pv_predict_cf(tm, es[h], version) for es in ens_states if h in es]
                 gain = _pv_nowcast_factor(ratio[tgt], h, h0[tgt]) if tgt in ratio else 1.0
                 cf = min(1.0, base[(tgt, h)] * gain)
-                band = [min(1.0, v * scaler[tgt] * gain) for v in members]
+                band = [min(1.0, m[h] * scaler[tgt] * gain) for m in members[tgt] if h in m]
                 cf_m3 = max(0.0, min(1.0, float(tm.get("mean3_slope") or 0.0) * sum(s["ghi"]) / 3000.0))
                 targets_out[tgt] = {
                     "cf_pct": round_half_up_1(cf * 100.0) or 0.0,
@@ -2116,6 +2205,7 @@ def build_pv_forecast(
         "peaks": model.get("peaks") or {},
         "peak_mw": model.get("peak_mw"),
         "runs": {m: run_dt.strftime("%m/%d %HUTC") for m, run_dt in sorted(latest_runs.items())},
+        "kim_solar_1h_hours": kim_1h_hours,
         "kma_issue": kma_issue,
         "ens_run": ens_run if ens_used else None,
         "capacity_scaler": {t: round(v, 4) for t, v in scaler.items()},

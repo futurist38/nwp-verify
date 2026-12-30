@@ -1,4 +1,4 @@
-"""PV v8 엔진 단위테스트 (표준 라이브러리만 사용)."""
+"""PV v8·v9 엔진 단위테스트 (표준 라이브러리만 사용)."""
 import csv
 import datetime as dt
 import json
@@ -18,6 +18,7 @@ TODAY = dt.date(2026, 11, 10)  # 화요일
 FC_COLS = ["model", "run_utc", "valid_kst", "step_h", "city", "t2m_C", "tcc_pct", "lcc_pct", "mcc_pct",
            "hcc_pct", "dswrf_avg_Wm2", "tp_mm", "win_h"]
 CLEAR = {9: 90.0, 12: 480.0, 15: 510.0, 18: 90.0, 21: 0.0}
+KIM_1H_COLS = ["run_utc", "valid_kst", "step_h", "city", "dswrf_1h_Wm2"]
 N = len(em.PV_FEATURES)
 
 
@@ -67,6 +68,20 @@ class Archive:
                 rows.append({"baseDateTime": f"{t:%Y%m%d%H%M%S}", "ppabtm_mw": mw,
                              "total_pv_mw": mw * 1.4, "market_pv_mw": mw * 0.4})
         self.write("ppabtm/2026-11.csv", ["baseDateTime", "ppabtm_mw", "total_pv_mw", "market_pv_mw"], rows)
+
+
+    def write_kim_1h(self, runs: dict[dt.datetime, float], days, hours=range(7, 22), month="2026-11"):
+        """매시 일사 = scale × 100 × 끝시각 (3시간 자료와 확실히 구분되는 값)."""
+        rows = []
+        for run, scale in runs.items():
+            for d in days:
+                for h in hours:
+                    valid = dt.datetime.combine(d, dt.time(h))
+                    step = int((valid - dt.timedelta(hours=9) - run).total_seconds() // 3600)
+                    if step >= 1:
+                        rows += [{"run_utc": f"{run:%Y-%m-%d %H:%M}", "valid_kst": f"{valid:%Y-%m-%d %H:00}", "step_h": step,
+                                  "city": c, "dswrf_1h_Wm2": scale * 100.0 * h} for c in tr.CITY_GEO]
+        self.write(f"kim_solar_1h/{month}.csv", KIM_1H_COLS, rows)
 
 
 class PvCase(unittest.TestCase):
@@ -382,10 +397,154 @@ class EnsembleTest(PvCase):
         self.assertIsNone(doc["ens_run"])
         self.assertEqual(doc["hourly"], self.base["hourly"])
 
+    def test_blend_also_reaches_native_kim_hours(self):
+        self.arc.write_kim_1h({dt.datetime(2026, 11, 9, 12): 0.4}, self.days)
+        plain = self.build(now=self.now)
+        self.write_ens(scale=(0.0, 0.0, 1.1))
+        doc = self.build(now=self.now)
+        self.assertEqual(doc["kim_solar_1h_hours"], 60)
+        for lead, blend in ((2, 0.25), (3, 0.35)):
+            old, new = (self.cf(d, self.days[lead], key="m3_cf_pct")[13] for d in (plain, doc))
+            self.assertAlmostEqual(new / old, 1 - blend, delta=0.01)
+        self.assertEqual(self.cf(doc, self.days[1]), self.cf(plain, self.days[1]))
+
     def test_temperature_ensemble_ignores_ssrd(self):
         self.write_ens()
         self.arc.write_json("ens/2026110900.json", {"run": "2026110900", "param": "2t", "cities": {"서울": {"p50": [1]}}})
         self.assertEqual(em.load_latest_ens(self.root, self.now)["param"], "2t")
+
+
+class KimHourlySolarTest(PvCase):
+    RUN = dt.datetime(2026, 11, 9, 12)
+    NOW = dt.datetime(2026, 11, 10, 10)
+
+    def setUp(self):
+        super().setUp()
+        self.arc.add_run(self.RUN, self.days)
+
+    def kim(self, now=None, day=TODAY, city="광주"):
+        samples, _ = em._pv_load_slots(self.root, set(self.days), set(tr.CITY_GEO), now)
+        hours = em._pv_day_hours(samples, tr.CITY_GEO, day)[city]
+        return {h: hours[("KIM", h)] for h in range(7, 22)}, {h: hours[("GFS", h)] for h in range(7, 22)}
+
+    def test_same_or_newer_run_overrides_only_kim_solar(self):
+        base, gfs = self.kim()
+        for run in (self.RUN, self.RUN + dt.timedelta(hours=6)):
+            self.arc.write_kim_1h({run: 0.5}, self.days)
+            got, got_gfs = self.kim()
+            self.assertEqual([got[h][0] for h in range(7, 22)], [50.0 * h for h in range(7, 22)])
+            self.assertEqual(got_gfs[12], gfs[12])
+            self.assertEqual(got[12][1], base[12][1])  # 기온은 3시간 자료
+
+    def test_older_run_does_not_override_newer_slots(self):
+        base, _ = self.kim()
+        self.arc.write_kim_1h({self.RUN - dt.timedelta(hours=6): 0.5}, self.days)
+        self.assertEqual(self.kim()[0], base)
+
+    def test_latest_run_at_or_before_issue_wins(self):
+        # 발표 10 KST = 01 UTC. 01 UTC 런은 허용하고 그 뒤 런은 쓰지 않는다.
+        self.arc.write_kim_1h({dt.datetime(2026, 11, 10, 6): 0.9, dt.datetime(2026, 11, 10, 1): 0.7,
+                               dt.datetime(2026, 11, 10, 0): 0.4, self.RUN: 0.2}, self.days[1:])
+        self.assertEqual(self.kim(self.NOW, self.days[1])[0][13][0], 910.0)
+        self.arc.write_kim_1h({dt.datetime(2026, 11, 10, 6): 0.9}, self.days)
+        self.assertEqual(self.build(now=self.NOW)["kim_solar_1h_hours"], 0)
+
+    def test_partial_hours_and_bad_rows_fall_back_to_disaggregation(self):
+        base, _ = self.kim()
+        self.arc.write_kim_1h({self.RUN: 0.5}, self.days, hours=(12, 13))
+        path = self.root / "kim_solar_1h" / "2026-11.csv"
+        with path.open("a", encoding="utf-8") as f:
+            f.write("2026-11-09 12:00,2026-11-10 14:00,17,광주,nan\nbroken,2026-11-10 15:00,18,광주,500\n")
+        got, _ = self.kim()
+        self.assertEqual((got[12][0], got[13][0]), (600.0, 650.0))
+        self.assertEqual({h: got[h] for h in base if h not in (12, 13)}, {h: base[h] for h in base if h not in (12, 13)})
+
+    def test_used_when_three_hour_kim_is_absent(self):
+        self.arc.rows = [r for r in self.arc.rows if r["model"] != "KIM"]
+        self.arc.write("forecast/2026-11.csv", FC_COLS, self.arc.rows)
+        self.arc.write_kim_1h({self.RUN: 0.5}, self.days)
+        self.assertEqual(self.kim()[0][12][0], 600.0)
+        self.assertGreater(self.cf(self.build(now=self.NOW), TODAY)[13], 0)
+
+    def test_payload_count_and_clean_noop_without_files(self):
+        plain = self.build(now=self.NOW)
+        self.assertEqual(plain["kim_solar_1h_hours"], 0)
+        self.arc.write_kim_1h({self.RUN: 0.5}, self.days[:1])
+        doc = self.build(now=self.NOW)
+        self.assertEqual(doc["kim_solar_1h_hours"], 15)
+        self.assertNotEqual(self.cf(doc, TODAY), self.cf(plain, TODAY))
+        for d in self.days[1:]:
+            self.assertEqual(self.cf(doc, d), self.cf(plain, d))
+        json.dumps(doc, allow_nan=False)
+
+    def test_ensemble_blend_keeps_the_block_mean(self):
+        iso, cg = TODAY.isoformat(), tr.CITY_GEO["광주"]
+        native = {("광주", iso, h): v for h, v in ((10, 300.0), (11, 420.0), (12, 510.0))}
+        em._pv_blend_kim_1h(native, 200.0, 0.25, ("광주", iso, 12), cg)
+        self.assertAlmostEqual(sum(native.values()) / 3, 0.75 * 410.0 + 0.25 * 200.0)
+        self.assertLess(native[("광주", iso, 10)], native[("광주", iso, 12)])
+
+
+class LeadShrinkTest(PvCase):
+    def setUp(self):
+        super().setUp()
+        self.arc.add_run(dt.datetime(2026, 11, 9, 12), self.days)
+        # 14–15시만 흐리게 해 시간별 요철을 만든다.
+        for r in self.arc.rows:
+            if r["valid_kst"][11:13] == "15":
+                r["dswrf_avg_Wm2"] = 200.0
+        self.arc.write("forecast/2026-11.csv", FC_COLS, self.arc.rows)
+        self.base = self.build()
+
+    def test_only_day2_and_day3_change_and_energy_is_kept(self):
+        self.model["lead_shrink"] = {"2": 0.2, "3": 0.2}
+        doc = self.build()
+        for lead, day in enumerate(self.days):
+            old, new = self.cf(self.base, day), self.cf(doc, day)
+            if lead < 2:
+                self.assertEqual(old, new)
+                continue
+            self.assertGreater(new[14], old[14])
+            self.assertLess(new[11], old[11])
+            self.assertAlmostEqual(sum(new.values()), sum(old.values()), delta=0.05 * 13 + 1e-9)
+        for r in doc["hourly"]:
+            for t in r["targets"].values():
+                self.assertTrue(t["lo_cf_pct"] <= t["cf_pct"] <= t["hi_cf_pct"])
+
+    def test_zero_missing_or_invalid_config_is_a_noop(self):
+        for table in ({"2": 0.0, "3": 0.0}, {}, None, [0.2], {"2": "x", "3": 7}):
+            self.model["lead_shrink"] = table
+            self.assertEqual(self.build()["hourly"], self.base["hourly"])
+
+    def test_shrink_formula(self):
+        clr = {11: 400.0, 12: 500.0, 13: 100.0}
+        cf = {11: 0.4, 12: 0.2, 13: 0.1}
+        full = em._pv_shrink_day(cf, clr, 1.0)
+        for h in cf:
+            self.assertAlmostEqual(full[h], 0.0007 * clr[h])
+            self.assertAlmostEqual(em._pv_shrink_day(cf, clr, 0.25)[h], 0.75 * cf[h] + 0.25 * full[h])
+        self.assertEqual(em._pv_shrink_day(cf, clr, 0.0), cf)
+        self.assertEqual(em._pv_shrink_day({}, clr, 0.5), {})
+
+    def test_shipped_model_shrinks_only_day2_and_day3(self):
+        doc = json.loads((ROOT / "models" / "pv_forecast.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(doc["lead_shrink"]), {"2", "3"})
+        self.assertEqual([em._pv_lead_shrink(doc, k) for k in (0, 1)], [0.0, 0.0])
+        self.assertTrue(all(0.0 <= v <= max(tr.SHRINK_GRID) for v in doc["lead_shrink"].values()))
+        for lead in ("D+0", "D+1"):
+            self.assertEqual(doc["lead_benchmarks"][lead]["proposed"], doc["lead_benchmarks"][lead]["unshrunk"])
+
+    def test_walk_forward_choice_never_sees_its_own_block(self):
+        def rows(day, obs):  # raw 10, 완전 축소 20
+            return [{"date": day, "lead": lead, "obs": {"ppabtm": obs},
+                     "pred": {"ppabtm": {"proposed": 10.0, "flat": {"proposed": 20.0}}}} for lead in range(4)]
+        folds = [(rows(d, o), {"start": d}) for d, o in (("2026-09-17", 10.0), ("2026-10-01", 20.0), ("2026-10-14", 20.0))]
+        tr.apply_nested_shrink(folds)
+        self.assertEqual([f["lead_shrink"]["2"] for _r, f in folds], [0.0, 0.0, 0.0])
+        folds = [(rows(d, o), {"start": d}) for d, o in (("2026-09-17", 20.0), ("2026-10-01", 10.0))]
+        tr.apply_nested_shrink(folds)
+        self.assertEqual(folds[1][1]["lead_shrink"], {"2": max(tr.SHRINK_GRID), "3": max(tr.SHRINK_GRID)})
+        self.assertEqual([r["pred"]["ppabtm"]["proposed"] for r in folds[1][0]], [10.0, 10.0, 13.5, 13.5])
 
 
 class TrainerTest(unittest.TestCase):

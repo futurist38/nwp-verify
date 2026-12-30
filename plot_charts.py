@@ -259,6 +259,8 @@ def load_kim_nc(path):
         out[key] = da(z[name] * 100.0, steps) if name in z.files else None
     if "dswrf" in z.files and z["dswrf"].shape[0]:
         out["dswrf"] = da(z["dswrf"], z["dswrf_steps"], z["dswrf_win"])
+    hourly = z["dswrf_1h"] if "dswrf_1h" in z.files else None
+    out["dswrf_1h"] = da(hourly, z["dswrf_1h_steps"]) if hourly is not None and hourly.shape[0] else None
     if "tp" in z.files and z["tp"].shape[0]:
         out["tp"] = da(z["tp"], z["tp_steps"], z["tp_win"])
     return out
@@ -577,6 +579,25 @@ def city_series(model_name, data):
     return pd.DataFrame(rows)
 
 
+def extract_kim_solar_1h(data):
+    """KIM 매시 일사는 3시간 도시 예보와 분리해 최근접 격자에서 추출한다."""
+    columns = ["run_utc", "valid_kst", "step_h", "city", "dswrf_1h_Wm2"]
+    field = data.get("dswrf_1h")
+    if field is None:
+        return pd.DataFrame(columns=columns)
+    run = data["run"]
+    run_utc = run.strftime("%Y-%m-%d %H:00")
+    steps = _steps_h(field)
+    rows = []
+    for name, lat, lon, _ in CITIES:
+        values = field.sel(latitude=lat, longitude=lon, method="nearest").values
+        for sh, val in zip(steps, values):
+            if np.isfinite(val):
+                valid = _valid_kst(run, sh).strftime("%Y-%m-%d %H:00")
+                rows.append((run_utc, valid, int(sh), name, round(max(0.0, float(val)), 0)))
+    return pd.DataFrame(rows, columns=columns)
+
+
 def plot_meteograms(df, out_dir, days=3):
     """대표지점: ECMWF vs GFS 기온·전운량 비교 미티오그램."""
     os.makedirs(out_dir, exist_ok=True)
@@ -697,6 +718,11 @@ def main():
     df.to_csv(os.path.join(keep, os.path.basename(out_dir) + ".csv"),
               index=False, encoding="utf-8-sig")
     print(f"[CSV] 도시별 시계열 저장: {csv_path}")
+
+    if kim_path and km.get("dswrf_1h") is not None and km["dswrf_1h"].size:
+        solar_path = os.path.join(out_dir, "kim_solar_1h.csv")
+        extract_kim_solar_1h(km).to_csv(solar_path, index=False, encoding="utf-8-sig")
+        print(f"[CSV] KIM 매시 일사 저장: {solar_path}")
 
     plot_meteograms(df, os.path.join(out_dir, "meteograms"))
     print(f"\n완료. 산출물 폴더: {out_dir}")

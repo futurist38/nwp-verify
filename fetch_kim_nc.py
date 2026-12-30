@@ -19,6 +19,7 @@ KIM 전지구(NE57, 8km) 수신 — KMA API허브 "KIM 자료 조회(NC)" 격자
 산출 (npz, **SI 원단위 그대로** — °C·% 변환은 판독기가 한다. schema=1):
   data/kim_NE57_{run}.npz    lats(북→남) lons run steps + t2m psl tcld lcld mcld hcld prec_acc [step,ny,nx]
                              + dswrf(3h 평균, dswrf_steps·dswrf_win) + tp(창 누적 mm, tp_steps·tp_win)
+                             + dswrf_1h(매시 원자료, dswrf_1h_steps)
   data/upper_kim_{run}.npz   (--upper) 동아시아 1/4°: hgt_925 … rh_700 [step,ny,nx] (steps 0~72h/6h)
                              + 지상장 psl·t2m (sfc_steps — plot_upper._sfc_ok 규칙) — 상층 지도의 지상 패널용
   data/kim_nc_run.txt        지상 수신이 고른 런 — --upper 가 --run 없이 같은 런을 쓰도록 (1·2단계 런 불일치 방지)
@@ -296,6 +297,15 @@ def fetch_surface(tmfc: str, key: str, out_path: str, workers: int, max_minutes:
     out["dswrf_steps"] = np.array(dsw_steps, np.int32)
     out["dswrf"] = np.stack(dsw_arr) if dsw_arr else np.zeros((0, nj, ni), np.float32)
     out["dswrf_win"] = np.full(len(dsw_steps), 3, np.int32)
+    # 3h 창에 결측이 있어도 수신한 매시 일사는 각각 보존한다.
+    dsw1_steps, dsw1_arr = [], []
+    for h in dsw_hours:
+        field = got.get(("U", "dswrsfc", 0, h, sub))
+        if field is not None:
+            dsw1_steps.append(h)
+            dsw1_arr.append(field[::-1, :].astype(np.float32, copy=False))
+    out["dswrf_1h_steps"] = np.array(dsw1_steps, np.int32)
+    out["dswrf_1h"] = np.stack(dsw1_arr) if dsw1_arr else np.zeros((0, nj, ni), np.float32)
     # 강수: 런 시작 누적(prec_acc)의 연속 스텝 차분. 3h 스텝은 3h 창, 12h 간격 스텝은 12h 창 (win_h 로 표기).
     # 06/18z 런의 첫 먼 스텝(132h)도 직전 스텝(120h)과의 12h 창이다. 음수 차분은 부동소수 잡음(|x|<0.05mm)만 0 으로.
     tp_steps, tp_arr, tp_win = [], [], []
@@ -316,7 +326,7 @@ def fetch_surface(tmfc: str, key: str, out_path: str, workers: int, max_minutes:
     with open(RUN_FILE, "w", encoding="utf-8") as fp:
         fp.write(tmfc)
     print(f"[KIM-NC] 저장: {out_path} ({os.path.getsize(out_path) / 1e6:.1f}MB, 스텝 {len(ok_steps)}/{len(steps)}, "
-          f"일사 {len(dsw_steps)}, 강수 {len(tp_steps)})", flush=True)
+          f"일사 3h {len(dsw_steps)} / 1h {len(dsw1_steps)}, 강수 {len(tp_steps)})", flush=True)
     return out_path
 
 

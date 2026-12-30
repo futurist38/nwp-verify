@@ -4,6 +4,7 @@
 
 서브커맨드:
     archive   당일 city_forecast.csv 를 verification/forecast/YYYY-MM.csv 에 적재
+              KIM 매시 일사는 verification/kim_solar_1h/YYYY-MM.csv 에 별도 적재
     score     지정일(기본 어제, KST)의 실황을 받아 예측과 조인·채점, 임계 초과 시 사례 파일 생성
     report    누적 scores 를 도시×모델×리드타임 버킷으로 ME/MAE 집계 + MAE 곡선 PNG
 
@@ -44,19 +45,30 @@ SI_TO_W = 1e6 / 3600.0   # MJ/m²(1h 적산) → 평균 W/m²
 # ══════════════════════════════════════════════════════════
 
 def cmd_archive(csv_path: str | None = None):
-    """output/*/city_forecast.csv → verification/forecast/YYYY-MM.csv (run_utc 월 기준)."""
+    """도시 예보와 KIM 매시 일사를 각각 run_utc 월 기준으로 적재한다."""
     if csv_path is None:
         cands = sorted(glob.glob(os.path.join(OUT_DIR, "*", "city_forecast.csv")))
-        if not cands:
+        solar_paths = sorted(glob.glob(os.path.join(OUT_DIR, "*", "kim_solar_1h.csv")))
+        if not cands and not solar_paths:
             raise SystemExit("적재할 city_forecast.csv 가 없습니다. plot_charts.py 먼저 실행.")
-        csv_path = cands[-1]
-    df = pd.read_csv(csv_path)
+        csv_path = cands[-1] if cands else None
+    else:
+        sibling = os.path.join(os.path.dirname(csv_path), "kim_solar_1h.csv")
+        solar_paths = [sibling] if os.path.isfile(sibling) else []
+    if csv_path is not None:
+        _archive_monthly(pd.read_csv(csv_path), FCST_DIR, ["run_utc", "model", "city", "step_h"])
+        print(f"[archive] 적재 원본: {csv_path}")
+    if solar_paths:
+        solar = pd.concat([pd.read_csv(path) for path in solar_paths], ignore_index=True)
+        _archive_monthly(solar, os.path.join(VERIF_DIR, "kim_solar_1h"), ["run_utc", "city", "step_h"])
+
+
+def _archive_monthly(df, directory, key):
     df["run_utc"] = pd.to_datetime(df["run_utc"])
-    os.makedirs(FCST_DIR, exist_ok=True)
+    os.makedirs(directory, exist_ok=True)
     n_new = 0
     for ym, g in df.groupby(df["run_utc"].dt.strftime("%Y-%m")):
-        path = os.path.join(FCST_DIR, f"{ym}.csv")
-        key = ["model", "run_utc", "city", "step_h"]
+        path = os.path.join(directory, f"{ym}.csv")
         if os.path.exists(path):
             old = pd.read_csv(path)
             old["run_utc"] = pd.to_datetime(old["run_utc"], format="mixed")
@@ -67,13 +79,12 @@ def cmd_archive(csv_path: str | None = None):
         else:
             merged = g.drop_duplicates(subset=key, keep="last")
             n_new += len(merged)
-        merged = merged.sort_values(["run_utc", "model", "city", "step_h"])
+        merged = merged.sort_values(key)
         # 시각 서식을 고정해 쓴다 — pandas 는 열 전체가 자정이면 날짜만 쓰고, 뒤에 12z 런이
         # 붙으면 한 파일에 두 형식이 섞여 재판독이 깨진다 (2026-09-06 실측)
         merged["run_utc"] = pd.to_datetime(merged["run_utc"]).dt.strftime("%Y-%m-%d %H:%M")
         merged.to_csv(path, index=False, encoding="utf-8-sig")
         print(f"[archive] {path}: {len(merged)}행 (신규 {n_new})")
-    print(f"[archive] 적재 원본: {csv_path}")
 
 
 # ══════════════════════════════════════════════════════════
