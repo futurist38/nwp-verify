@@ -280,7 +280,7 @@ class NowcastTest(PvCase):
         self.base = self.cf(self.build(now=dt.datetime(2026, 11, 10, 9)), TODAY)
 
     def actual(self, h, ratio):
-        return self.base[h] / 100 * 26000 * ratio
+        return self.base[h] / 100 * self.model["target_models"]["ppabtm"]["capacity_mw"] * ratio
 
     def build_nc(self, now=None):
         self.arc.write_json("model.json", self.model)

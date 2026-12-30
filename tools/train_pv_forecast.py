@@ -48,7 +48,7 @@ VERIF = ROOT / "verification"
 KPX_CSV = VERIF / "ppabtm" / "kpx_hourly_2026.csv"
 OUT_PATH = ROOT / "models" / "pv_forecast.json"
 TARGETS = ("ppabtm", "total", "market")
-DEFAULT_CAPACITY_MW = {"ppabtm": 26000.0, "total": 36500.0, "market": 10500.0}
+DEFAULT_CAPACITY_MW = {"ppabtm": 30061.21, "total": 42547.06, "market": 12485.85}
 METHODS = ("persistence", "kim", "gfs", "ecmwf", "mean3", "weighted3", "poa_temp", "proposed")
 
 CITY_GEO = {

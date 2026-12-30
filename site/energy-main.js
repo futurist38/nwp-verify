@@ -699,7 +699,19 @@
         leftView: "todayHourly",   // 'todayHourly' | 'tenDay' | 'ensemble' | 'pvForecast'
         pvScope: "ppabtm",         // 'ppabtm' | 'total' | 'market'
         pvUnit: "mw",              // 'mw' | 'cf'
-        pvCapOverride: {},         // {ppabtm?: number, total?: number, market?: number}
+        pvCapOverride: (() => {
+          try {
+            const raw = window.localStorage && window.localStorage.getItem("kpx-energy-pv-cap-v1");
+            if (!raw) return {};
+            const p = JSON.parse(raw);
+            const out = {};
+            for (const k of ["ppabtm", "total", "market"]) {
+              const v = Number(p?.[k]);
+              if (Number.isFinite(v) && v >= 100 && v <= 200000) out[k] = v;
+            }
+            return out;
+          } catch (_) { return {}; }
+        })(), // {ppabtm?: number, total?: number, market?: number}
         kmafIssue: defaultIssue,
         chartScope: "national",    // 'national' | 'seoul'
         mapMode: "sky",            // 'sky' | 'temp' | 'wind'
@@ -2535,10 +2547,31 @@
         });
       }
 
+      const PV_CAP_STORAGE_KEY = "kpx-energy-pv-cap-v1";
+      function loadSavedPvCaps() {
+        try {
+          const raw = window.localStorage && window.localStorage.getItem(PV_CAP_STORAGE_KEY);
+          if (!raw) return {};
+          const parsed = JSON.parse(raw);
+          const out = {};
+          for (const k of ["ppabtm", "total", "market"]) {
+            const v = Number(parsed?.[k]);
+            if (finite(v) && v >= 100 && v <= 200000) out[k] = v;
+          }
+          return out;
+        } catch (_) { return {}; }
+      }
+      function savePvCaps(obj) {
+        try {
+          if (!window.localStorage) return;
+          if (obj && Object.keys(obj).length) window.localStorage.setItem(PV_CAP_STORAGE_KEY, JSON.stringify(obj));
+          else window.localStorage.removeItem(PV_CAP_STORAGE_KEY);
+        } catch (_) {}
+      }
       function getPvScopeMeta() {
-        const caps = pvData?.capacities_mw || {ppabtm: 26000, total: 36500, market: 10500};
+        const caps = pvData?.capacities_mw || {ppabtm: 30061.21, total: 42547.06, market: 12485.85};
         const key = state.pvScope === "total" ? "total" : state.pvScope === "market" ? "market" : "ppabtm";
-        const baseCap = Number(caps[key]) || (key === "total" ? 36500 : key === "market" ? 10500 : 26000);
+        const baseCap = Number(caps[key]) || (key === "total" ? 42547.06 : key === "market" ? 12485.85 : 30061.21);
         const capMw = finite(state.pvCapOverride[key]) && state.pvCapOverride[key] > 0 ? state.pvCapOverride[key] : baseCap;
         const labels = {
           ppabtm: {label: "PPABTM (한전PPA + 자가용 · 직접학습)", short: "PPABTM"},
@@ -2634,6 +2667,7 @@
               <label for="emPvCapInput">설비용량</label>
               <input id="emPvCapInput" type="number" min="100" max="200000" step="100" value="${Math.round(sm.capMw)}" aria-label="설비용량 MW" />
               <span>MW</span>
+              ${finite(state.pvCapOverride[sm.key]) ? `<button type="button" id="emPvCapReset" class="em-nav-day-btn" title="모델 기본 설비용량(${Math.round(sm.baseCap).toLocaleString()} MW)으로 복원">기본값</button>` : ""}
               <div class="em-seg" role="group" aria-label="표시 단위 선택">
                 <button type="button" data-pvunit="mw" class="em-pvunit-btn${!isCf ? " on" : ""}" aria-pressed="${!isCf}">MW</button>
                 <button type="button" data-pvunit="cf" class="em-pvunit-btn${isCf ? " on" : ""}" aria-pressed="${isCf}">이용률(%)</button>
@@ -2847,7 +2881,21 @@
         if (capInput) {
           capInput.onchange = () => {
             const v = Number(capInput.value);
-            if (finite(v) && v >= 100) { state.pvCapOverride[sm.key] = v; renderPvForecastLegend(); renderPvForecastChart(); }
+            if (finite(v) && v >= 100 && v <= 200000) {
+              state.pvCapOverride[sm.key] = v;
+              savePvCaps(state.pvCapOverride);
+              renderPvForecastLegend();
+              renderPvForecastChart();
+            }
+          };
+        }
+        const capReset = $id("emPvCapReset");
+        if (capReset) {
+          capReset.onclick = () => {
+            delete state.pvCapOverride[sm.key];
+            savePvCaps(state.pvCapOverride);
+            renderPvForecastLegend();
+            renderPvForecastChart();
           };
         }
 
