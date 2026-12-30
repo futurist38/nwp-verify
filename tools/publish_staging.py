@@ -193,6 +193,8 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
         if str(repo) not in sys.path:
             sys.path.insert(0, str(repo))
         import energy_main
+        if energy_main.copy_krsi_history(snapshot, repo / "verification"):
+            print("[staging] K-RSI 이력 포함")
         today = energy_main.now_kst().date()
         payload = None
         # staging 브랜치의 verification/* 가 오래됐을 수 있으므로 origin/main 최신 검증 자료를 우선 사용

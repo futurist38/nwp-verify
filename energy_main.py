@@ -2043,15 +2043,27 @@ def _pv_si_ratio(verif_p: Path, now: dt.datetime, states: dict[int, dict], hours
     return None
 
 
-# ── 한국형 재생e 수급압박지수(K-RSI, D+0–D+3) ──────────────────────────────────
+# ── 한국형 재생e 수급압박지수(K-RSI, D+0–D+4) ──────────────────────────────────
 # 월 중순(15일) 정오대 기대 이용률(%) — 반올림한 계절 대표값만 싣고 일별 실적은 저장소에 두지 않는다.
 KRSI_EXPECTED_CF = (44.7, 51.9, 58.3, 59.7, 61.6, 54.8, 48.2, 51.5, 48.7, 48.7, 44.2, 34.5)
 KRSI_HOURS = (12, 13, 14, 15)  # 끝시각 기준 = 11:00–15:00 KST (2022–2026 보정과 동일 구간)
-# 양력 고정 공휴일(MM-DD)과 2027년 음력·대체공휴일. 음력·대체공휴일은 해마다 추가해야 한다.
+KRSI_HORIZON_DAYS = 5  # 시간별 차트(hourly)는 D+0–D+3 그대로 두고 지수만 D+4 까지 낸다.
+# 양력 고정 공휴일(MM-DD)과 2021–2027년 음력·대체·임시공휴일·선거일(주말과 겹치는 날은 생략).
+# 음력·대체공휴일은 해마다 추가해야 한다.
 KRSI_FIXED_HOLIDAYS = frozenset((
     "01-01", "03-01", "05-01", "05-05", "06-06", "07-17", "08-15", "10-03", "10-09", "12-25",
 ))
 KRSI_EXTRA_HOLIDAYS = frozenset((
+    "2021-02-11", "2021-02-12", "2021-05-19", "2021-08-16", "2021-09-20", "2021-09-21", "2021-09-22",
+    "2021-10-04", "2021-10-11",
+    "2022-01-31", "2022-02-01", "2022-02-02", "2022-03-09", "2022-06-01", "2022-09-09", "2022-09-12", "2022-10-10",
+    "2023-01-23", "2023-01-24", "2023-05-29", "2023-09-28", "2023-09-29", "2023-10-02",
+    "2024-02-09", "2024-02-12", "2024-04-10", "2024-05-06", "2024-05-15", "2024-09-16", "2024-09-17", "2024-09-18",
+    "2024-10-01",
+    "2025-01-27", "2025-01-28", "2025-01-29", "2025-01-30", "2025-03-03", "2025-05-06", "2025-06-03",
+    "2025-10-06", "2025-10-07", "2025-10-08",
+    "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-02", "2026-05-25", "2026-06-03", "2026-08-17",
+    "2026-09-24", "2026-09-25", "2026-10-05",
     "2027-02-08", "2027-02-09", "2027-05-13", "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16",
     "2027-10-04", "2027-10-11", "2027-12-27",
 ))
@@ -2069,6 +2081,8 @@ def _krsi_expected_gw(day: dt.date, total_cap_mw: float) -> float:
 
 
 def _krsi_offday(day: dt.date) -> bool:
+    if day.year < 2026 and (day.month, day.day) == (7, 17):  # 제헌절은 2026년에 공휴일로 재지정됐다.
+        return day.weekday() >= 5
     return day.weekday() >= 5 or f"{day:%m-%d}" in KRSI_FIXED_HOLIDAYS or day.isoformat() in KRSI_EXTRA_HOLIDAYS
 
 
@@ -2186,7 +2200,7 @@ def _build_krsi(
     temp_anom_by_date: dict[str, float] | None = None,
     initial_streak: int = 0,
 ) -> dict:
-    """총 태양광 예측으로 D+0–D+3 수급압박지수를 만든다: 공급결손 S(0–60) + 수요·정비 D(0–25) + 지속 P(0–18).
+    """총 태양광 예측으로 D+0–D+4 수급압박지수를 만든다: 공급결손 S(0–60) + 수요·정비 D(0–25) + 지속 P(0–18).
 
     공급예비력 항목은 참고값이며 점수에 넣지 않는다. 실시간 예비력에는 당일 태양광 결손이 이미
     반영돼 있으므로, 당일 결손을 되돌린 '평상 일사 예비력'에서 각 날의 결손을 한 번만 뺀다.
@@ -2261,6 +2275,26 @@ def _build_krsi(
     return {"version": 1, "days": days, "sukub": sukub, "scope": "total_pv_national"}
 
 
+def _krsi_extra_rows(
+    samples: dict, city_geo: dict[str, dict], kma_sky: dict, model: dict, version: float,
+    day: dt.date, lead: int, gain: float,
+) -> list[dict]:
+    """hourly 에 싣지 않는 날(D+4)의 정오대 총 태양광 출력. 정오대 4시간이 다 없으면 _build_krsi 가 그날을 뺀다."""
+    tm = model["target_models"].get("total")
+    hours = _pv_day_hours(samples, city_geo, day) if tm else {}
+    if not hours:
+        return []
+    states = {h: _pv_hour_state(hours, city_geo, day, h, kma_sky, lead) for h in range(7, 20)}
+    states = {h: s for h, s in states.items() if s is not None}
+    raw = {h: _pv_predict_cf(tm, s, version) for h, s in states.items()}
+    # 축소 계수는 D+3 까지만 학습되므로 그 뒤는 D+3 값을 쓴다.
+    cf = _pv_shrink_day(raw, {h: s["clr"] for h, s in states.items()}, _pv_lead_shrink(model, min(lead, 3)))
+    cap = float(tm.get("capacity_mw") or 1.0)
+    return [{"date": day.isoformat(), "hour": h, "regions_wm2": states[h]["regions"],
+             "targets": {"total": {"mw": round_half_up_0(min(1.0, gain * cf[h]) * cap) or 0}}}
+            for h in KRSI_HOURS if h in cf]
+
+
 def build_pv_forecast(
     verif_p: Path,
     today: dt.date,
@@ -2271,7 +2305,7 @@ def build_pv_forecast(
     enable_kim_solar_1h: bool = False,
     temp_anom_by_date: dict[str, float] | None = None,
 ) -> dict | None:
-    """D+0–D+3 1시간 이용률(CF %)·MW 예측 (PPABTM / 전체 / 시장內).
+    """D+0–D+3 1시간 이용률(CF %)·MW 예측 (PPABTM / 전체 / 시장內). krsi 만 D+4 까지 낸다.
 
     now(KST) 이후의 런·발표·실적은 쓰지 않는다. now 를 생략하면 현재 시각을 쓰되, today 가 오늘이
     아니면 시점 제한과 나우캐스팅·설비용량 보정을 모두 끈다.
@@ -2295,13 +2329,14 @@ def build_pv_forecast(
         now = now.astimezone(KST).replace(tzinfo=None)
 
     day_list = [today + dt.timedelta(days=offset) for offset in range(4)]
+    krsi_days = [today + dt.timedelta(days=offset) for offset in range(KRSI_HORIZON_DAYS)]
     past = [today - dt.timedelta(days=k) for k in range(1, 15)]
     need_actuals = now is not None and (enable_capacity_scaler or enable_nowcast)
     actuals = _pv_load_actuals(verif_p, past[-1] if enable_capacity_scaler else today, now, caps) if need_actuals else {}
     recent = [d for d in past if enable_capacity_scaler and d.weekday() < 5 and any((d.isoformat(), h) in actuals for h in range(11, 15))]
     kma_issue, kma_sky = _pv_load_latest_kma_sky(verif_p, today, target_cities, now)
     samples, latest_runs = _pv_load_slots(
-        verif_p, {*day_list, *recent}, target_cities, now, enable_kim_solar_1h=enable_kim_solar_1h,
+        verif_p, {*krsi_days, *recent}, target_cities, now, enable_kim_solar_1h=enable_kim_solar_1h,
     )
     horizon = {d.isoformat() for d in day_list}
     kim_1h_hours = len({k[1:] for k in samples.get(PV_KIM_1H, ()) if k[1] in horizon})
@@ -2323,11 +2358,11 @@ def build_pv_forecast(
                         ratios[tgt].append(got[tgt] / pred)
         scaler = {t: _pv_capacity_scaler(r) for t, r in ratios.items()}
 
-    # D+2–D+3: ENS p50 블렌딩, p10/p90 은 밴드 계산용 별도 시나리오
+    # D+2–D+3: ENS p50 블렌딩, p10/p90 은 밴드 계산용 별도 시나리오 (K-RSI 용 D+4 는 D+3 비중을 쓴다)
     ens_run, ens = _pv_load_ens_ssrd(verif_p, now or dt.datetime.combine(today, dt.time(23)))
     ens_bands: list[dict[str, dict]] = [{m: {} for m in PV_MODELS} for _ in range(2)]
-    for lead, blend in PV_ENS_BLEND.items():
-        iso = day_list[lead].isoformat()
+    for lead, blend in (*PV_ENS_BLEND.items(), (4, PV_ENS_BLEND[3])):
+        iso = krsi_days[lead].isoformat()
         for key in [k for k in ens if k[1] == iso and k[2] in PV_END_HOURS and k[0] in city_geo and PV_KIM_1H in samples]:
             _pv_blend_kim_1h(samples[PV_KIM_1H], ens[key][1], blend, key, city_geo[key[0]])
         for m, slots in ((m, samples[m]) for m in PV_MODELS if m in samples):
@@ -2424,10 +2459,12 @@ def build_pv_forecast(
             })
 
     if temp_anom_by_date is None:
-        temp_anom_by_date = _krsi_temp_anomalies(verif_p, day_list, now)
+        temp_anom_by_date = _krsi_temp_anomalies(verif_p, krsi_days, now)
     prior_streak = _krsi_prior_streak(verif_p, today, caps.get("total", 0.0), now)
+    extra = [row for lead in range(len(day_list), len(krsi_days)) for row in _krsi_extra_rows(
+        samples, city_geo, kma_sky, model, version, krsi_days[lead], lead, scaler.get("total", 1.0))]
     krsi = _build_krsi(
-        hourly, day_list, caps.get("total", 0.0),
+        [*hourly, *extra], krsi_days, caps.get("total", 0.0),
         _pv_load_latest_sukub(verif_p, today, now), temp_anom_by_date,
         initial_streak=prior_streak,
     )
@@ -2459,6 +2496,16 @@ def build_pv_forecast(
             "lead_benchmarks": model.get("lead_benchmarks"),
         },
     }
+
+
+def copy_krsi_history(site_dir: str | Path, *verif_dirs: str | Path) -> bool:
+    """tools/build_krsi_history.py 가 만든 공개 이력을 site_dir/energy_main/ 에 싣는다. 먼저 찾은 유효본을 쓴다."""
+    for verif_dir in verif_dirs:
+        doc = _read_json(Path(verif_dir) / "krsi_history.json")
+        if isinstance(doc, dict) and isinstance(doc.get("days"), list):
+            _atomic_write_json(Path(site_dir) / "energy_main" / "krsi_history.json", doc, compact=True)
+            return True
+    return False
 
 
 # ── 7. 전체 정적 번들 생성 (site_dir/energy_main/latest.json) ─────────────────
@@ -2522,6 +2569,7 @@ def build_bundle(
     normals, seoul_normals, seoul_norm_src = load_normals_pair(verif_p, all_iso_dates)
     wind = build_wind_section(today, base_ymds, now_ymdh, verif_p, obs)
     hourly_kmaf = build_hourly_kmaf(today, verif_p, obs)
+    copy_krsi_history(site_p, verif_p, Path(BASE_DIR) / "verification")
 
     return {
         "schema": SCHEMA_VERSION,

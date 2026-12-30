@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 
+import build_krsi_history as kh
 import energy_main as em
 import train_pv_forecast as tr
 
@@ -681,6 +682,95 @@ class KrsiTest(PvCase):
         self.assertEqual(live["hourly"], plain["hourly"])
         for doc in (plain, live):
             json.dumps(doc, allow_nan=False)
+
+    def test_index_reaches_day_four_without_extending_hourly(self):
+        run, now = dt.datetime(2026, 11, 9, 12), dt.datetime(2026, 11, 10, 10)
+        self.arc.add_run(run, self.days, scale=0.4)
+        four = self.build(now=now)
+        d4 = TODAY + dt.timedelta(days=4)
+        self.arc.add_run(run, [d4], scale=0.2)
+        five = self.build(now=now)
+        self.assertEqual([d["lead"] for d in five["krsi"]["days"]], [0, 1, 2, 3, 4])
+        self.assertEqual(five["krsi"]["days"][:4], four["krsi"]["days"])
+        self.assertLess(five["krsi"]["days"][4]["output_gw"], five["krsi"]["days"][3]["output_gw"])
+        self.assertEqual({k: v for k, v in five.items() if k != "krsi"}, {k: v for k, v in four.items() if k != "krsi"})
+        # D+4 는 같은 자료를 D+3 으로 볼 때와 같은 값이어야 한다(시간별 경로와 동일한 연산).
+        later = self.build(now=now + dt.timedelta(days=1), today=TODAY + dt.timedelta(days=1))
+        self.assertEqual(later["krsi"]["days"][3]["output_gw"], five["krsi"]["days"][4]["output_gw"])
+
+    def test_past_lunar_and_substitute_holidays(self):
+        off = ("2021-02-12", "2022-03-09", "2023-10-02", "2024-09-17", "2025-06-03", "2026-02-17", "2026-07-17", "2026-10-05")
+        self.assertTrue(all(em._krsi_offday(dt.date.fromisoformat(d)) for d in off))
+        # 제헌절은 2026년부터 공휴일이다.
+        self.assertFalse(any(em._krsi_offday(dt.date.fromisoformat(d)) for d in ("2023-07-17", "2024-07-17", "2026-02-19")))
+
+    def test_history_copy_prefers_first_valid_file(self):
+        site = self.root / "site"
+        self.assertFalse(em.copy_krsi_history(site, self.root / "a"))
+        self.arc.write_json("a/krsi_history.json", ["broken"])
+        self.arc.write_json("b/krsi_history.json", {"version": 1, "days": []})
+        self.assertTrue(em.copy_krsi_history(site, self.root / "a", self.root / "b"))
+        self.assertEqual(json.loads((site / "energy_main" / "krsi_history.json").read_text(encoding="utf-8")),
+                         {"version": 1, "days": []})
+
+
+class KrsiHistoryTest(PvCase):
+    def write_obs(self, si, days, cities=kh.SOLAR_CITIES, ta=10.0):
+        self.arc.write("obs/2026-11.csv", ["TM", "STN", "TA", "SI"], [
+            {"TM": f"{d} {h:02d}:00:00", "STN": em.PV_STN[c], "TA": ta, "SI": si if 9 <= h <= 17 else ""}
+            for d in days for h in range(24) for c in cities])
+
+    def test_private_hourly_actuals_are_never_read(self):
+        self.write_obs(1.0, self.days)
+        self.arc.write_packets({(TODAY, h): 9000.0 for h in em.KRSI_HOURS})
+        self.arc.write("ppabtm/kpx_hourly_2026.csv", ["date", "hour", "total_pv_mw"], [{"date": TODAY, "hour": 13, "total_pv_mw": 1}])
+        with tempfile.TemporaryDirectory() as tmp:
+            view = kh.public_view(self.root, "unused", Path(tmp))
+            self.assertEqual([p.name for p in (view / "ppabtm").iterdir()], ["2026-11.csv"])
+
+    def test_solar_unit_conversion_and_monotonic_output(self):
+        got = []
+        for si in (0.0, 0.3, 1.0, 1.8):
+            self.write_obs(si, [TODAY])
+            obs = kh.load_obs(self.root)
+            self.assertAlmostEqual(obs[("광주", TODAY.isoformat(), 13)][0], si * 277.78, delta=0.01)
+            mw = kh.obs_midday_mw(obs, self.model | {"version": 8}, TODAY)
+            self.assertEqual(sorted(mw), list(em.KRSI_HOURS))
+            got.append(mw[13])
+        self.assertEqual(got[0], 0.0)  # 관측된 0 은 결측이 아니다.
+        self.assertEqual(got, sorted(set(got)))
+
+    def test_missing_station_uses_nearest_and_sparse_day_is_dropped(self):
+        self.write_obs(1.0, [TODAY])
+        full = kh.obs_midday_mw(kh.load_obs(self.root), self.model, TODAY)
+        self.write_obs(1.0, [TODAY], [c for c in kh.SOLAR_CITIES if c != "광주"])
+        filled = kh.obs_midday_mw(kh.load_obs(self.root), self.model, TODAY)
+        for h in em.KRSI_HOURS:
+            self.assertAlmostEqual(filled[h] / full[h], 1.0, delta=0.03)
+        obs = kh.load_obs(self.root)  # 주변은 맑은데 0 만 적는 일사계는 결측으로 본다.
+        obs.update({("광주", TODAY.isoformat(), h): (0.0, 10.0) for h in em.KRSI_HOURS})
+        self.assertEqual(kh.obs_midday_mw(obs, self.model, TODAY), filled)
+        self.write_obs(1.0, [TODAY], ["서울", "대전"])
+        self.assertEqual(kh.obs_midday_mw(kh.load_obs(self.root), self.model, TODAY), {})
+
+    def test_published_history_matches_locked_schema(self):
+        doc = json.loads((ROOT / "verification" / "krsi_history.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(doc), ["days", "generated_utc", "range", "version", "years"])
+        days = doc["days"]
+        self.assertEqual(doc["range"], [days[0]["d"], days[-1]["d"]])
+        self.assertEqual([d["d"] for d in days], sorted({d["d"] for d in days}))
+        streaks, tiers = {}, {}
+        for d in days:
+            self.assertEqual(list(d), ["d", "s", "t", "st", "def", "pv", "sp", "dp", "pp", "fc", "src"])
+            self.assertTrue(0 <= d["s"] <= 100 and (d["fc"] is None or 0 <= d["fc"] <= 100) and d["src"] in ("ppabtm", "obs"))
+            self.assertEqual(kh.TIERS[d["t"]], em._krsi_tier(d["s"]))
+            day = dt.date.fromisoformat(d["d"])
+            self.assertIn(d["st"], (0, streaks.get(day - dt.timedelta(days=1), 0) + 1))
+            self.assertFalse(em._krsi_offday(day) and d["s"] > 59)
+            streaks[day] = d["st"]
+            tiers.setdefault(d["d"][:4], []).append(d["t"])
+        self.assertEqual(doc["years"], {y: {"watch": t.count(1), "warn": t.count(2), "alert": t.count(3), "days": len(t)}
+                                        for y, t in tiers.items()})
 
 
 class TrainerTest(unittest.TestCase):

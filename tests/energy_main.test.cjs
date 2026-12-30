@@ -116,8 +116,8 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
-  assert.match(html, /href="energy-main\.css\?v=10"/);
-  assert.match(html, /src="energy-main\.js\?v=8"/);
+  assert.match(html, /href="energy-main\.css\?v=11"/);
+  assert.match(html, /src="energy-main\.js\?v=9"/);
   assert.match(html, /data-role-min="admin" data-tab="krsi">K-RSI 지수<\/button>/);
   assert.match(html, /<section id="tab-krsi" class="tab card">/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
@@ -270,7 +270,7 @@ test("index.html includes Open Graph and Twitter Card link-preview metadata poin
 });
 
 // ───────────── 공용 마운트 하네스 (신규 기능 테스트용) ─────────────
-function createHarness({staging = false} = {}) {
+function createHarness({staging = false, historyFetch, role} = {}) {
   const els = {};
   class MockEl {
     constructor(id = "") {
@@ -326,10 +326,17 @@ function createHarness({staging = false} = {}) {
     document, console, setTimeout,
     fetch: async () => ({ok: true, json: async () => activeBundle})
   };
+  if (historyFetch) context.window.fetch = historyFetch;
+  const listeners = {};
+  if (role) {
+    context.window.energyRoleGate = {getRole: () => role};
+    context.window.addEventListener = (name, handler) => { listeners[name] = handler; };
+  }
   context.window.window = context.window;
   vm.runInNewContext(fs.readFileSync("site/energy-main.js", "utf8"), context);
   return {
     els, host, copied,
+    setRole(next) { role = next; return listeners["em-role-change"](); },
     async mount(bundle) { activeBundle = bundle; await context.window.EnergyMain.mount({generated_utc: String(Math.random())}); },
     btn(cls, key, val) { return host.querySelectorAll(cls).find(b => b.dataset[key] === val); },
     async copy() { await els.emCopySummary.onclick(); return copied.at(-1); }
@@ -957,4 +964,119 @@ test("태양광 예측(MW) 뷰: 3시간 예측 그래프 + Walk-Forward 백테�
   await h2.mount(makeSampleBundle(false));
   h2.btn(".em-leftview-btn", "leftview", "pvForecast").onclick();
   assert.match(h2.els.emMainChart.innerHTML, /준비 중입니다/);
+});
+
+test("renderKrsiPage renders ten leads, six calendar years and linked daily scores with D+1 forecasts", async () => {
+  const history = {
+    version: 1, generated_utc: "2026-12-15T03:00:00Z", range: ["2021-01-01", "2026-12-14"],
+    years: {"2026": {watch: 1, warn: 1, alert: 1, days: 4}},
+    days: [
+      {d: "2026-12-10", s: 67, t: 2, st: 6, def: 11.1, fc: 65},
+      {d: "2026-12-11", s: 40, t: 1, st: 0, def: 5, fc: 0},
+      {d: "2026-12-12", s: 0, t: 0, st: 0, def: 0, fc: null},
+      {d: "2026-12-14", s: 81, t: 3, st: 2, def: 14, fc: 78},
+      {d: "2024-02-29", s: 55, t: 1, st: 1, def: 10.2, fc: null}
+    ]
+  };
+  const requests = [];
+  const h = createHarness({historyFetch: async url => {
+    requests.push(url);
+    return {ok: true, json: async () => history};
+  }});
+  const bundle = makeSampleBundle(false);
+  const rows = bundle.reports[bundle.today_ymd].rows;
+  bundle.pv_forecast = {krsi: {
+    days: rows.slice(0, 5).map(({date}, lead) => ({date, lead, score: 46, deficit_gw: 8.6, streak: lead + 1})),
+    sukub: {supp_reserve_gw: 17.8, kst_iso: "2026-12-15 13:05"}
+  }};
+  for (const city of Object.values(rows[5].cities)) city.wx = ["비", "비"];
+  await h.mount(bundle);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /^energy_main\/krsi_history\.json\?v=.+/);
+  const {krsiApp, emKrsiHistory, emKrsiMonth, emKrsiMonthly} = h.els;
+  const page = krsiApp.innerHTML;
+  assert.match(page, /향후 10일 K-RSI 전망/);
+  assert.match(page, /17\.8 GW/);
+  assert.match(page, /D\+0–D\+4 정량/);
+  assert.match(page, /D\+5–D\+9 중기 예비/);
+  assert.equal((page.match(/class="em-krsi-card em-krsi-detail-card/g) || []).length, 10);
+  assert.equal((page.match(/class="em-krsi-column t\d"/g) || []).length, 5);
+  assert.equal((page.match(/class="em-krsi-column t\d prelim"/g) || []).length, 5);
+  assert.equal((page.match(/class="em-krsi-card em-krsi-detail-card t\d prelim"/g) || []).length, 5);
+  assert.match(page, /D\+5 · 12\/20\(일\) · 중기 예비 · 59점/);
+  assert.match(page, /6일 연속/);
+  assert.match(page, /강수 100% · 감소율 추정 80%/);
+  assert.match(page, /정오 결손 −8\.6 GW/);
+  const mosaic = emKrsiHistory.innerHTML;
+  assert.match(mosaic, /전체 \(6년\)/);
+  assert.match(mosaic, /유의 1일 · 경고 1일/);
+  assert.equal((mosaic.match(/class="em-krsi-year"/g) || []).length, 6);
+  const buttons = emKrsiHistory.querySelectorAll(".em-krsi-row");
+  assert.equal(buttons.length, 72);
+  assert.equal(buttons[0].dataset.month, "2026-01");
+  assert.equal(buttons.at(-1).dataset.month, "2021-12");
+  assert.equal((mosaic.match(/class="em-krsi-cell [^"]+" title=/g) || []).length, 6 * 365 + 1);
+  assert.doesNotMatch(mosaic, /2024-02-30|2025-02-29/);
+  assert.match(mosaic, /2026-12-10\(목\) · K-RSI 67점 \(태양광 유의\) · 6일 연속 · 정오 결손 −11\.1 GW · D\+1 예보 65점/);
+  assert.equal(emKrsiMonth.value, "2026-12");
+  const chart = emKrsiMonthly.innerHTML;
+  assert.equal((chart.match(/class="em-krsi-column/g) || []).length, 4);
+  assert.equal((chart.match(/<polyline /g) || []).length, 1);
+  assert.equal((chart.match(/<circle /g) || []).length, 3);
+  assert.match(chart, /D\+1 예보 0점/);
+  assert.match(chart, /fill="#b91c1c">12<\/text>/);
+  assert.doesNotMatch(page + mosaic + chart, /NaN|undefined|\x7e/);
+  buttons.find(b => b.dataset.month === "2024-02").onclick();
+  assert.equal(emKrsiMonth.value, "2024-02");
+  assert.match(emKrsiMonthly.innerHTML, /2024-02-29/);
+  assert.doesNotMatch(emKrsiMonthly.innerHTML, /<circle|<polyline|>30<\/text>/);
+  const filters = emKrsiHistory.querySelectorAll(".em-krsi-filter");
+  filters.find(b => b.dataset.year === "2026").onclick();
+  assert.equal(h.els.emKrsiYear2024.hidden, true);
+  assert.equal(h.els.emKrsiYear2026.hidden, false);
+  assert.equal(emKrsiMonthly.innerHTML, chart);
+  emKrsiMonth.value = "2024-02";
+  emKrsiMonth.onchange();
+  assert.equal(h.els.emKrsiYear2024.hidden, false);
+  assert.match(emKrsiMonthly.innerHTML, /2024-02-29/);
+  filters[0].onclick();
+  assert.equal(h.els.emKrsiYear2026.hidden, false);
+  h.els.emNextDay.onclick();
+  assert.equal(emKrsiMonth.value, "2024-02");
+  assert.equal(requests.length, 1);
+});
+
+test("K-RSI history 404 keeps the outlook and missing weather stays unscored", async () => {
+  const h = createHarness({historyFetch: async () => ({ok: false, status: 404})});
+  const bundle = makeSampleBundle(false);
+  bundle.pv_forecast = {krsi: {days: [{date: bundle.today, lead: 0, score: 0}]}};
+  const rows = bundle.reports[bundle.today_ymd].rows;
+  rows[1].cities = {광주: {wx: ["비", "비"]}, 대전: {wx: ["맑음", "맑음"]}};
+  rows[2].cities = {};
+  await h.mount(bundle);
+  assert.match(h.els.krsiApp.innerHTML, /D\+1, D\+3–D\+9 중기 예비/);
+  assert.match(h.els.krsiApp.innerHTML, /D\+1 · 12\/16\(수\) · 중기 예비 .*감소율 추정 53\.3%/);
+  assert.match(h.els.krsiApp.innerHTML, /D\+2 · 12\/17\(목\)<\/b>자료 없음/);
+  assert.match(h.els.emKrsiHistory.innerHTML, /과거 K-RSI 자료가 준비되면/);
+  assert.doesNotMatch(h.host.innerHTML, /번들을 불러올 수 없습니다/);
+});
+
+test("K-RSI loads history for admin login and clears the view on logout", async () => {
+  let requests = 0;
+  const h = createHarness({role: "user", historyFetch: async () => {
+    requests++;
+    return {ok: true, json: async () => ({days: [{d: "2026-01-01", s: 12, t: 0, st: 0, def: 3, fc: null}]})};
+  }});
+  const bundle = makeSampleBundle(false);
+  bundle.pv_forecast = {};
+  await h.mount(bundle);
+  assert.equal(requests, 0);
+  assert.equal(h.els.krsiApp.innerHTML, "");
+  await h.setRole("admin");
+  assert.equal(requests, 1);
+  assert.match(h.els.krsiApp.innerHTML, /D\+0–D\+9 중기 예비/);
+  assert.equal(h.els.emKrsiMonth.value, "2026-01");
+  await h.setRole("guest");
+  assert.equal(h.els.krsiApp.innerHTML, "");
+  assert.equal(requests, 1);
 });
