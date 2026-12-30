@@ -18,6 +18,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -28,6 +29,7 @@ import urllib.request
 from config import VERIF_DIR
 
 ENDPOINT = "https://apis.data.go.kr/B552115/sumperfuel5m/getSumperfuel5m"
+ROWS_PER_REQUEST = 36  # 시간당 12건, 직전 3시간을 겹쳐 받아 지연·누락 보완
 FIELDNAMES = [
     "baseDateTime",
     "kst_iso",
@@ -45,14 +47,18 @@ FIELDNAMES = [
 def _num(value) -> float:
     try:
         v = float(value)
-        return v if v == v else 0.0
-    except (TypeError, ValueError):
+        return v if math.isfinite(v) else 0.0
+    except (TypeError, ValueError, OverflowError):
         return 0.0
 
 
 def parse_item(item: dict, fetched_utc: str | None = None) -> dict | None:
     dt_str = str(item.get("baseDateTime") or "").strip()
     if len(dt_str) != 14 or not dt_str.isdigit():
+        return None
+    try:
+        dt.datetime.strptime(dt_str, "%Y%m%d%H%M%S")
+    except ValueError:
         return None
     kst_iso = f"{dt_str[:4]}-{dt_str[4:6]}-{dt_str[6:8]} {dt_str[8:10]}:{dt_str[10:12]}"
     mkt = round(_num(item.get("fuelPwr8")), 3)
@@ -79,7 +85,7 @@ def parse_item(item: dict, fetched_utc: str | None = None) -> dict | None:
 
 def fetch_latest(service_key: str, *, timeout: int = 15, retries: int = 3) -> list[dict]:
     k_enc = service_key if "%" in service_key else urllib.parse.quote(service_key, safe="")
-    url = f"{ENDPOINT}?serviceKey={k_enc}&pageNo=1&numOfRows=10&dataType=json"
+    url = f"{ENDPOINT}?serviceKey={k_enc}&pageNo=1&numOfRows={ROWS_PER_REQUEST}&dataType=json"
     last_err: Exception | None = None
     for attempt in range(retries):
         try:
@@ -94,13 +100,13 @@ def fetch_latest(service_key: str, *, timeout: int = 15, retries: int = 3) -> li
                 items = [items]
             if not isinstance(items, list):
                 return []
-            rows = []
+            rows = {}
             for it in items:
                 if isinstance(it, dict):
                     row = parse_item(it)
                     if row:
-                        rows.append(row)
-            return rows
+                        rows[row["baseDateTime"]] = row
+            return [rows[key] for key in sorted(rows)]
         except Exception as exc:
             last_err = exc
             if attempt + 1 < retries:
