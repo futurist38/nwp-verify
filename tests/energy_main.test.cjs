@@ -116,8 +116,10 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
-  assert.match(html, /href="energy-main\.css\?v=9"/);
-  assert.match(html, /src="energy-main\.js\?v=7"/);
+  assert.match(html, /href="energy-main\.css\?v=10"/);
+  assert.match(html, /src="energy-main\.js\?v=8"/);
+  assert.match(html, /data-role-min="admin" data-tab="krsi">K-RSI 지수<\/button>/);
+  assert.match(html, /<section id="tab-krsi" class="tab card">/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
   assert.ok(html.indexOf("energy-main.js") < html.indexOf("app.js"));
   assert.ok(fs.existsSync("docs/mockups/energy_briefing_mockup_v1.html"));

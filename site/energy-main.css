@@ -1099,3 +1099,19 @@ body:not(.em-role-admin) [data-admin-only] {
   background: #2563eb;
   color: #ffffff;
 }
+
+.em-krsi-page { display: flex; flex-direction: column; gap: 14px; }
+.em-krsi-page-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+.em-krsi-page-head h2 { margin: 0 0 4px; font-size: 17px; color: #0f172a; }
+.em-krsi-page-sub { margin: 0; font-size: 12.5px; color: #64748b; }
+.em-krsi-detail-card { padding: 12px 14px; gap: 6px; }
+.em-krsi-streak { display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 800; }
+.em-krsi-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(148, 163, 184, 0.22); }
+.em-krsi-bar i { display: block; height: 100%; }
+.em-krsi-bar .seg-s { background: #0284c7; }
+.em-krsi-bar .seg-d { background: #f59e0b; }
+.em-krsi-bar .seg-p { background: #dc2626; }
+.em-krsi-meta { font-size: 11px; color: #475569; line-height: 1.4; }
+.em-krsi-guide { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-size: 12px; color: #334155; }
+.em-krsi-guide b { color: #0f172a; }
+.em-krsi-guide ul { margin: 6px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 4px; }

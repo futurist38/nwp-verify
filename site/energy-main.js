@@ -3083,6 +3083,77 @@
         }
       }
 
+      function renderKrsiPage() {
+        const page = root.document?.getElementById("krsiApp");
+        if (!page) return;
+        const k = pvData?.krsi;
+        const days = Array.isArray(k?.days) ? k.days : [];
+        if (!days.length) {
+          page.innerHTML = `<div class="em-krsi-page-head"><div><h2>한국형 재생e 수급압박지수 (K-RSI)</h2><p class="em-krsi-page-sub">태양광 예측 자료가 준비되면 D+0–D+3 정량 수급압박지수가 자동 표시됩니다.</p></div></div>`;
+          return;
+        }
+        const tierCls = {"태양광 관심": "t1", "태양광 유의": "t2", "태양광 경고": "t3"};
+        const pt = v => finite(v) ? String(round1(v)) : "—";
+        const sk = k.sukub;
+        const d0 = days.find(d => d.lead === 0);
+        let liveHtml = `<span class="em-krsi-live off">실시간 공급예비력(Sukub5mToday) 연동 대기</span>`;
+        if (sk && finite(sk.supp_reserve_gw)) {
+          const stamp = String(sk.kst_iso || "");
+          const hm = stamp.slice(11, 16);
+          const isMidday = stamp.slice(0, 10) === d0?.date && hm >= "11:00" && hm <= "15:00";
+          liveHtml = `<span class="em-krsi-live">실시간 공급예비력 <b>${sk.supp_reserve_gw.toFixed(1)} GW</b>`
+            + (finite(sk.supp_ability_gw) ? ` / 공급능력 ${sk.supp_ability_gw.toFixed(1)} GW` : "")
+            + (finite(d0?.erosion_pct) ? ` · 정오 잠식률 <b>${Math.round(d0.erosion_pct)}%</b>` : "")
+            + (hm ? ` <small>(${esc(stamp.slice(5, 10).replace("-", "/"))} ${esc(hm)} 기준${isMidday ? "" : " · 낮 시간대 외 참고"})</small>` : "")
+            + `</span>`;
+        }
+        const cards = days.map(d => {
+          const info = fmtDate(d.date);
+          const sPct = Math.min(60, Math.max(0, Number(d.s) || 0));
+          const dPct = Math.min(25, Math.max(0, Number(d.d) || 0));
+          const pPct = Math.min(18, Math.max(0, Number(d.p) || 0));
+          const streakBadge = Number(d.streak) >= 2 ? `<span class="em-krsi-streak">${Number(d.streak)}일 연속</span>` : "";
+          const anomTxt = finite(d.temp_anom) ? `평년 기온차 ${d.temp_anom > 0 ? "+" : ""}${pt(d.temp_anom)}℃` : "평년 기온차 —";
+          return `
+            <div class="em-krsi-card em-krsi-detail-card ${tierCls[d.tier] || "t0"}">
+              <div class="em-krsi-top">
+                <span>D+${Number(d.lead) || 0} · ${esc(info.md)}(${esc(info.dow)})${d.offday && !info.isWeekend ? " 휴일" : ""} ${streakBadge}</span>
+                <i class="em-krsi-tier">${esc(d.tier)}</i>
+              </div>
+              <div class="em-krsi-main">
+                <b>${Math.round(d.score)}</b><small>/100</small>
+                <em>정오 결손 ${finite(d.deficit_gw) && d.deficit_gw >= 0.05 ? `−${d.deficit_gw.toFixed(1)}` : "0.0"} GW</em>
+              </div>
+              <div class="em-krsi-bar" aria-hidden="true">
+                <i class="seg-s" style="width:${sPct}%"></i>
+                <i class="seg-d" style="width:${dPct}%"></i>
+                <i class="seg-p" style="width:${pPct}%"></i>
+              </div>
+              <div class="em-krsi-parts">공급 ${pt(d.s)}/60 · 수요·정비 ${pt(d.d)}/25 · 지속 ${pt(d.p)}/18${d.capped ? " (상한)" : ""}</div>
+              <div class="em-krsi-meta">정오(11–15시) 예측 <b>${pt(d.output_gw)} GW</b> / 기대 ${pt(d.expected_gw)} GW (−${pt(d.rel_drop_pct)}%) · ${esc(anomTxt)}</div>
+            </div>`;
+        }).join("");
+        page.innerHTML = `
+          <div class="em-krsi-page-head">
+            <div>
+              <h2>한국형 재생e 수급압박지수 (K-RSI · D+0–D+3)</h2>
+              <p class="em-krsi-page-sub">평일·정비기 광역 태양광 저출력(둥켈플라우테)에 따른 단기 수급압박 정량 지표 · 관리자 전용</p>
+            </div>
+            ${liveHtml}
+          </div>
+          <div class="em-krsi-grid em-krsi-page-grid">${cards}</div>
+          <div class="em-krsi-guide">
+            <b>산정 기준 및 5개년(2022–2026) 검증 요약</b>
+            <ul>
+              <li><b>총점 (0–100) = 공급결손 S(0–60) + 수요·정비압박 D(0–25) + 연속지속 P(0–18)</b> — 등급: 정상(0–39) · 태양광 관심(40–59) · 태양광 유의(60–79) · 태양광 경고(80–100)</li>
+              <li><b>공급결손 S</b>: 정오대(11–15시) 총 태양광 예측(42.55 GW 기준)이 계절 기대치보다 부족한 절대량(GW당 2점, 최대 40) + 상대 감소율(4%당 1점, 최대 20)</li>
+              <li><b>수요·정비압박 D</b>: 평일 &amp; 결손 5 GW 이상일 때 동계(15 − 1.5×기온편차), 하계(5 + 3×기온편차, 7월 장마 냉각 시 자동 감점), 봄·가을 정비기(10점 고정). 주말·휴일은 0점 및 총점 59점 상한.</li>
+              <li><b>연속지속 P</b>: 직전 7일 실적(PPABTM)을 이어받아 40% 이상 저출력 <b>2일 +8 / 3일 +12 / 4일 +15 / 5일 이상 +18점</b>. D+2–D+3 단발 저출력은 79점 상한.</li>
+              <li><b>실적 검증</b>: 5개년 연평균 유의+ 15.6일 · 경고 1.6일(7월 장마 5년간 유의 4일·경고 0일). 2026년 12월 7–10일 평일 연속 저일사 시 실제 정오 시장수요 +11.0 GW 이상 급증 구간을 나흘 연속 유의(64–67점)로 포착.</li>
+            </ul>
+          </div>`;
+      }
+
       function renderAll() {
         const rows = buildComparison(bundle, state.baseKey);
         if (!rows.length) return;
@@ -3162,7 +3233,7 @@
         // 조건부 1줄 알림: 운영에서는 실데이터만 사용, Dev(staging)에서 버튼 선택 시 미리보기 표시
         const lowRen = (isStaging && state.devLowRen !== "real")
           ? buildDevLowRen(state.devLowRen, rows)
-          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings, krsi: pvData?.krsi || null});
+          : evaluateLowRen(rows, {solarByDate: bundle.solar_outlook, today: bundle.today, warnings: bundle.warnings});
         if (isStaging) {
           const bar = $id("emStagingBar");
           if (bar) bar.hidden = !state.showDevPanel;
@@ -3196,6 +3267,7 @@
         else if (state.leftView === "pvForecast") renderPvForecastChart();
         else renderMainVisualChart(rows);
         renderFourSummary(rows, selRow, baseMeta);
+        renderKrsiPage();
 
         const idx = rows.findIndex(r => r.date === state.selectedDate);
         $id("emPrevDay").onclick = () => { state.selectedDate = rows[(idx - 1 + rows.length) % rows.length].date; renderAll(); };
