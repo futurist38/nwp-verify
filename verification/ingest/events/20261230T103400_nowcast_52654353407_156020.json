@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-30T10:33:27+09:00",
+  "ended_kst": "2026-12-30T10:34:00+09:00",
+  "duration_s": 33.2,
+  "status": "failed",
+  "summary": "수신 작업 실패",
+  "detail": "File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/tensorflow/python/ops/numpy_ops/np_dtypes.py\", line 126, in <module>\nissubdtype = tf_export.tf_export('experimental.numpy.issubdtype', v1=[])(\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFile \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/tensorflow/python/util/tf_export.py\", line 318, in __call__\nself.set_attr(undecorated_func, api_names_attr, self._names)\nFile \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/tensorflow/python/util/tf_export.py\", line 331, in set_attr\nsetattr(func, api_names_attr, names)\nAttributeError: 'builtin_function_or_method' object has no attribute '_tf_api_names'",
+  "returncode": 1,
+  "workflow": "obs-hourly",
+  "run_id": "52654353407",
+  "run_attempt": "1"
+}
