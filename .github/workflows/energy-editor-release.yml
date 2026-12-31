@@ -14,6 +14,8 @@ on:
       - tools/collect_energy_sources.py
       - tests/test_energy_sources.py
       - imagery-service/editor.browser.cjs
+      - imagery-service/shared.browser.cjs
+      - site/energy-weather-tf.html
       - .github/workflows/energy-editor-release.yml
 permissions:
   contents: write
