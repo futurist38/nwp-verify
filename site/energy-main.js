@@ -783,7 +783,9 @@
       const norm = bundle.normals?.[date];
       const anomaly = [row.min, row.max, norm?.min?.mean, norm?.max?.mean].every(finite)
         ? round1((row.min + row.max - norm.min.mean - norm.max.mean) / 2) : 0;
-      const deficit = capacity / 1000 * (KRSI_EXPECTED_CF[month - 1] / 100) * (sky.drop / 100);
+      const expected_gw = round1(capacity / 1000 * (KRSI_EXPECTED_CF[month - 1] / 100));
+      const deficit = expected_gw * (sky.drop / 100);
+      const output_gw = round1(Math.max(0, expected_gw - deficit));
       const s = Math.min(40, 2 * deficit) + Math.min(20, sky.drop / 4);
       const demand = [12, 1, 2].includes(month) ? 15 - 1.5 * anomaly
         : [6, 7, 8].includes(month) ? 5 + 3 * anomaly : 10;
@@ -792,7 +794,7 @@
       const p = [0, 0, 8, 12, 15, 18][Math.min(5, streak)];
       const raw = Math.min(100, Math.round(s + d + p));
       const score = Math.min(raw, isWeekend ? 59 : lead >= 2 && streak < 2 ? 79 : 100);
-      return {date, lead, prelim: true, sky, score, t: krsiTier(score), streak, s, d, p, capped: score < raw};
+      return {date, lead, prelim: true, sky, score, t: krsiTier(score), streak, s, d, p, capped: score < raw, output_gw, expected_gw, deficit_gw: round1(deficit)};
     });
   }
 
@@ -841,6 +843,41 @@
     return `<div class="em-krsi-scroll"><svg class="em-krsi-chart ${monthly ? "monthly" : "outlook"}" viewBox="0 0 ${width} ${bottom + (monthly ? 28 : 42)}" role="img" aria-label="${monthly ? `${days[0].date.slice(0, 7)} 일별 K-RSI와 D+1 예보` : "향후 10일 K-RSI 전망"}" text-anchor="middle">
       ${monthly ? "" : `<defs><pattern id="emKrsiHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="7" fill="#334155" opacity=".28"/></pattern></defs>`}
       ${bg}${grid}${bars}<g class="em-krsi-fc">${lines}${dots}</g>${labels}
+    </svg></div>`;
+  }
+
+  function krsiPvChart(days) {
+    const width = 1000, left = 36, step = (width - left - 8) / days.length;
+    const top = 22, bottom = 128;
+    const maxGw = Math.max(25, ...days.flatMap(d => [d.output_gw, d.expected_gw].filter(finite)));
+    const yTop = Math.ceil(maxGw / 5) * 5;
+    const y = gw => bottom - Math.max(0, gw) * (bottom - top) / yTop;
+    const barWidth = Math.min(step * 0.64, 48);
+    let bg = "", bars = "", labels = "", expPts = [];
+    days.forEach((day, i) => {
+      const {date, output_gw, expected_gw, prelim} = day;
+      const info = fmtDate(date);
+      const x = left + step * (i + 0.5);
+      if (info.isWeekend) bg += `<rect x="${x - step / 2}" y="${top}" width="${step}" height="${bottom - top}" fill="#fff1f2"/>`;
+      labels += `<text x="${x}" y="${bottom + 17}" fill="${info.isWeekend ? "#b91c1c" : "#475569"}">D+${i}</text>`;
+      labels += `<text x="${x}" y="${bottom + 32}" fill="#64748b">${info.md}(${info.dow})</text>`;
+      if (finite(expected_gw)) expPts.push(`${x.toFixed(1)},${y(expected_gw).toFixed(1)}`);
+      if (finite(output_gw)) {
+        const bh = Math.max(2, bottom - y(output_gw));
+        const rect = `x="${x - barWidth / 2}" y="${y(output_gw)}" width="${barWidth}" height="${bh}" rx="3"`;
+        const tip = `${date} · ${prelim ? "중기 추정" : "PV v8 정량"} 정오(11–15시) 태양광 ${output_gw.toFixed(1)} GW`
+          + (finite(expected_gw) ? ` / 계절 기대 ${expected_gw.toFixed(1)} GW` : "");
+        bars += `<g><title>${esc(tip)}</title><rect ${rect} fill="${prelim ? "#6ee7b7" : "#10b981"}" ${prelim ? 'stroke="#059669" stroke-dasharray="3 2" stroke-width="1"' : ""}/></g>`;
+        labels += `<text class="em-krsi-value" x="${x}" y="${y(output_gw) - 6}">${output_gw.toFixed(1)}</text>`;
+      }
+    });
+    const gridVals = [0, Math.round(yTop / 3), Math.round(yTop * 2 / 3), yTop];
+    const grid = gridVals.map(v => `
+      <text x="16" y="${y(v) + 4}" fill="#64748b">${v}G</text>
+      <line x1="${left}" x2="${width - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#94a3b8" stroke-dasharray="${v && v < yTop ? "4 4" : "none"}" opacity="0.5"/>`).join("");
+    const expLine = expPts.length > 1 ? `<polyline points="${expPts.join(" ")}" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3"/>` : "";
+    return `<div class="em-krsi-scroll"><svg class="em-krsi-chart outlook" viewBox="0 0 ${width} ${bottom + 40}" role="img" aria-label="향후 10일 정오대 총 태양광 예측 GW" text-anchor="middle">
+      ${bg}${grid}${bars}${expLine}${labels}
     </svg></div>`;
   }
 
@@ -3326,7 +3363,9 @@
           const label = `D+${lead} · ${info.md}(${info.dow})${day.offday && !info.isWeekend ? " 휴일" : ""}`;
           if (!finite(score)) return `<div class="em-krsi-card em-krsi-detail-card"><b>${label}</b>자료 없음</div>`;
           const basis = prelim ? "중기 예비" : "정량";
-          const detail = prelim ? `${sky.summary} · 감소율 추정 ${sky.drop}%` : `정오 결손 ${krsiDeficit(day.deficit_gw)}`;
+          const detail = prelim
+            ? `정오 추정 ${pt(day.output_gw)} GW · ${sky.summary} · 감소율 추정 ${sky.drop}%`
+            : `정오 ${pt(day.output_gw)} GW · 정오 결손 ${krsiDeficit(day.deficit_gw)}`;
           const tip = `${label} · ${basis} · ${score}점 (${KRSI_TIERS[t]}) · ${detail}`
             + (prelim ? "" : ` · 정오 예측 ${pt(day.output_gw)} GW / 기대 ${pt(day.expected_gw)} GW · 평년 기온차 ${fmtSigned(day.temp_anom)}`);
           return `<div class="em-krsi-card em-krsi-detail-card t${t}${prelim ? " prelim" : ""}" title="${esc(tip)}">
@@ -3353,6 +3392,13 @@
             <span>중기 예비는 하늘 상태로 추정한 값입니다. 빈칸은 자료가 없는 날입니다.</span>
           </div>
           ${krsiChart(days)}
+          <div class="em-krsi-legend" style="margin-top:4px">
+            <span><b>향후 10일 정오대(11–15시) 총 태양광 예측 (GW)</b></span>
+            <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#10b981;vertical-align:middle;margin-right:4px"></i>D+0–D+4 PV v8 정량</span>
+            <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#6ee7b7;border:1px dashed #059669;vertical-align:middle;margin-right:4px"></i>D+5–D+9 중기 하늘 추정</span>
+            <span><i style="display:inline-block;width:16px;border-top:2px dashed #475569;vertical-align:middle;margin-right:4px"></i>계절 기대 출력</span>
+          </div>
+          ${krsiPvChart(days)}
           <div class="em-krsi-grid em-krsi-page-grid">${cards}</div>
           <div id="emKrsiHistory"><p role="status" class="em-krsi-page-sub">과거 K-RSI 자료를 불러오는 중…</p></div>
           <details class="em-krsi-guide">
