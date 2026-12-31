@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from PIL import Image
 from tf_calendar import next_week_issue_day
-from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, grid_periods, recover_daily_05, WEIGHTS, collect, REGIONS
+from tf_weekly import target_dates, summary, CITIES, render, ASSETS, ROOT, recover_daily_05, WEIGHTS, collect, REGIONS
 
 class WeeklyTest(unittest.TestCase):
     def test_friday_and_monday_same_week(self):
@@ -25,16 +25,11 @@ class WeeklyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);(root/'energy_normals.json').write_text(json.dumps({d.strftime('%m-%d'):n for d in dates}))
             unused=AssertionError('short forecasts do not reach next week')
-            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=unused),patch('tf_weekly.grid_city',side_effect=unused),patch('tf_weekly.mid_temperatures',return_value={c:{d.isoformat():{'min':-2,'max':5} for d in dates} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,wf)):
+            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=unused),patch('tf_weekly.mid_temperatures',return_value={c:{d.isoformat():{'min':-2,'max':5} for d in dates} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,wf)):
                 data=collect('2026122414')
         self.assertEqual((data['mid_issue_kst'],data['short_issue_kst'],data['short_issues_kst']),('2026122318',None,[None]))
         self.assertEqual(data['forecast'][4]['cities']['서울']['weather'],['흐림','흐림'])
         with self.assertRaises(ValueError):collect('2026122514')
-    def test_grid_uses_daily_extrema_and_aggregate_weather(self):
-        data={'TMN':{'2026122106':-3},'TMX':{'2026122115':4},'SKY':{'2026122109':3,'2026122112':4,'2026122115':4},'PTY':{'2026122109':0,'2026122112':1,'2026122115':3}}
-        p=grid_periods(data)['2026-12-21']
-        self.assertEqual(p['am'],{'temperature':-3,'weather':'구름많음'})
-        self.assertEqual(p['pm'],{'temperature':4,'weather':'흐림 눈비'})
     def test_summary_precip_and_temperature(self):
         rows=[{'date':'2026-12-21','min':-2.3,'max':4.5,'cities':{c:{'weather':['맑음','맑음']} for c in CITIES}}]
         rows[0]['cities']['대구']['weather']=['구름많음','비']
@@ -53,12 +48,13 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(data['forecast'][0]['min'],-3)
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);(root/'energy_normals.json').write_text(json.dumps({d.strftime('%m-%d'):n for d in dates}))
-            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=AssertionError('05 archive must be reused')),patch('tf_weekly.grid_city',side_effect=lambda c,issue:(c,{'2026-12-21':{'pm':{'temperature':6,'weather':'맑음'}}})),patch('tf_weekly.mid_temperatures',return_value={c:{'2026-12-25':{'min':-2,'max':5}} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,{'wf5Am':'맑음','wf5Pm':'맑음'})):
+            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=AssertionError('05 archive must be reused')),patch('tf_weekly.mid_temperatures',return_value={c:{'2026-12-25':{'min':-2,'max':5}} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,{'wf5Am':'맑음','wf5Pm':'맑음'})):
                 latest=collect('2026122108',daily)
-                self.assertEqual(latest['forecast'][0]['cities']['서울']['issue_pm'],'2026122108')
+                self.assertEqual(latest['forecast'][0]['cities']['서울']['issue_pm'],slot)
                 self.assertEqual(latest['forecast'][0]['cities']['서울']['min_source'],'observation')
-                self.assertEqual(latest['forecast'][0]['cities']['서울']['max'],6)
-                self.assertEqual(latest['short_issues_kst'],[slot,'2026122108'])
+                self.assertEqual(latest['forecast'][0]['cities']['서울']['max'],4)
+                self.assertEqual(latest['short_issues_kst'],[slot])
+                self.assertEqual(latest['slot'],'2026122108')
         daily['short_issue_kst']='2026122102' 
         with self.assertRaises(ValueError):recover_daily_05(slot,daily)
     @unittest.skipUnless(ASSETS.exists() or (ROOT/'energy_assets.zip').exists(),'assets not available')

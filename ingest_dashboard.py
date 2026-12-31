@@ -13,7 +13,7 @@ EVENT_DIR = ROOT / "verification" / "ingest" / "events"
 
 SOURCE_ORDER = [
     "ecmwf","gfs","kim","upper_global","kim_upper",
-    "kma_short","kma_fcstdiff","kma_mid","kma_midland",
+    "kma_short","kma_land","kma_fcstdiff","kma_mid","kma_midland",
     "asos","gk2a_solar","nowcast",
 ]
 
@@ -26,7 +26,8 @@ EXPECTED = {
     "kim":         {"hours": [6, 11], "grace_h": 2, "label": "일일 NWP 1차"},
     "upper_global":{"hours": [7, 12], "grace_h": 2, "label": "일일 NWP 2차"},
     "kim_upper":   {"hours": [7, 12], "grace_h": 2, "label": "일일 NWP 2차"},
-    "kma_short":   {"hours": [5, 11, 17], "grace_h": 2, "label": "단기예보 주요 발표"},
+    "kma_short":   {"hours": [5, 11, 17], "grace_h": 2, "label": "동네예보 주요 발표"},
+    "kma_land":    {"hours": [5, 11, 17], "grace_h": 2, "label": "단기 육상예보"},
     "kma_fcstdiff":{"hours": [7], "grace_h": 2, "label": "예보변화 산출"},
     "kma_mid":     {"hours": [18], "grace_h": 2, "label": "중기예보 수집"},
     "kma_midland": {"hours": [18], "grace_h": 2, "label": "중기 개황 확인"},
@@ -39,6 +40,8 @@ EXPECTED = {
 def due_slot(src, h):
     if src in {"kma_mid", "kma_midland"} and h.strftime("%Y%m%d%H") < FIRST_ISSUE:
         return h.hour in ([12] if src == "kma_mid" else [7, 19])
+    if src == "kma_land" and h.strftime("%Y%m%d%H") < "2026123117":
+        return False
     cfg = EXPECTED.get(src, {})
     return cfg.get("every_hour", False) or h.hour in cfg.get("hours", [])
 
@@ -103,7 +106,7 @@ def export(site_dir: str, days: int = 3, *, now=None) -> dict:
         row["failures_3d"] = fail_count.get(e["source"], 0)
         latest_rows.append(row)
 
-    labels = ["ECMWF", "GFS", "KIM", "ECMWF/GFS 상층", "KIM 상층", "기상청 단기예보", "기상청 예보변화", "기상청 중기예보", "기상청 중기개황", "ASOS", "GK2A 위성일사", "GK2A 운량 나우캐스트"]
+    labels = ["ECMWF", "GFS", "KIM", "ECMWF/GFS 상층", "KIM 상층", "기상청 동네예보", "기상청 단기 육상예보", "기상청 예보변화", "기상청 중기예보", "기상청 중기개황", "ASOS", "GK2A 위성일사", "GK2A 운량 나우캐스트"]
     for src, label in zip(SOURCE_ORDER, labels):
         if src not in latest:
             latest_rows.append({"source": src, "label": label, "status": "unknown"})
@@ -145,7 +148,8 @@ def export(site_dir: str, days: int = 3, *, now=None) -> dict:
         cfg = EXPECTED.get(src, {})
         started = _parse(e.get("started_kst")) or end
         issue = e.get("issue") or ""
-        if src in {"kma_mid", "kma_midland"} and issue >= FIRST_ISSUE and scheduled_issue(issue):
+        if ((src in {"kma_mid", "kma_midland"} and issue >= FIRST_ISSUE and scheduled_issue(issue))
+                or (src == "kma_land" and len(issue)==10 and issue.isdigit() and issue[-2:] in {"05","11","17"})):
             slot = dt.datetime.strptime(issue, "%Y%m%d%H").replace(tzinfo=KST)
             key = slot.isoformat(timespec="minutes")
             if key not in expected[src]:

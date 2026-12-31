@@ -549,7 +549,7 @@ async function loadCityForecast(day,version,token){
     const tr=document.createElement('tr');
     const th=cell('th',city,'city-name');th.scope='row';tr.append(th);
     for(const date of days){const record=rows.get(date)?.cities?.[city];
-     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min)+(tfMode&&record?.min_source==='observation'?' (관측)':tfMode&&record?.issue_am!==record?.issue_pm?' ('+record.issue_am.slice(8)+'시)':''),'temp-min'));
+     tr.append(cell('td',num(record?.max),'temp-max day-start'),cell('td',num(record?.min)+(tfMode&&record?.min_source==='observation'?' (관측)':tfMode&&record?.min_source==='previous_land_forecast'?' (전일 17시)':tfMode&&record?.issue_am!==record?.issue_pm?' ('+record.issue_am.slice(8)+'시)':''),'temp-min'));
      const daily=record?.weather_resolution==='day'||(!record?.weather_resolution&&record?.source==='mid'&&dates.indexOf(date)>=8);
      for(const period of (daily?[0]:[0,1])){
       const text=record?.weather?.[period]||'',td=cell('td',text||'—','weather-text');
@@ -565,11 +565,11 @@ async function loadCityForecast(day,version,token){
   }
   host.replaceChildren(...tables);
   const issue=v=>/^\d{10}$/.test(v||'')?`${v.slice(4,6)}/${v.slice(6,8)} ${v.slice(8,10)}시`:'미기록';
-  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기 ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
+  meta.textContent=tfMode?`${slotLabel(day)} 생산 기준 · 단기(육상) ${(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')} / 중기 ${issue(data.mid_issue_kst)} 발표 · 생산 ${data.generated_kst?.slice(11,16)||'미기록'} · 단위 ℃`:`${data.date} 07시 기준 · 단기 ${issue(data.short_issue_kst)} / 중기 ${issue(data.mid_issue_kst)} 발표 · 단위 ℃`;
   if(tfMode){
     if(data.minimum_note)meta.textContent+=' · '+data.minimum_note;
     const caption=el('tfForecastCaption');
-    if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산 · 단기 '+(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')+' / 중기 '+issue(data.mid_issue_kst)+(data.minimum_note?' · '+data.minimum_note:'');
+    if(caption)caption.textContent=slotLabel(day)+' 생산 · 단기(육상) '+(data.short_issues_kst||[data.short_issue_kst]).map(issue).join('·')+' / 중기 '+issue(data.mid_issue_kst)+(data.minimum_note?' · '+data.minimum_note:'');
   }
   el('cityForecastWeights').textContent=cities.map(c=>c+' '+(Number.isFinite(data.weights?.[c])?(data.weights[c]*100).toFixed(2)+'%':'미기록')).join(' · ')+' · 도시별 최고·최저에 각각 적용';
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
@@ -581,7 +581,7 @@ async function show(){
   const caption=el('tfForecastCaption');if(caption)caption.textContent=slotLabel(day)+' 예보값으로 생산';
   const now=new Date(),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',hourCycle:'h23'}).format(now));
   const monday=new Date(Date.parse(format(today)+'T00:00:00Z')).getUTCDay()===1;
-  if(monday&&hour>=8&&day===today+'05'&&!index.dates.includes(today+'08'))el('status').textContent+=' · 08시 예보 반영 대기 (05시 자료 우선 표출)';
+  if(monday&&hour>=8&&day===today+'05'&&!index.dates.includes(today+'08'))el('status').textContent+=' · 08시 생산본 (05시 육상예보·07시 관측 최저) 대기';
  }
  const version=encodeURIComponent(index.updated_kst||'two-page-icons-1');loadCityForecast(day,version,token);for(const n of (tfMode?[2]:[1,2])){el('page'+n).src=window.ENERGY_PREVIEW?.images?.[`${reportRoot}/${day}/0${n}.webp`]||`${reportRoot}/${day}/0${n}.webp?v=${version}`;el('save'+n).hidden=false;}el('report').hidden=false;el('print').disabled=false;
  await Promise.all(Object.values(editors).map(ed=>ed.load(day,version,token)));if(token===loadToken)await window.energyShared?.load();if(token===loadToken){refreshControls();for(const ed of Object.values(editors)){el('figure'+ed.page).classList.add('report-preview-only');ed.node('palettePanel').hidden=true;ed.node('imageSettings').hidden=true;}if(window.ENERGY_PREVIEW&&!tfMode){el('status').textContent='검토용 시안 · 2026-11-04 저장 자료 · 편집 내용은 운영 페이지에 반영되지 않습니다.';editors[1].node('edit').click();}}

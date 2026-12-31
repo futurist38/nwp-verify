@@ -110,6 +110,10 @@ def merge_file(path, base, local, remote):
         return remote
     if path.endswith('.csv') and Path(path).parts[1] in KEYS:
         return merge_csv(path, base, local, remote)
+    if path.startswith('verification/landfcst/'):
+        # An already published official land issue is immutable: never splice
+        # concurrently acquired forecast periods/cities.
+        return remote
     if path.endswith('.json'):
         read = lambda data: json.loads(data.decode('utf-8-sig')) if data else {}
         result = merge_value(read(base), read(local), read(remote))

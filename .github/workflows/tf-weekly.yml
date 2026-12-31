@@ -21,10 +21,12 @@ on:
     paths:
       - .github/workflows/tf-weekly.yml
       - energy_runtime/tf_weekly.py
+      - energy_runtime/energy_data.py
       - energy_runtime/tf_calendar.py
   pull_request:
     paths:
       - energy_runtime/tf_weekly.py
+      - energy_runtime/energy_data.py
       - energy_runtime/tf_calendar.py
       - scheduler/kr_holidays.json
       - energy_runtime/test_tf_weekly.py
@@ -149,18 +151,11 @@ jobs:
             exit 0
           fi
           if [ "${TF_SLOT:8:2}" = 05 ]; then
-            # The 05 land issue never carries the same-day minimum, so the Monday 05
-            # report needs the 07 daily report. The 07:10/07:40 runs start together with
-            # that report, so give it a few minutes; otherwise exit cleanly. Later runs
-            # retry, and the 08 run fails loudly if it is still missing.
-            if [ "$(date +%H)" = 07 ]; then
-              for _ in $(seq 12); do
-                git cat-file -e "FETCH_HEAD:energy/${TF_SLOT:0:8}/report.json" 2>/dev/null && break
-                sleep 30
-                git fetch --depth=1 origin site-data
-              done
+            # Produce the real 05 slot first using the previous 17 land minimum.
+            # A late recovery from the validated 07 report is still available.
+            if ! python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish; then
+              ensure_monday_05 || [ $? -eq 3 ]
             fi
-            ensure_monday_05 || [ $? -eq 3 ]
           else
             python energy_runtime/tf_weekly.py --slot "$TF_SLOT" --publish
           fi

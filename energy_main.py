@@ -25,6 +25,7 @@ from statistics import median
 
 from config import BASE_DIR, CITIES, VERIF_DIR
 from energy_runtime.mid_cycle import scheduled_issue
+from energy_runtime.energy_data import load_land_archive, land_day, land_issue_valid, weighted as official_weighted
 
 KST = dt.timezone(dt.timedelta(hours=9))
 SCHEMA_VERSION = 1
@@ -598,8 +599,9 @@ def load_normals_pair(verif_dir: Path, target_iso_dates: list[str]) -> tuple[dic
                             daily_csv_108[f"{mmdd[:2]}-{mmdd[2:]}"] = (tmin, tmax)
 
     def round_band(band: dict) -> dict:
+        # Preserve raw boundaries for consistent anomaly/normal classification. UI formats to 0.1°C.
         return {
-            k: {m: round_half_up_1(finite_num(v)) for m, v in band[k].items()}
+            k: {m: finite_num(v) for m, v in band[k].items()}
             for k in ("min", "max")
             if isinstance(band.get(k), dict)
         }
@@ -671,7 +673,7 @@ def load_recent_obs(verif_dir: Path, days: list[dt.date]) -> dict[int, dict[str,
 
 # ── 4. 10일 예보 스냅샷 조립 (금일 + D-1/D-2/D-3 · 8대도시 + 제주) ──────────
 def _load_fc_archive(site_dir: Path, verif_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
-    """저장된 forecast_compare 단기·중기 문서를 모두 읽는다 (배포본 + verification 병합)."""
+    """Load official land issues only, together with official medium-range archives."""
     shorts: dict[str, dict] = {}
     mids: dict[str, dict] = {}
     folders = [verif_dir / "forecast_compare", site_dir / "forecast_compare" / "issues"]
@@ -686,10 +688,33 @@ def _load_fc_archive(site_dir: Path, verif_dir: Path) -> tuple[dict[str, dict], 
             kind = doc.get("kind")
             if not re.fullmatch(r"\d{10}", issue):
                 continue
-            if kind == "short":
-                shorts[issue] = doc
-            elif kind == "mid" and scheduled_issue(issue):
+            if kind == "mid" and scheduled_issue(issue):
                 mids[issue] = doc
+    for fp in (verif_dir / "landfcst").glob("??????????.json"):
+        issue=fp.stem
+        cities=load_land_archive(verif_dir,issue)
+        if cities is not None:
+            shorts[issue]=cities
+    # Rebuild the medium-range entries from the raw official products. The
+    # comparison tab normalizes labels for its own UI; daily reports use the
+    # exact KMA wording and the same temperature/region mapping as 07.
+    from forecast_compare import normalize_mid, CITY_REGIONS
+    for fp in (verif_dir / "midland").glob("??????????.json"):
+        issue=fp.stem
+        if not scheduled_issue(issue):continue
+        raw=_read_json(fp)
+        temps=_read_json(verif_dir / "midfcst" / fp.name)
+        if not isinstance(raw,dict) or not isinstance(temps,dict):continue
+        doc=normalize_mid(issue,temps,raw)
+        issued=dt.datetime.strptime(issue,"%Y%m%d%H").date()
+        for city, days in doc["cities"].items():
+            region=raw.get(CITY_REGIONS[city],{})
+            for ymd, rec in days.items():
+                lead=(dt.datetime.strptime(ymd,"%Y%m%d").date()-issued).days
+                for field,suffix in (("wx_am","Am"),("wx_pm","Pm"),("wx_day","")):
+                    label=region.get(f"wf{lead}{suffix}")
+                    if isinstance(label,str) and label.strip():rec[field]={"label":label}
+        mids[issue]=doc
     return shorts, mids
 
 
@@ -737,198 +762,124 @@ def build_report_snapshot(
     mids: dict[str, dict],
     obs: dict[int, dict[str, dict[str, float | None]]],
 ) -> dict | None:
-    """기준일(ref_day)의 10일 예보 스냅샷(8대도시 + 제주)을 실제 보관 자료로 조립한다.
-
-    · 과거 기준일(D-1, D-2, D-3): 해당일 07시 보고서(05시 단기 + 전일 18시 중기) 기준 고정.
-      따라서 금일 아침(07시)에도 전일 대비 단기·중기 변동이 모두 공정하게 산출된다.
-    · 금일(today): 07시 보고서(있을 때)를 기저로 삼고, 당일 신규 단기(11/17시)·중기(18시)가
-      도착하면 이미 지나간 당일 아침 최저·오전 개황을 보존한 채 최신 발표분으로 갱신한다.
+    """Daily official land + medium-range, preserving the immutable 07 baseline.
+    Select one complete eight-city issue per forecast date, never a grid product.
+    The latest evening medium-range starts at D+5; retain the previous D+4.
     """
     ref_ymd = ref_day.strftime("%Y%m%d")
-    target_days = [ref_day + dt.timedelta(days=k) for k in range(10)]
-
-    short_keys = sorted(shorts)
-    mid_keys = sorted(mids)
-
-    morning_cutoff = ref_ymd + "08"
-    morning_shorts = [k for k in short_keys if k <= morning_cutoff]
-    prev_eve_shorts = [k for k in short_keys if k < ref_ymd + "00"]
-    morning_mids = [k for k in mid_keys if k <= morning_cutoff]
-
-    morning_short_key = morning_shorts[-1] if morning_shorts else None
-    prev_eve_short_key = prev_eve_shorts[-1] if prev_eve_shorts else None
-    morning_mid_key = morning_mids[-1] if morning_mids else None
-
-    latest_short_key = morning_short_key
-    latest_mid_key = morning_mid_key
-    if is_today:
-        cand_s = [k for k in short_keys if k <= now_ymdh]
-        cand_m = [k for k in mid_keys if k <= now_ymdh]
-        if cand_s:
-            latest_short_key = cand_s[-1]
-        if cand_m:
-            latest_mid_key = cand_m[-1]
-
-    # 07시 공식 에너지기상 report.json 확인 (site-data 복원본 또는 로컬 energy_reports)
-    energy_rep = (
-        _read_json(site_dir / "energy" / ref_ymd / "report.json")
-        or _read_json(Path(BASE_DIR) / "energy_reports" / ref_ymd / "report.json")
-    )
-
-    seeded_by_iso: dict[str, dict] = {}
-    used_short = morning_short_key
-    used_mid = morning_mid_key
-    has_07_report = False
-
-    if isinstance(energy_rep, dict):
-        table = energy_rep.get("forecast_table") or energy_rep.get("forecast") or []
-        if isinstance(table, list) and table:
-            has_07_report = True
-            used_short = str(energy_rep.get("short_issue_kst") or used_short or "")
-            used_mid = str(energy_rep.get("mid_issue_kst") or used_mid or "")
-            for item in table:
-                if not isinstance(item, dict) or not item.get("date"):
-                    continue
-                iso = str(item["date"])
-                c_map = {}
-                day_only = False
-                for city, crec in (item.get("cities") or {}).items():
-                    if city not in CITY_ORDER or not isinstance(crec, dict):
-                        continue
-                    wx_list = crec.get("weather") or []
-                    w0 = str(wx_list[0]).strip() if len(wx_list) >= 1 and wx_list[0] else ""
-                    w1 = str(wx_list[1]).strip() if len(wx_list) >= 2 and wx_list[1] else w0
-                    if crec.get("weather_resolution") == "day":
-                        day_only = True
-                    c_map[city] = {
-                        "min": round_half_up_1(finite_num(crec.get("min"), -60.0, 60.0)),
-                        "max": round_half_up_1(finite_num(crec.get("max"), -60.0, 60.0)),
-                        "wx": [w0, w1] if (w0 or w1) else None,
-                    }
-                seeded_by_iso[iso] = {"cities": c_map, "day_only": day_only}
-
-    rows = []
-    for idx, t_day in enumerate(target_days):
-        iso = t_day.isoformat()
-        ymd = t_day.strftime("%Y%m%d")
-        seed = seeded_by_iso.get(iso, {"cities": {}, "day_only": False})
-        cities_out: dict[str, dict] = {}
-        day_only_flag = bool(seed.get("day_only"))
-
-        for city in MAP_CITIES:
-            cur = dict(seed["cities"].get(city, {})) if city in seed["cities"] else {"min": None, "max": None, "wx": None}
-
-            # 1) 시드가 없거나 제주(report.json 미포함)인 경우: 아침 기준 단기 + 중기로 채움
-            if cur.get("min") is None or cur.get("max") is None or not cur.get("wx"):
-                s_rec = _extract_fc_city_day(shorts.get(morning_short_key or ""), city, ymd)
-                p_rec = _extract_fc_city_day(shorts.get(prev_eve_short_key or ""), city, ymd) if idx == 0 else None
-                m_rec = _extract_fc_city_day(mids.get(morning_mid_key or ""), city, ymd)
-
-                # 단기 유효 범위(D+0..D+3)는 단기 우선, 그 밖(D+4..D+9)은 중기 사용
-                if idx <= 3 and (s_rec or p_rec):
-                    lo = cur.get("min")
-                    if lo is None:
-                        lo = s_rec["min"] if (s_rec and s_rec["min"] is not None) else None
-                    if lo is None and idx == 0:
-                        lo = _morning_obs_min(obs, city, ymd)
-                    if lo is None and p_rec and p_rec["min"] is not None:
-                        lo = p_rec["min"]
-
-                    hi = cur.get("max")
-                    if hi is None:
-                        hi = s_rec["max"] if (s_rec and s_rec["max"] is not None) else (p_rec["max"] if p_rec else None)
-
-                    wx = cur.get("wx")
-                    if not wx:
-                        w_am = (s_rec and s_rec["wx_am"]) or (p_rec and p_rec["wx_am"]) or (s_rec and s_rec["wx_pm"])
-                        w_pm = (s_rec and s_rec["wx_pm"]) or (p_rec and p_rec["wx_pm"]) or w_am
-                        if w_am or w_pm:
-                            wx = [w_am or w_pm, w_pm or w_am]
-                    cur = {"min": lo, "max": hi, "wx": wx}
-                elif m_rec:
-                    lo = cur.get("min") if cur.get("min") is not None else m_rec["min"]
-                    hi = cur.get("max") if cur.get("max") is not None else m_rec["max"]
-                    wx = cur.get("wx")
-                    if not wx:
-                        if m_rec["wx_am"] or m_rec["wx_pm"]:
-                            w_am = m_rec["wx_am"] or m_rec["wx_pm"]
-                            w_pm = m_rec["wx_pm"] or m_rec["wx_am"]
-                            wx = [w_am, w_pm]
-                        elif m_rec["wx_day"]:
-                            wx = [m_rec["wx_day"], m_rec["wx_day"]]
-                            day_only_flag = True
-                    cur = {"min": lo, "max": hi, "wx": wx}
-
-            # 2) 금일(today) 한정: 당일 11시·17시 단기 또는 18시 중기 신규 발표가 있으면 비결측 항목만 최신화
-            if is_today:
-                if latest_short_key and latest_short_key != morning_short_key:
-                    ls = _extract_fc_city_day(shorts.get(latest_short_key), city, ymd)
-                    if ls and (ls["min"] is not None or ls["max"] is not None or ls["wx_am"] or ls["wx_pm"]):
-                        used_short = latest_short_key
-                        if ls["min"] is not None:
-                            cur["min"] = ls["min"]
-                        if ls["max"] is not None:
-                            cur["max"] = ls["max"]
-                        old_wx = cur.get("wx") or [None, None]
-                        w_am = ls["wx_am"] or old_wx[0] or ls["wx_pm"]
-                        w_pm = ls["wx_pm"] or old_wx[1] or w_am
-                        if w_am or w_pm:
-                            cur["wx"] = [w_am or w_pm, w_pm or w_am]
-                            day_only_flag = False
-
-                if latest_mid_key and latest_mid_key != morning_mid_key:
-                    # 최신 단기에 해당 날짜 기온이 없을 때만 최신 중기 적용 (단기↔중기 경계 보호)
-                    ls_check = _extract_fc_city_day(shorts.get(latest_short_key or ""), city, ymd)
-                    has_short_temp = bool(ls_check and (ls_check["min"] is not None or ls_check["max"] is not None))
-                    if idx >= 4 and not has_short_temp:
-                        lm = _extract_fc_city_day(mids.get(latest_mid_key), city, ymd)
-                        if lm and (lm["min"] is not None or lm["max"] is not None):
-                            used_mid = latest_mid_key
-                            if lm["min"] is not None:
-                                cur["min"] = lm["min"]
-                            if lm["max"] is not None:
-                                cur["max"] = lm["max"]
-                            if lm["wx_am"] or lm["wx_pm"]:
-                                w_am = lm["wx_am"] or lm["wx_pm"]
-                                w_pm = lm["wx_pm"] or lm["wx_am"]
-                                cur["wx"] = [w_am, w_pm]
-                                day_only_flag = False
-                            elif lm["wx_day"]:
-                                cur["wx"] = [lm["wx_day"], lm["wx_day"]]
-                                day_only_flag = True
-
-            if cur.get("min") is not None or cur.get("max") is not None or cur.get("wx"):
-                cities_out[city] = {
-                    "min": cur.get("min"),
-                    "max": cur.get("max"),
-                    "wx": cur.get("wx") or ["", ""],
-                }
-
-        w_min = weighted_8city_1({c: cities_out.get(c, {}).get("min") for c in CITY_ORDER})
-        w_max = weighted_8city_1({c: cities_out.get(c, {}).get("max") for c in CITY_ORDER})
-        if w_min is None and w_max is None and not cities_out:
-            continue
-
-        row_obj = {
-            "date": iso,
-            "min": w_min,
-            "max": w_max,
-            "cities": cities_out,
-        }
-        if day_only_flag:
-            row_obj["display_only_day_wx"] = True
-        rows.append(row_obj)
-
-    if not rows:
-        return None
-
-    return {
-        "date": ref_day.isoformat(),
-        "short_issue": used_short or "",
-        "mid_issue": used_mid or "",
-        "has_07_report": has_07_report,
-        "rows": rows,
-    }
+    cutoff=now_ymdh if is_today else ref_ymd+"05"
+    short_keys=sorted((k for k in shorts if land_issue_valid(k) and k<=cutoff),reverse=True)
+    mid_keys=sorted((k for k in mids if k<=cutoff),reverse=True)
+    energy_rep=(_read_json(site_dir/"energy"/ref_ymd/"report.json")
+                or _read_json(Path(BASE_DIR)/"energy_reports"/ref_ymd/"report.json"))
+    has_07_report=isinstance(energy_rep,dict) and bool(energy_rep.get("forecast_table") or energy_rep.get("forecast"))
+    seeds={r["date"]:r for r in (energy_rep.get("forecast_table") or energy_rep.get("forecast") or [])} if has_07_report else {}
+    seed_short=energy_rep.get("short_issue_kst","") if has_07_report else ""
+    seed_mid=energy_rep.get("mid_issue_kst","") if has_07_report else ""
+    used_short=set();used_mid=set()
+    rows=[]
+    def seed_city(seed,city):
+        item=seed.get("cities",{}).get(city,{})
+        weather=item.get("weather") or []
+        return {"min":item.get("min"),"max":item.get("max"),"wx":list(weather[:2]) if len(weather)>=2 else [None,None],
+                "min_source":item.get("min_source"),"min_issue":item.get("min_issue")}
+    def complete(items):
+        return all(items.get(c,{}).get("min") is not None and items.get(c,{}).get("max") is not None
+                   and all(items.get(c,{}).get("wx") or [None]) for c in CITY_ORDER)
+    for idx in range(10):
+        date=ref_day+dt.timedelta(days=idx);iso=date.isoformat();ymd=date.strftime("%Y%m%d")
+        # The 17 KST land issue actually extends to D+4 (verified against KMA).
+        # Only prefer it when the complete issue has been received.
+        source="land" if idx<=3 or (idx==4 and is_today and ref_ymd+"17" in short_keys) else "mid"
+        seed=seeds.get(iso,{})
+        seed_issue=seed_short if source=="land" else seed_mid
+        if idx==4 and source=="land":seed={}
+        seed_items={c:seed_city(seed,c) for c in MAP_CITIES}
+        chosen=None;chosen_issue="";day_only=False;morning_issue=""
+        if source=="land":
+            # Historic rows preserve the official 07 edition; the archive can
+            # supplement missing cities. Current rows only use equal/newer issues.
+            keys=[k for k in short_keys if k[:8]>= (ref_day-dt.timedelta(days=1)).strftime("%Y%m%d")]
+            if idx==0:
+                # Freeze the verified morning minimum and AM weather on later releases.
+                prior=[k for k in keys if k<=ref_ymd+"05"]
+                baseline=next((k for k in prior if k.startswith(ref_ymd)),None)
+                yesterday=next((k for k in prior if k<ref_ymd+"00"),None)
+                morning_issue=seed_short or baseline or yesterday or ""
+                for key in keys:
+                    items={}
+                    for c in MAP_CITIES:
+                        sc=seed_items[c]
+                        current=land_day(shorts[key],c,iso,key)
+                        base=land_day(shorts.get(baseline,{}),c,iso,baseline)
+                        prev=land_day(shorts.get(yesterday,{}),c,iso,yesterday)
+                        lo=sc["min"] if sc["min"] is not None else base["min"]
+                        min_source="observation" if sc["min"] is not None else "land_forecast"
+                        min_issue=seed_short if sc["min"] is not None else baseline
+                        if lo is None:
+                            lo=prev["min"];min_issue=yesterday
+                        am=sc["wx"][0] or base["weather"][0] or prev["weather"][0]
+                        hi=current["max"];hi_issue=key
+                        pm=current["weather"][1];pm_issue=key
+                        # 17 has a new afternoon weather description but no
+                        # daytime maximum. Carry the latest nonmissing maximum.
+                        for older in keys:
+                            if older>=key or (seed_short and older<seed_short):continue
+                            earlier=land_day(shorts[older],c,iso,older)
+                            if hi is None and earlier["max"] is not None:hi=earlier["max"];hi_issue=older
+                            if not pm and earlier["weather"][1]:pm=earlier["weather"][1];pm_issue=older
+                        if hi is None and sc["max"] is not None:hi=sc["max"];hi_issue=seed_short
+                        if not pm and sc["wx"][1]:pm=sc["wx"][1];pm_issue=seed_short
+                        if key==seed_short and sc["max"] is not None:hi=sc["max"];hi_issue=seed_short;pm=sc["wx"][1];pm_issue=seed_short
+                        items[c]={"min":lo,"max":hi,"wx":[am,pm],"min_source":min_source,"min_issue":min_issue,
+                                  "max_issue":hi_issue,"issue_am":morning_issue,"issue_pm":pm_issue}
+                    if complete(items) and (not seed_issue or key>=seed_issue):
+                        chosen=items;chosen_issue=key;break
+            else:
+                for key in keys:
+                    if seed_issue and key<seed_issue:continue
+                    items={}
+                    for c in MAP_CITIES:
+                        item=land_day(shorts[key],c,iso,key)
+                        items[c]={"min":item["min"],"max":item["max"],"wx":item["weather"],"issue_am":key,"issue_pm":key}
+                    if complete(items):
+                        chosen=items;chosen_issue=key;break
+        else:
+            # Only complete medium-range rows are eligible. Older issue remains
+            # the D+4 source after the 18h cycle; there is no D+4 interpolation.
+            for key in mid_keys:
+                if seed_issue and key<seed_issue:continue
+                items={};only=False
+                for c in MAP_CITIES:
+                    rec=_extract_fc_city_day(mids[key],c,ymd)
+                    if not rec:continue
+                    am,pm=rec["wx_am"],rec["wx_pm"]
+                    if not am and not pm and rec["wx_day"]:
+                        am=pm=rec["wx_day"];only=True
+                    items[c]={"min":rec["min"],"max":rec["max"],"wx":[am,pm],"issue_am":key,"issue_pm":key}
+                if complete(items):
+                    chosen=items;chosen_issue=key;day_only=only;break
+        if complete(seed_items) and (chosen is None or chosen_issue<=seed_issue):
+            # Preserve exact published 07 weather labels, with optional Jeju
+            # from the same issue only (never substitute a grid forecast).
+            extra=(chosen or {}).get("제주") if chosen_issue==seed_issue else None
+            chosen={c:{**seed_items[c],"issue_am":seed_issue,"issue_pm":seed_issue} for c in CITY_ORDER}
+            if extra:chosen["제주"]=extra
+            chosen_issue=seed_issue
+            day_only=any(x.get("weather_resolution")=="day" for x in seed.get("cities",{}).values())
+        if not chosen:continue
+        if source=="land":used_short.add(chosen_issue)
+        else:used_mid.add(chosen_issue)
+        cities={c:v for c,v in chosen.items() if v.get("min") is not None or v.get("max") is not None or any(v.get("wx",[]))}
+        row={"date":iso,"min":official_weighted({c:cities[c]["min"] for c in CITY_ORDER}),
+             "max":official_weighted({c:cities[c]["max"] for c in CITY_ORDER}),
+             "cities":cities,"source":source,"issue":chosen_issue}
+        if idx==0 and morning_issue:row["morning_issue"]=morning_issue
+        if day_only:row["display_only_day_wx"]=True
+        rows.append(row)
+    if not rows:return None
+    return {"date":ref_day.isoformat(),"short_issue":max(used_short,default=""),"mid_issue":max(used_mid,default=""),
+            "short_product":"land","has_07_report":has_07_report,"rows":rows}
 
 
 # ── 5. 풍력 5대 권역·9대 단지 집적권 단기예보(WSD·VEC) 수집 및 요약 ─────────

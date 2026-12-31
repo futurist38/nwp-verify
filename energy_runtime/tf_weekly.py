@@ -3,7 +3,7 @@ import argparse, base64, datetime as dt, io, json, os, subprocess, sys, tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from energy_data import KST, WEIGHTS, REGIONS, parse_short, request, weighted, number, mid_temperatures, mid_weather, latest_issue
+from energy_data import KST, WEIGHTS, REGIONS, weighted, number, mid_temperatures, mid_weather, latest_issue, short_data as official_short_data, land_day, official_row
 from build_energy import state_from
 from tf_calendar import next_week_issue_day
 from energy_layout import ASSETS, ROOT, Image, ImageDraw, font, group, tokens, smoothline, PchipInterpolator, np, RED, BLUE, GOLD
@@ -16,47 +16,7 @@ def target_dates(day):
     return [start+dt.timedelta(days=i) for i in range(5)]
 
 def short_data(issue):
-    return parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
-
-# City's ASOS grid, matching the existing vilage_d1 collection.
-GRID={'서울':(60,127),'인천':(54,125),'수원':(60,120),'원주':(77,122),'대전':(67,100),'대구':(89,90),'광주':(58,74),'부산':(98,76)}
-def grid_periods(items):
-    out={}
-    for day in sorted({k[:8] for k in items['SKY']}):
-        date=dt.datetime.strptime(day,'%Y%m%d').date().isoformat()
-        for period,cat in [('am','TMN'),('pm','TMX')]:
-            keys=[k for k in items['SKY'] if k.startswith(day) and (int(k[-2:])<12)==(period=='am') and k in items['PTY']]
-            temps=[v for k,v in items[cat].items() if k.startswith(day) and -80<=v<=65]
-            if not keys or not temps:continue
-            sky=Counter(int(items['SKY'][k]) for k in keys).most_common(1)[0][0]
-            texts={1:'맑음',3:'구름많음',4:'흐림'}
-            if sky not in texts:continue
-            precip={int(items['PTY'][k]) for k in keys}
-            if not precip.issubset({0,1,2,3,4,5,6,7}):continue
-            rain=bool(precip&{1,2,4,5,6});snow=bool(precip&{2,3,4,6,7})
-            suffix=' 눈비' if rain and snow else ' 눈' if snow else ' 비' if rain else ''
-            out.setdefault(date,{})[period]={'temperature':temps[0],'weather':texts[sky]+suffix}
-    return out
-
-def grid_city(city,issue):
-    nx,ny=GRID[city];cats=('TMN','TMX','SKY','PTY');items={c:{} for c in cats};page=1;seen=0
-    while True:
-        data=json.loads(request('/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst',
-            {'pageNo':page,'numOfRows':1300,'dataType':'JSON','base_date':issue[:8],'base_time':issue[8:]+'00','nx':nx,'ny':ny}))['response']
-        if str(data['header']['resultCode'])!='00':raise ValueError(f'grid issue not available {issue} {city}')
-        body=data['body'];batch=body['items']['item']
-        for item in batch:
-            if item['baseDate']+item['baseTime'][:2]!=issue:raise ValueError('unexpected grid issue')
-            cat=item['category']
-            if cat in items:
-                try:items[cat][item['fcstDate']+item['fcstTime'][:2]]=float(item['fcstValue'])
-                except (TypeError,ValueError):pass
-        seen+=len(batch)
-        if seen>=int(body.get('totalCount',seen)):break
-        if not batch or page>=20:raise ValueError('incomplete grid response')
-        page+=1
-    if not items['SKY'] or not items['PTY']:raise ValueError('empty grid issue')
-    return city,grid_periods(items)
+    return official_short_data(issue)
 
 def collect(slot,daily=None):
     stamp=dt.datetime.strptime(slot,'%Y%m%d%H').replace(tzinfo=KST)
@@ -64,66 +24,46 @@ def collect(slot,daily=None):
         raise ValueError('not a supported TF issuance')
     dates=target_dates(stamp.date())
     issued=latest_issue(stamp);mid_issue=issued.strftime('%Y%m%d%H')
-    # 05/11 land forecasts and 08/14 village forecasts are different products.
     land_issue=slot[:8]+('11' if stamp.hour==14 else '05')
-    archived=None
-    if stamp.weekday()==0 and daily is not None:
-        # Exact 05 forecast already acquired by daily pipeline; reuse rather
-        # than calling the same endpoint again. Observed minimum is tagged.
-        archived=recover_daily_05(land_issue,daily)
-        land={c:{} for c in CITIES}
-        for row in archived['forecast'][:4]:
-            for c,item in row['cities'].items():
-                land[c][row['date']]={'am':{'temperature':item['min'],'weather':item['weather'][0],'min_source':item.get('min_source')},'pm':{'temperature':item['max'],'weather':item['weather'][1]}}
-    # 휴일로 앞당긴 날은 다음 주가 모두 4일 이후라 중기예보만 쓴다.
+    # At 08 the validated daily report supplies the same 05 forecast and 00–07 minimum.
+    if stamp.hour==8:
+        if daily is None: raise ValueError('08 TF requires validated 07 daily report')
+        data=recover_daily_05(land_issue,daily)
+        data.update(slot=slot,publication_kst=stamp.isoformat(),generated_kst=dt.datetime.now(KST).isoformat(timespec='seconds'))
+        return data
     needs_short=(dates[0]-stamp.date()).days<=3
-    if archived is None:land=short_data(land_issue) if needs_short else {c:{} for c in CITIES}
-    if needs_short and not all(land[c] for c in CITIES):raise ValueError(f'land issue {land_issue} incomplete')
-    grid={}
-    if needs_short and stamp.hour in (8,14):
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            grid=dict(pool.map(lambda city:grid_city(city,slot),CITIES))
-        print(f'Grid issue {slot} received for {len(grid)} cities',flush=True)
-    if archived is not None and archived["mid_issue_kst"]==mid_issue:
-        archived_mid={r["date"]:r["cities"] for r in archived["forecast"] if all(c["source"]=="mid" for c in r["cities"].values())}
-    else:
-        archived_mid={}
-        mid=mid_temperatures(issued)
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
-    rows=[];used=set();earlier=None
+    land=short_data(land_issue) if needs_short else {}
+    prev_issue=(stamp.date()-dt.timedelta(days=1)).strftime('%Y%m%d')+'17'
+    prev=short_data(prev_issue) if stamp.hour==5 else {}
+    mid=mid_temperatures(issued)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        weather=dict(pool.map(lambda r:mid_weather(r,issued),sorted(set(REGIONS.values()))))
+    rows=[];used=set()
     for date in dates:
         ds=date.isoformat();lead=(date-issued.date()).days;use_short=(date-stamp.date()).days<=3;cities={}
         for c in CITIES:
             if use_short:
-                values=[];texts=[];sources=[];kinds=[];observed_min=False
-                for period in ('am','pm'):
-                    item=grid.get(c,{}).get(ds,{}).get(period,{})
-                    if item.get('temperature') is not None and item.get('weather'):
-                        source=slot;kind='grid'
-                    else:
-                        item=land[c].get(ds,{}).get(period,{});source=land_issue;kind='land'
-                        if stamp.hour==14 and (item.get('temperature') is None or not item.get('weather')):
-                            if earlier is None:earlier=short_data(slot[:8]+'05')
-                            item=earlier[c].get(ds,{}).get(period,{});source=slot[:8]+'05'
-                    if period=='am' and item.get('min_source')=='observation':observed_min=True
-                    values.append(item.get('temperature'));texts.append(item.get('weather'));sources.append(source);kinds.append(kind)
-                lo,hi=values;resolution='half_day';used.update(sources)
-            elif ds in archived_mid:
-                item=archived_mid[ds][c];lo,hi=item['min'],item['max'];texts=item['weather']
-                sources=[mid_issue,mid_issue];kinds=['mid','mid'];resolution=item.get('weather_resolution','half_day')
+                item=land_day(land,c,ds,land_issue)
+                if stamp.hour==5 and date==stamp.date() and item['min'] is None:
+                    earlier=land_day(prev,c,ds,prev_issue)
+                    item.update(min=earlier['min'],min_source='previous_land_forecast',min_issue=prev_issue)
+                    if not item['weather'][0]:
+                        item['weather'][0]=earlier['weather'][0]
+                        item['issue_am']=prev_issue
+                used.add(land_issue)
             else:
-                item=mid[c].get(ds,{});lo,hi=item.get('min'),item.get('max')
-                w=weather[REGIONS[c]];texts=[w.get(f'wf{lead}{p}',w.get(f'wf{lead}')) for p in ('Am','Pm')]
-                sources=[mid_issue,mid_issue];kinds=['mid','mid'];resolution='half_day' if all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day'
-            if lo is None or hi is None or not all(texts):raise ValueError(f'incomplete {c} {ds} ({sources})')
-            cities[c]={'min':lo,'max':hi,'weather':texts,'source':'short' if use_short else 'mid','weather_resolution':resolution,'issue_am':sources[0],'issue_pm':sources[1],'product_am':kinds[0],'product_pm':kinds[1]}
-            if use_short and observed_min:cities[c].update(min_source='observation',min_observation_period='00:00–07:00 KST')
-        rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
-    if stamp.hour==8 and slot not in used:raise ValueError('08 village issue has no usable TF values')
+                rec=mid[c].get(ds,{});w=weather[REGIONS[c]]
+                item={'min':rec.get('min'),'max':rec.get('max'),
+                      'weather':[w.get(f'wf{lead}{p}',w.get(f'wf{lead}')) for p in ('Am','Pm')],
+                      'source':'mid','weather_resolution':'half_day' if all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day',
+                      'issue_am':mid_issue,'issue_pm':mid_issue,'product_am':'mid','product_pm':'mid'}
+            if item['min'] is None or item['max'] is None or not all(item['weather']):
+                raise ValueError(f'incomplete {c} {ds} ({land_issue})')
+            cities[c]=item
+        rows.append(official_row(cities,ds,land_issue if use_short else mid_issue,'land' if use_short else 'mid'))
     normals=json.loads((ROOT/'energy_normals.json').read_text())
     print('TF short issues: '+(','.join(sorted(used)) or '없음(중기만 사용)'),flush=True)
-    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used,default=None),'short_issues_kst':sorted(used) or [None],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온 결측 지점은 00~07시 관측 최저기온 사용'} if any(c.get('min_source')=='observation' for r in rows for c in r['cities'].values()) else {})}
+    return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':max(used,default=None),'short_issues_kst':sorted(used) or [None],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':[normals[d.strftime('%m-%d')] for d in dates],'automatic_generation':True,**({'minimum_note':'당일 최저기온은 전일 17시 육상예보 잠정값 (08시본에서 관측 확정)'} if stamp.hour==5 else {})}
 
 def recover_daily_05(slot,daily):
     """Recover an exact Monday 05 issuance from the validated 07 daily report.
@@ -150,7 +90,7 @@ def recover_daily_05(slot,daily):
                     raise ValueError('unvalidated morning observation '+c)
                 record.update(min_source='observation',min_observation_period='00:00–07:00 KST')
             cities[c]=record
-        rows.append({'date':ds,'cities':cities,**{k:weighted({c:r[k] for c,r in cities.items()}) for k in ('min','max')}})
+        rows.append(official_row(cities,ds,slot if i<4 else mid_issue,'land' if i<4 else 'mid'))
     normals=daily['normals'][:5]
     if len(normals)!=5:raise ValueError('daily normals incomplete')
     return {'date':stamp.date().isoformat(),'slot':slot,'publication_kst':stamp.isoformat(),'generated_kst':dt.datetime.now(KST).isoformat(timespec='seconds'),'short_issue_kst':slot,'short_issues_kst':[slot],'mid_issue_kst':mid_issue,'forecast':rows,'forecast_table':rows,'weights':WEIGHTS,'normals':normals,'automatic_generation':True,'recovery_source':'daily_07','daily_source_generated_kst':daily.get('generated_kst'),'minimum_note':'당일 최저기온은 00~07시 관측 최저기온 사용'}
@@ -234,7 +174,7 @@ def render(data,dest):
         d.line((x,218,x+35,218),fill=color,width=6);d.ellipse((x+11,211,x+25,225),fill=color);label(x+44,218,s,28,'#444444','lm')
     vals=[r[k] for r in rows for k in ('min','max')]+[n[k][v] for n in norms for k in ('min','max') for v in ('upper','lower')]
     vmin=min(vals)-.3;vmax=max(vals)+.3
-    def yy(v):return 566-(v-vmin)/(vmax-vmin)*307
+    def yy(v):return 566-(v-vmin)/(vmax-vmin)*276
     grid=np.linspace(0,4,201);xx=[xs[0]+g*cw for g in grid]
     for k,color in [('max','#f1d9d9'),('min','#d9e4f0')]:
         top=PchipInterpolator(np.arange(5),[n[k]['upper'] for n in norms])(grid)
@@ -253,6 +193,19 @@ def render(data,dest):
         for cx,v in zip(xs,values):
             y=yy(v);d.ellipse((cx-10,y-10,cx+10,y+10),fill=color)
             label(cx,y+(-29 if k=='max' else 36),f'{v:.1f}',43,color if k=='max' else '#3daac2')
+    # A dedicated strip leaves room for the regional notes and curve labels.
+    # Use the same unrounded p10/p90 thresholds as the daily report.
+    flags=[]
+    for i,r in enumerate(rows):
+        cold=[k for k in ('min','max') if norms[i][k].get('p10') is not None and r[k]<norms[i][k]['p10']]
+        hot=[k for k in ('min','max') if norms[i][k].get('p90') is not None and r[k]>norms[i][k]['p90']]
+        for kinds,tone,caption in ((cold,BLUE,'이상저온'),(hot,RED,'이상고온')):
+            if not kinds:continue
+            flags.append({'date':r['date'],'type':caption,'variables':kinds})
+            suffix='(최저·최고)' if len(kinds)==2 else '(최저)' if kinds==['min'] else '(최고)'
+            x=xs[i]+(-80 if cold and hot and kinds is cold else 80 if cold and hot else 0)
+            label(x,244,caption+suffix,25 if not (cold and hot) else 20,tone)
+    data['anomalies']=flags
     dest.mkdir(parents=True,exist_ok=True)
     im.save(dest/'background2.webp',lossless=True)
     editor={'groups':groups,'boundaries':[],'panels':[],'texts':annotations,'labels':labels,'background':'background2.webp','width':W,'height':H,'group_bounds':{'x':x0,'y':63,'w':W-x0,'h':117},'revision':4,'palette':{p.stem:uri(p.read_bytes()) for p in (ASSETS/'icons').glob('*.png')}}
@@ -313,19 +266,20 @@ def main():
         render(data,dest)
         if args.publish:publish(dest,args.slot,replace=True)
         return
-    daily=None
-    if stamp.weekday()==0:
+    def find_daily():
         try:
             subprocess.run(['git','fetch','--depth=1','origin','site-data'],check=True)
             candidate=json.loads(subprocess.check_output(['git','show',f'FETCH_HEAD:energy/{args.slot[:8]}/report.json'],text=True,stderr=subprocess.DEVNULL))
             recover_daily_05(args.slot[:8]+'05',candidate)
-            daily=candidate
             print('Validated archived 05 land forecast available',flush=True)
+            return candidate
         except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
-            pass
-    # Village issuance is normally exposed around +15 min; keep trying during the live window.
+            return None
+    daily=None
+    # Official land issuance may be delayed; retry the exact issue, never substitute grid.
     attempts=12 if dt.datetime.now(KST)<stamp+dt.timedelta(minutes=25) else 5
     for attempt in range(attempts):
+        if stamp.hour==8 and daily is None:daily=find_daily()
         try:data=collect(args.slot,daily);break
         except (ValueError,OSError,KeyError,RuntimeError):
             if attempt+1==attempts:raise

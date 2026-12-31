@@ -16,6 +16,7 @@ dl/*
 verification/fcstdiff/*.tmp
 verification/vilage_d1/*.tmp
 verification/wind_clusters/*.tmp
+verification/landfcst/*.tmp
 verification/ppabtm/kpx_hourly*.csv
 verification/pv/*.csv
 
