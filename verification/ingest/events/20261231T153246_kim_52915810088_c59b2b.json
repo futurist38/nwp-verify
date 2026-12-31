@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim",
+  "label": "KIM",
+  "kind": "model",
+  "issue": "2026123100",
+  "started_kst": "2026-12-31T15:30:12+09:00",
+  "ended_kst": "2026-12-31T15:32:46+09:00",
+  "duration_s": 153.4,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "52915810088",
+  "run_attempt": "1"
+}
