@@ -5,7 +5,7 @@ const {chromium}=require('playwright');const {spawn,execFileSync}=require('node:
   for(let i=0;i<50;i++){try{await fetch('http://127.0.0.1:8765/energy/index.json');break;}catch{await new Promise(r=>setTimeout(r,100));}}
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL});const page=await browser.newPage({viewport:{width:1600,height:1100}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/energy-shared-ui.js*',route=>route.fulfill({body:'',contentType:'application/javascript'}));
-  // Entry gate: key verified by mocked Supabase; reloads reuse the stored, still-unlocked session.
+  // Keep mocked service calls isolated while testing the current role-based entry flow.
   let unlockedAt=null;
   await page.route('https://lfxajxconibunipejdjz.supabase.co/**',async route=>{
    const req=route.request(),path=new URL(req.url()).pathname,headers={'access-control-allow-origin':'*'};
@@ -16,8 +16,8 @@ const {chromium}=require('playwright');const {spawn,execFileSync}=require('node:
    if(path.endsWith('/energy_editors'))return reply(unlockedAt?[{unlocked_at:unlockedAt}]:[]);
    return reply({message:'unexpected'},500);
   });
-  await page.goto('http://127.0.0.1:8765/energy-weather.html');await page.waitForFunction(()=>!document.getElementById('energyGateKey').disabled);
-  await page.fill('#energyGateKey','test-only-edit-key');await page.click('#energyGateSubmit');
+  await page.goto('http://127.0.0.1:8765/energy-weather.html');await page.waitForFunction(()=>window.energyAccess && !document.getElementById('energyMain').hidden);
+  assert.equal(await page.locator('#energyGate').isVisible(),false);
   await page.waitForFunction(()=>!document.getElementById('edit').disabled);await page.click('#edit');
   assert.ok(await page.locator('#paletteGrid button').count()>10);
   await page.waitForFunction(()=>!editors[1].sourcesLoading);
