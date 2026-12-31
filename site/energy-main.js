@@ -765,15 +765,18 @@
   function krsiOutlook(bundle, rows, pvData) {
     const forecast = pvData?.krsi?.days;
     const capacity = pvData?.capacities_mw?.total || 42547.06;
+    const ppCap = pvData?.capacities_mw?.ppabtm || 30061.21;
+    const ppRatio = capacity > 0 ? ppCap / capacity : 0.70654;
     let streak = 0;
     return Array.from({length: 10}, (_, lead) => {
       const date = addIsoDays(bundle.today || rows[0].date, lead);
       const quant = lead < 5 && Array.isArray(forecast) && forecast.find(day => day?.date === date && finite(day.score));
       if (quant) {
         streak = quant.streak ?? (quant.rel_drop_pct >= 40 ? streak + 1 : 0);
-        const peak_gw = finite(quant.peak_gw) ? quant.peak_gw : (finite(quant.output_gw) ? round1(quant.output_gw * 1.12) : null);
-        const expected_peak_gw = finite(quant.expected_gw) ? round1(quant.expected_gw * 1.12) : null;
-        return {...quant, lead, streak, t: krsiTier(quant.score), prelim: false, peak_gw, expected_peak_gw};
+        const totalPeak = finite(quant.peak_gw) ? quant.peak_gw : (finite(quant.output_gw) ? round1(quant.output_gw * 1.12) : null);
+        const pp_peak_gw = finite(quant.ppabtm_peak_gw) ? quant.ppabtm_peak_gw : (finite(totalPeak) ? round1(totalPeak * ppRatio) : null);
+        const pp_expected_peak_gw = finite(quant.expected_gw) ? round1(quant.expected_gw * ppRatio * 1.12) : null;
+        return {...quant, lead, streak, t: krsiTier(quant.score), prelim: false, peak_gw: totalPeak, pp_peak_gw, pp_expected_peak_gw};
       }
       const row = rows.find(r => r.date === date);
       const sky = krsiSky(row);
@@ -790,6 +793,8 @@
       const output_gw = round1(Math.max(0, expected_gw - deficit));
       const expected_peak_gw = round1(expected_gw * 1.12);
       const peak_gw = round1(output_gw * 1.12);
+      const pp_expected_peak_gw = round1(ppCap / 1000 * (KRSI_EXPECTED_CF[month - 1] / 100) * 1.12);
+      const pp_peak_gw = round1(pp_expected_peak_gw * (1 - sky.drop / 100));
       const s = Math.min(40, 2 * deficit) + Math.min(20, sky.drop / 4);
       const demand = [12, 1, 2].includes(month) ? 15 - 1.5 * anomaly
         : [6, 7, 8].includes(month) ? 5 + 3 * anomaly : 10;
@@ -798,7 +803,7 @@
       const p = [0, 0, 8, 12, 15, 18][Math.min(5, streak)];
       const raw = Math.min(100, Math.round(s + d + p));
       const score = Math.min(raw, isWeekend ? 59 : lead >= 2 && streak < 2 ? 79 : 100);
-      return {date, lead, prelim: true, sky, score, t: krsiTier(score), streak, s, d, p, capped: score < raw, output_gw, expected_gw, deficit_gw: round1(deficit), peak_gw, expected_peak_gw};
+      return {date, lead, prelim: true, sky, score, t: krsiTier(score), streak, s, d, p, capped: score < raw, output_gw, expected_gw, deficit_gw: round1(deficit), peak_gw, expected_peak_gw, pp_peak_gw, pp_expected_peak_gw};
     });
   }
 
@@ -853,27 +858,27 @@
   function krsiPvChart(days) {
     const width = 1000, left = 36, step = (width - left - 8) / days.length;
     const top = 22, bottom = 128;
-    const maxGw = Math.max(25, ...days.flatMap(d => [d.peak_gw, d.expected_peak_gw].filter(finite)));
+    const maxGw = Math.max(18, ...days.flatMap(d => [d.pp_peak_gw, d.pp_expected_peak_gw].filter(finite)));
     const yTop = Math.ceil(maxGw / 5) * 5;
     const y = gw => bottom - Math.max(0, gw) * (bottom - top) / yTop;
     const barWidth = Math.min(step * 0.64, 48);
     let bg = "", bars = "", labels = "", expPts = [];
     days.forEach((day, i) => {
-      const {date, peak_gw, expected_peak_gw, peak_hour, prelim} = day;
+      const {date, pp_peak_gw, pp_expected_peak_gw, peak_hour, prelim} = day;
       const info = fmtDate(date);
       const x = left + step * (i + 0.5);
       if (info.isWeekend) bg += `<rect x="${x - step / 2}" y="${top}" width="${step}" height="${bottom - top}" fill="#fff1f2"/>`;
       labels += `<text x="${x}" y="${bottom + 17}" fill="${info.isWeekend ? "#b91c1c" : "#475569"}">D+${i}</text>`;
       labels += `<text x="${x}" y="${bottom + 32}" fill="#64748b">${info.md}(${info.dow})</text>`;
-      if (finite(expected_peak_gw)) expPts.push(`${x.toFixed(1)},${y(expected_peak_gw).toFixed(1)}`);
-      if (finite(peak_gw)) {
-        const bh = Math.max(2, bottom - y(peak_gw));
-        const rect = `x="${x - barWidth / 2}" y="${y(peak_gw)}" width="${barWidth}" height="${bh}" rx="3"`;
+      if (finite(pp_expected_peak_gw)) expPts.push(`${x.toFixed(1)},${y(pp_expected_peak_gw).toFixed(1)}`);
+      if (finite(pp_peak_gw)) {
+        const bh = Math.max(2, bottom - y(pp_peak_gw));
+        const rect = `x="${x - barWidth / 2}" y="${y(pp_peak_gw)}" width="${barWidth}" height="${bh}" rx="3"`;
         const hrTxt = finite(peak_hour) ? ` (${peak_hour}시)` : "";
-        const tip = `${date} · ${prelim ? "중기 추정" : "PV v8 정량"} 태양광 피크 예측 ${peak_gw.toFixed(1)} GW${hrTxt}`
-          + (finite(expected_peak_gw) ? ` / 계절 기대 피크 ${expected_peak_gw.toFixed(1)} GW` : "");
+        const tip = `${date} · ${prelim ? "중기 추정" : "PV v8 정량"} PPABTM 피크 예측 ${pp_peak_gw.toFixed(1)} GW${hrTxt}`
+          + (finite(pp_expected_peak_gw) ? ` / 계절 기대 피크 ${pp_expected_peak_gw.toFixed(1)} GW` : "");
         bars += `<g><title>${esc(tip)}</title><rect ${rect} fill="${prelim ? "#6ee7b7" : "#10b981"}" ${prelim ? 'stroke="#059669" stroke-dasharray="3 2" stroke-width="1"' : ""}/></g>`;
-        labels += `<text class="em-krsi-value" x="${x}" y="${y(peak_gw) - 6}">${peak_gw.toFixed(1)}</text>`;
+        labels += `<text class="em-krsi-value" x="${x}" y="${y(pp_peak_gw) - 6}">${pp_peak_gw.toFixed(1)}</text>`;
       }
     });
     const gridVals = [0, Math.round(yTop / 3), Math.round(yTop * 2 / 3), yTop];
@@ -881,7 +886,7 @@
       <text x="16" y="${y(v) + 4}" fill="#64748b">${v}G</text>
       <line x1="${left}" x2="${width - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#94a3b8" stroke-dasharray="${v && v < yTop ? "4 4" : "none"}" opacity="0.5"/>`).join("");
     const expLine = expPts.length > 1 ? `<polyline points="${expPts.join(" ")}" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3"/>` : "";
-    return `<div class="em-krsi-scroll"><svg class="em-krsi-chart outlook" viewBox="0 0 ${width} ${bottom + 40}" role="img" aria-label="향후 10일 총 태양광 피크 예측 GW" text-anchor="middle">
+    return `<div class="em-krsi-scroll"><svg class="em-krsi-chart outlook" viewBox="0 0 ${width} ${bottom + 40}" role="img" aria-label="향후 10일 PPABTM 태양광 피크 예측 GW" text-anchor="middle">
       ${bg}${grid}${bars}${expLine}${labels}
     </svg></div>`;
   }
@@ -3369,8 +3374,8 @@
           if (!finite(score)) return `<div class="em-krsi-card em-krsi-detail-card"><b>${label}</b>자료 없음</div>`;
           const basis = prelim ? "중기 예비" : "정량";
           const detail = prelim
-            ? `피크 추정 ${pt(day.peak_gw)} GW · ${sky.summary} · 감소율 추정 ${sky.drop}%`
-            : `피크 ${pt(day.peak_gw)} GW · 정오 결손 ${krsiDeficit(day.deficit_gw)}`;
+            ? `PPABTM 피크 추정 ${pt(day.pp_peak_gw)} GW · ${sky.summary} · 감소율 추정 ${sky.drop}%`
+            : `PPABTM 피크 ${pt(day.pp_peak_gw)} GW · 정오 결손 ${krsiDeficit(day.deficit_gw)}`;
           const tip = `${label} · ${basis} · ${score}점 (${KRSI_TIERS[t]}) · ${detail}`
             + (prelim ? "" : ` · 정오 예측 ${pt(day.output_gw)} GW / 기대 ${pt(day.expected_gw)} GW · 평년 기온차 ${fmtSigned(day.temp_anom)}`);
           return `<div class="em-krsi-card em-krsi-detail-card t${t}${prelim ? " prelim" : ""}" title="${esc(tip)}">
@@ -3398,10 +3403,10 @@
           </div>
           ${krsiChart(days)}
           <div class="em-krsi-legend" style="margin-top:4px">
-            <span><b>향후 10일 총 태양광 피크 예측 (GW)</b></span>
+            <span><b>향후 10일 PPABTM 태양광 피크 예측 (GW · 한전PPA+자가용 30.06 GW)</b></span>
             <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#10b981;vertical-align:middle;margin-right:4px"></i>D+0–D+4 PV v8 정량 피크</span>
             <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#6ee7b7;border:1px dashed #059669;vertical-align:middle;margin-right:4px"></i>D+5–D+9 중기 하늘 추정 피크</span>
-            <span><i style="display:inline-block;width:16px;border-top:2px dashed #475569;vertical-align:middle;margin-right:4px"></i>계절 기대 피크</span>
+            <span><i style="display:inline-block;width:16px;border-top:2px dashed #475569;vertical-align:middle;margin-right:4px"></i>계절 기대 피크 (PPABTM)</span>
           </div>
           ${krsiPvChart(days)}
           <div class="em-krsi-grid em-krsi-page-grid">${cards}</div>

@@ -2206,11 +2206,16 @@ def _build_krsi(
     반영돼 있으므로, 당일 결손을 되돌린 '평상 일사 예비력'에서 각 날의 결손을 한 번만 뺀다.
     """
     midday: dict[str, dict[int, float]] = {}
+    midday_pp: dict[str, dict[int, float]] = {}
     for row in hourly:
-        mw = finite_num(((row.get("targets") or {}).get("total") or {}).get("mw"), 0.0, 1e6)
+        tgts = row.get("targets") or {}
+        mw = finite_num((tgts.get("total") or {}).get("mw"), 0.0, 1e6)
+        pp_mw = finite_num((tgts.get("ppabtm") or {}).get("mw"), 0.0, 1e6)
         # 기상 입력이 없는 시각은 0 MW 로 채워지므로(regions_wm2 가 빔) 결손으로 세지 않는다.
         if row.get("hour") in KRSI_HOURS and mw is not None and row.get("regions_wm2") != {}:
             midday.setdefault(row["date"], {})[row["hour"]] = mw
+            if pp_mw is not None:
+                midday_pp.setdefault(row["date"], {})[row["hour"]] = pp_mw
     reserve = finite_num((sukub or {}).get("supp_reserve_gw"), 0.0, 200.0)
     d0_deficit: float | None = None
     days: list[dict] = []
@@ -2225,6 +2230,8 @@ def _build_krsi(
         output = sum(got.values()) / len(got) / 1000.0
         peak_hour = max(got, key=got.get)
         peak_gw = got[peak_hour] / 1000.0
+        pp_got = midday_pp.get(iso, {})
+        ppabtm_peak_gw = (max(pp_got.values()) / 1000.0) if pp_got else None
         deficit = max(0.0, expected - output)
         rel = 100.0 * deficit / expected
         streak = streak + 1 if rel >= 40.0 else 0
@@ -2260,6 +2267,7 @@ def _build_krsi(
             "offday": offday,
             "output_gw": round(output, 2),
             "peak_gw": round(peak_gw, 2),
+            "ppabtm_peak_gw": None if ppabtm_peak_gw is None else round(ppabtm_peak_gw, 2),
             "peak_hour": peak_hour,
             "expected_gw": round(expected, 2),
             "deficit_gw": round(deficit, 2),
