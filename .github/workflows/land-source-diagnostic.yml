@@ -1,4 +1,4 @@
-name: Verify official land issue 2026123111
+name: Validate land coverage and medium boundary
 on:
   push:
     branches: [diag/land-2026123111]
@@ -7,17 +7,23 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 7
     env:
       KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read official public forecast, no production writes
+      - name: Verify public land data coverage
         run: |
           PYTHONPATH=energy_runtime python - <<'PY'
           import json
-          from energy_data import request,parse_short
-          issue='2026123111'
-          data=parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
-          print('LAND_RESULT='+json.dumps(data,ensure_ascii=False,separators=(',',':')))
+          import energy_data as e
+          e.REGS.update({'제주':'11G00201','강릉':'11D20501','청주':'11C10301','전주':'11F10201'})
+          e.WEIGHTS.update(dict.fromkeys(['제주','강릉','청주','전주'],0))
+          for issue in ['2026123017','2026123105','2026123111','2026123117']:
+              try:
+                  raw=e.request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0})
+                  data=e.parse_short(raw,issue)
+                  print('LAND_'+issue+'='+json.dumps(data,ensure_ascii=False,separators=(',',':')))
+              except Exception as exc:
+                  print('unavailable',issue,type(exc).__name__)
           PY
