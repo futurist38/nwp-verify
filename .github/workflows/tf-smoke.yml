@@ -1,0 +1,47 @@
+name: TF range browser smoke
+on:
+  push:
+    branches: [diag/tf-range-ui-1231]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git fetch --depth=1 origin site-data
+          git checkout FETCH_HEAD -- energy_main/latest.json energy_tf/index.json
+          slot=$(python -c "import json;print(json.load(open('energy_tf/index.json'))['dates'][0])")
+          git checkout FETCH_HEAD -- energy_tf/$slot
+          pip install playwright
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import re
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(channel="chrome")
+              p=browser.new_page()
+              p.on("pageerror",lambda e:print("ERROR",e))
+              def serve(route):
+                  url=route.request.url.split('?')[0].split('http://test/')[1]
+                  path=Path('site')/url if (Path('site')/url).is_file() else Path(url)
+                  if url.endswith('.html'):
+                      return route.fulfill(content_type='text/html',body=re.sub('<script src="energy-shared.*?</script>','',path.read_text()))
+                  if path.is_file():return route.fulfill(path=path)
+                  route.abort()
+              p.route('**/*',serve)
+              p.goto('http://test/energy-weather-tf.html')
+              p.evaluate("energyMain.hidden=false;rangeTF.open=true")
+              p.wait_for_function("!!editors[2].scene && !rangeBuild.disabled")
+              for n in (3,4,5,10):
+                  p.select_option('#rangeDays',str(n))
+                  p.click('#rangeBuild')
+                  p.wait_for_timeout(500)
+                  print(p.evaluate('[rangeNote.textContent,editors[2].day,cityForecastMeta.textContent,document.querySelectorAll("#cityForecastTable .weighted-row .temp-max").length]'))
+                  assert p.evaluate("editors[2].day.startsWith('custom-') && editors[2].scene.groups.length>0")
+                  assert p.locator('#cityForecastTable .weighted-row .temp-max').count()==n
+                  with p.expect_download(timeout=5000):p.click('#save2')
+              p.click('#rangeBack')
+              p.wait_for_function("!!editors[2].scene && !editors[2].day.startsWith('custom-')")
+          PY
