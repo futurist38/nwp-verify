@@ -138,7 +138,7 @@
   function source(rec) {
     if(!rec) return "자료 없음";
     const basis={TMN:"공식 최저",TMX:"공식 최고",TMP24:"24시간 기온 극값",TMP1:"시간별 예보",TMP3:"3시간 간격 예보",MID:"공식 일 기온"}[rec.basis]||rec.basis;
-    return `${rec.kind==="short"?"단기":"중기"} ${stamp(rec.issue)} · ${basis}`;
+    return `${rec.kind==="short"?"동네예보":"중기"} ${stamp(rec.issue)} · ${basis}`;
   }
   const temp = r => finite(r?.value)?`${r.value.toFixed(1).replace(/\.0$/, "")}℃`:"—";
   const deltaText = (a,b) => {const v=delta(a,b);return v===null?"비교 불가":v===0?"유지":`${v>0?"+":""}${v.toFixed(1).replace(/\.0$/, "")}℃`;};

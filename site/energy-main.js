@@ -1068,7 +1068,7 @@
         <div class="em-root">
           <div class="em-card em-toolbar">
             <div class="em-toolbar-meta">
-              <span class="em-pill-meta">단기 ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
+              <span class="em-pill-meta">단기(육상) ${esc(fmtIssueShort(curDoc.short_issue))} · 중기 ${esc(fmtIssueShort(curDoc.mid_issue))}</span>
               <span class="em-pill-meta">${esc(obsHourTxt)}</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1455,7 +1455,7 @@
         };
 
         const isSeoulApprox = isSeoul && bundle.seoul_normals_source && bundle.seoul_normals_source !== "exact_1991_2020";
-        const issueBadge = selRow.cur.display_only_day_wx ? `중기 ${fmtIssueShort(curDoc.mid_issue)}` : `단기 ${fmtIssueShort(curDoc.short_issue)}`;
+        const issueBadge = selRow.cur.source ? `${selRow.cur.source === "mid" ? "중기" : "단기(육상)"} ${fmtIssueShort(selRow.cur.issue)}` : (selRow.cur.display_only_day_wx ? `중기 ${fmtIssueShort(curDoc.mid_issue)}` : `단기 ${fmtIssueShort(curDoc.short_issue)}`);
         const fmtCell = v => finite(v) ? `${v.toFixed(1)}℃` : "—";
 
         let detailHtml = "";

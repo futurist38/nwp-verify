@@ -221,6 +221,22 @@ class EnergyMainTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            # A different land issue, not the village archive, is the authoritative product.
+            from energy_runtime.energy_data import LAND_REGS
+            (verif_dir / "landfcst").mkdir()
+            for issue in ("2026121505","2026121511"):
+                data={}
+                for city in LAND_REGS:
+                    data[city]={}
+                    for n in range(4):
+                        date=(dt.date(2026,12,15)+dt.timedelta(days=n)).isoformat()
+                        data[city][date]={"am":{"temperature":None if n==0 else -1.0,"weather":"맑음"},
+                                          "pm":{"temperature":9.0 if n==0 else 5.0,"weather":"맑음" if n==0 else "구름많음"}}
+                (verif_dir/"landfcst"/(issue+".json")).write_text(json.dumps({"schema":1,"product":"land","issue":issue,"cities":data}))
+            # Deliberately alter the village product; daily values must not follow it.
+            for days in cities_11.values():days["20261216"]["tmax"]["value"]=33.0
+            (verif_dir/"forecast_compare"/"2026121511-short.json").write_text(json.dumps({"schema":1,"issue":"2026121511","kind":"short","cities":cities_11}))
+
             # ASOS 관측: 12/15 01시, 24시(=12/16 00시) 및 풍력 대관령(100) 실황
             obs_lines = ["TM,STN,TA,WS,HM,CA_TOT,SS,SI"]
             for c, stn in energy_main.CITY_STN.items():
@@ -264,6 +280,7 @@ class EnergyMainTests(unittest.TestCase):
             self.assertEqual(day1["min"], -1.0)
             self.assertEqual(day1["max"], 5.0)
             self.assertIn("제주", day1["cities"])
+            self.assertEqual((day1["source"],day1["issue"]),("land","2026121511"))
 
             # 01~24시 격자 양 끝점(01시 index 0, 24시=익일 00시 index 23) 정확성 확인
             hk = bundle["hourly_kmaf"]

@@ -8,11 +8,15 @@ from urllib.parse import urlencode, urljoin, urlparse
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
-from mid_cycle import FIRST_ISSUE, latest_issue
+try:
+    from .mid_cycle import FIRST_ISSUE, latest_issue
+except ImportError:  # standalone energy_runtime scripts
+    from mid_cycle import FIRST_ISSUE, latest_issue
 
 KST=ZoneInfo('Asia/Seoul')
 WEIGHTS={'서울':.4376,'인천':.0558,'수원':.0448,'원주':.0306,'대전':.0633,'대구':.0838,'광주':.0647,'부산':.2194}
 REGS=dict(zip(WEIGHTS,['11B10101','11B20201','11B20601','11D10401','11C20401','11H10701','11F20501','11H20201']))
+LAND_REGS={**REGS,'강릉':'11D20501','청주':'11C10301','전주':'11F10201','제주':'11G00201'}
 STATIONS=dict(zip(WEIGHTS,[108,112,119,114,133,143,156,159]))
 REGIONS=dict(zip(WEIGHTS,['11B00000','11B00000','11B00000','11D10000','11C20000','11H10000','11F20000','11H20000']))
 HOST='https://apihub-pub.kma.go.kr'
@@ -254,15 +258,81 @@ def daily_extrema(day,kind):
     return out
 
 def parse_short(raw,issue):
-    result={c:{} for c in WEIGHTS}; byreg={v:k for k,v in REGS.items()}
+    result={c:{} for c in LAND_REGS}; byreg={v:k for k,v in LAND_REGS.items()}
     for row in csv.reader(io.StringIO(raw)):
         f=[v.strip() for v in row]
         if len(f)<17 or f[0] not in byreg or not f[1].startswith(issue):continue
         valid=dt.datetime.strptime(f[2][:12],'%Y%m%d%H%M')
         period='am' if valid.hour<12 else 'pm'
         rec=result[byreg[f[0]]].setdefault(valid.date().isoformat(),{})
-        rec[period]={'temperature':None if float(f[12])<=-99 else number(f[12]),'weather':f[16]}
+        rec[period]={'temperature':None if float(f[12])<=-99 else number(f[12]),'weather':f[16] if f[16] not in ('-99','-','') else None}
     return result
+
+LAND_ENDPOINT='/api/typ01/url/fct_afs_dl.php'
+
+def land_issue_valid(issue):
+    try:
+        parsed=dt.datetime.strptime(issue,'%Y%m%d%H')
+        return len(issue)==10 and parsed.hour in (5,11,17)
+    except (TypeError,ValueError):
+        return False
+
+def land_complete(data,issue,cities=LAND_REGS):
+    """Future days must be complete; already elapsed D+0 fields may be missing."""
+    if not land_issue_valid(issue):
+        return False
+    base=dt.datetime.strptime(issue,'%Y%m%d%H').date()
+    try:
+        for city in cities:
+            for n in range(1,5 if issue.endswith("17") else 4):
+                rec=data[city][(base+dt.timedelta(days=n)).isoformat()]
+                for period in ('am','pm'):
+                    number(rec[period]['temperature'])
+                    if not rec[period]['weather']:return False
+            if issue.endswith('05'):
+                pm=data[city][base.isoformat()]['pm']
+                number(pm['temperature'])
+                if not pm['weather']:return False
+            elif issue.endswith('11'):
+                pm=data[city][base.isoformat()]['pm']
+                number(pm['temperature'])
+                if not pm['weather']:return False
+    except (KeyError,ValueError,TypeError,AttributeError):
+        return False
+    return True
+
+def load_land_archive(root,issue):
+    if not root or not land_issue_valid(issue):return None
+    try:
+        doc=json.loads((Path(root)/'landfcst'/f'{issue}.json').read_text())
+        if doc.get('schema')==1 and doc.get('product')=='land' and doc.get('issue')==issue and land_complete(doc['cities'],issue):
+            return doc['cities']
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        pass
+    return None
+
+def fetch_land(issue):
+    if not land_issue_valid(issue):raise ValueError('Invalid land forecast issue')
+    raw=request(LAND_ENDPOINT,{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0})
+    return parse_short(raw,issue)
+
+def short_data(issue):
+    """Shared official land forecast: immutable archive first, exact issue API second."""
+    return load_land_archive(os.getenv('ENERGY_FORECAST_ARCHIVE'),issue) or fetch_land(issue)
+
+def official_row(cities,date,issue,source):
+    """Single eight-city weighting and provenance contract for daily forecasts."""
+    return {'date':date,'cities':cities,'source':source,'issue':issue,
+            **{k:weighted({c:cities[c][k] for c in WEIGHTS}) if all(cities.get(c,{}).get(k) is not None for c in WEIGHTS) else None for k in ('min','max')}}
+
+def land_day(data,city,date,issue):
+    rec=data.get(city,{}).get(date,{})
+    am,pm=(rec.get(p,{}) for p in ('am','pm'))
+    return {'min':am.get('temperature'),'max':pm.get('temperature'),
+            'weather':[am.get('weather'),pm.get('weather')],'source':'short',
+            'weather_resolution':'half_day','issue_am':issue,'issue_pm':issue,
+            'product_am':'land','product_pm':'land'}
+
 
 def archived_mid(product, region, issue):
     root=os.getenv('ENERGY_FORECAST_ARCHIVE')
@@ -341,7 +411,7 @@ def mid_weather(region, issued):
 
 def collect(day):
     issue=day.strftime('%Y%m%d')+'05'
-    short=parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
+    short=short_data(issue)
     issued = latest_issue(dt.datetime.combine(day, dt.time(7), KST))
     mid=mid_temperatures(issued)
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -359,10 +429,10 @@ def collect(day):
         lead = (dt.date.fromisoformat(date) - issued.date()).days
         for c in WEIGHTS:
             if use_short:
-                rec=short[c].get(date,{})
-                lo=todaymin[c] if n==0 else rec.get('am',{}).get('temperature')
-                hi=rec.get('pm',{}).get('temperature')
-                texts=[rec.get(p,{}).get('weather') for p in ('am','pm')]
+                rec=land_day(short,c,date,issue)
+                lo=todaymin[c] if n==0 else rec['min']
+                hi=rec['max']
+                texts=rec['weather']
             else:
                 rec=mid[c].get(date,{})
                 lo,hi=rec.get('min'),rec.get('max')
@@ -373,8 +443,12 @@ def collect(day):
             if lo is not None and hi is not None and lo > hi:
                 print(f'{date} {c}: morning minimum {lo} C, daytime maximum forecast {hi} C')
             cities[c]={'min':lo,'max':hi,'weather':texts,'source':'short' if use_short else 'mid',
-                       'weather_resolution':'half_day' if use_short or all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day'}
-        rows.append({'date':date,'cities':cities,**{k:weighted({c:v[k] for c,v in cities.items()}) if all(v[k] is not None for v in cities.values()) else None for k in ('min','max')}})
+                       'weather_resolution':'half_day' if use_short or all(f'wf{lead}{p}' in w for p in ('Am','Pm')) else 'day',
+                       'issue_am':issue if use_short else issued.strftime('%Y%m%d%H'),
+                       'issue_pm':issue if use_short else issued.strftime('%Y%m%d%H'),
+                       'product_am':'land' if use_short else 'mid','product_pm':'land' if use_short else 'mid'}
+            if n==0:cities[c].update(min_source='observation',min_observation_period='00:00–07:00 KST')
+        rows.append(official_row(cities,date,issue if use_short else issued.strftime('%Y%m%d%H'),'land' if use_short else 'mid'))
     return {'date':day.isoformat(),'publication_kst':dt.datetime.combine(day,dt.time(7),KST).isoformat(),
             'forecast':rows[:9],'forecast_table':rows,'previous_weighted':previous,'previous_observations':previous_cities,
             'morning_observation_coverage':{c:meta for c,v,meta in obs},'weights':WEIGHTS,

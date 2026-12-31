@@ -51,6 +51,9 @@ on:
       - 'forecast_compare.py'
       - 'kma_midland.py'
       - 'energy_runtime/mid_cycle.py'
+      - 'energy_runtime/energy_data.py'
+      - 'landfcst.py'
+      - 'tests/test_landfcst.py'
       - 'export_briefing.py'
       - 'tests/test_forecast_compare.py'
       - 'tests/forecast_compare.test.cjs'
@@ -185,6 +188,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_vilage_d1.py'
           node --test tests/vilage_excel.test.cjs
           python -m unittest discover -s tests -p 'test_energy_main.py'
+          python -m unittest discover -s tests -p 'test_landfcst.py'
           python -m unittest discover -s tests -p 'test_ens_and_solar.py'
           python -m unittest discover -s tests -p 'test_fetch_ppabtm.py'
           python -m unittest discover -s tests -p 'test_fetch_sukub.py'
@@ -226,6 +230,14 @@ jobs:
 
       - name: 동네예보 8회 발표별 D+1(8대도시 가중·체감·서울) 수집
         run: timeout 300 python vilage_d1.py --collect || echo "::warning::동네예보 8회 D+1 수집 지연 — 계속"
+
+      - name: 단기 육상예보 05·11·17시 발표 원자료 보관
+        run: |
+          issue=$(python -c 'import datetime as d; from landfcst import issues; from energy_runtime.energy_data import KST; day,h=issues(d.datetime.now(KST),1)[0]; print(f"{day:%Y%m%d}{h:02d}")')
+          if ! python tools/ingest_status.py received kma_land "$issue"; then
+            python tools/ingest_status.py run --source kma_land --issue "$issue" --label '기상청 단기 육상예보' --kind forecast --timeout 120 -- python landfcst.py --issue "$issue" || echo "::warning::육상예보 최신 발표 수신 지연"
+          fi
+          timeout 180 python landfcst.py --days 3 || echo "::warning::육상예보 일부 수신 지연 — 다음 실행 재시도"
 
       - name: 에너지기상 메인(풍력 9대 단지권 단기예보·서울 평년) 수집
         run: timeout 240 python energy_main.py --collect || echo "::warning::에너지기상 메인 풍력·평년 수집 지연 — 계속"
@@ -311,4 +323,4 @@ jobs:
         run: |
           git config user.name "nwp-bot"
           git config user.email "actions@users.noreply.github.com"
-          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens verification/ppabtm verification/sukub
+          python tools/persist_verification.py --message "hourly verification $(date '+%Y-%m-%d %H:%M KST') [skip ci]" verification/obs verification/kmafcst verification/vilage_d1 verification/wind_clusters verification/seoul_normals.json verification/forecast_compare verification/landfcst verification/midfcst verification/midland verification/nowcast verification/chuseok verification/ingest verification/ens verification/ppabtm verification/sukub
