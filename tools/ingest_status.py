@@ -195,7 +195,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="action", required=True)
     received = sub.add_parser("received")
-    received.add_argument("source", choices=["kma_mid", "kma_midland"])
+    received.add_argument("source", choices=["kma_mid", "kma_midland", "kma_land"])
     received.add_argument("issue")
     rp = sub.add_parser("run")
     rp.add_argument("--source", required=True)

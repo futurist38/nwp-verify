@@ -36,6 +36,19 @@ class WeeklyTest(unittest.TestCase):
         result=summary(rows)
         self.assertIn('영남',result['weather'])
         self.assertIn('-2.3',result['temperature'])
+    def test_monday_five_am_provisional_and_eight_requires_observation(self):
+        dates=target_dates(dt.date(2026,12,21));slot='2026122105'
+        n={'min':{'lower':-3,'upper':0},'max':{'lower':4,'upper':8}}
+        official={c:{d.isoformat():{'am':{'temperature':None if i==0 else -4,'weather':'맑음'},'pm':{'temperature':3,'weather':'흐림'}} for i,d in enumerate(dates[:4])} for c in CITIES}
+        prev={c:{dates[0].isoformat():{'am':{'temperature':-6,'weather':'구름많음'}}} for c in CITIES}
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);(root/'energy_normals.json').write_text(json.dumps({d.strftime('%m-%d'):n for d in dates}))
+            with patch('tf_weekly.ROOT',root),patch('tf_weekly.short_data',side_effect=lambda i:official if i==slot else prev),patch('tf_weekly.mid_temperatures',return_value={c:{dates[4].isoformat():{'min':-2,'max':5}} for c in CITIES}),patch('tf_weekly.mid_weather',side_effect=lambda r,i:(r,{'wf5Am':'맑음','wf5Pm':'맑음'})):
+                data=collect(slot)
+                self.assertEqual(data['forecast'][0]['min'],-6)
+                self.assertEqual(data['forecast'][0]['cities']['서울']['min_issue'],'2026122017')
+                self.assertEqual(data['forecast'][0]['cities']['서울']['weather'][0],'맑음')
+                with self.assertRaises(ValueError):collect('2026122108')
     def test_recover_daily_05_marks_observed_minimum(self):
         dates=target_dates(dt.date(2026,12,21));slot='2026122105'
         rows=[{'date':d.isoformat(),'cities':{c:{'min':-3,'max':4,'weather':['맑음','구름많음'],'source':'short' if i<4 else 'mid','weather_resolution':'half_day'} for c in CITIES}} for i,d in enumerate(dates)]
