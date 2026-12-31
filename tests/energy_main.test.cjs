@@ -1101,6 +1101,7 @@ test("K-CRI experimental mainland badge renders for admin and supports +1 manual
   await h.mount(bundle);
   const initialHtml = h.els.krsiApp.innerHTML;
   assert.match(initialHtml, /K-CRI 육지 출력제어 잠재 위험도/);
+  assert.match(initialHtml, /2026년 계통 환경 기준/);
   assert.match(initialHtml, /유효 청천지수 <b>1\.010<\/b>/);
   assert.match(initialHtml, /계통·정비 제약 수동 가산 \(\+1단계\)/);
   assert.doesNotMatch(initialHtml, /NaN|undefined|\x7e/);

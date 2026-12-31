@@ -3385,7 +3385,7 @@
             <div class="em-kcri-head">
               <div class="em-kcri-title-wrap">
                 <h3>K-CRI 육지 출력제어 잠재 위험도 <span class="em-kcri-exp">실험 · D+0–D+4</span>${boostOn ? ` <span class="em-kcri-boosted">가산 적용 중</span>` : ""}</h3>
-                <p class="em-krsi-page-sub">기상 유발 잠재 위험도(무학습 규칙) · 호남–충청 송전선로 휴전·원전 정비 시 우측 스위치로 +1단계 보정</p>
+                <p class="em-krsi-page-sub">2026년 계통 환경 기준 · 기상 유발 잠재 위험도(무학습 규칙) · 호남–충청 송전선로 휴전·원전 정비 시 우측 스위치로 +1단계 보정</p>
               </div>
               <label class="em-kcri-boost-ctrl${boostOn ? " on" : ""}" title="호남–충청 북상 송전선로 휴전·예방정비 또는 원전 출력 제약 기간에 현업 판단으로 위험도를 +1단계 가산합니다">
                 <input type="checkbox" id="emKcriGridBoost"${boostOn ? " checked" : ""} />
@@ -3393,7 +3393,7 @@
               </label>
             </div>
             <div class="em-kcri-grid">${cards}</div>
-            <div class="em-kcri-note">기준: 유효 청천지수 = 0.5×(호남+전국) · 주말·휴일 관심 ≥0.80 / 주의 ≥0.90 · 평일 관심 ≥0.90 / 주의 ≥0.98(온화 기온 10–28℃ 한정) · 제주 미표출(입찰제 보고 체계 변경으로 검증 불가)</div>
+            <div class="em-kcri-note">2026년 계통 환경 기준(송전망 보강·설비 증설·정비 여건 변화 시 변동 가능) · 유효 청천지수 = 0.5×(호남+전국) · 주말·휴일 관심 ≥0.80 / 주의 ≥0.90 · 평일 관심 ≥0.90 / 주의 ≥0.98(온화 기온 10–28℃ 한정) · 제주 미표출(입찰제 보고 체계 변경으로 검증 불가)</div>
           </section>`;
       }
 
