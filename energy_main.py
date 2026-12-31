@@ -2223,6 +2223,8 @@ def _build_krsi(
             streak = 0
             continue
         output = sum(got.values()) / len(got) / 1000.0
+        peak_hour = max(got, key=got.get)
+        peak_gw = got[peak_hour] / 1000.0
         deficit = max(0.0, expected - output)
         rel = 100.0 * deficit / expected
         streak = streak + 1 if rel >= 40.0 else 0
@@ -2257,6 +2259,8 @@ def _build_krsi(
             "lead": lead,
             "offday": offday,
             "output_gw": round(output, 2),
+            "peak_gw": round(peak_gw, 2),
+            "peak_hour": peak_hour,
             "expected_gw": round(expected, 2),
             "deficit_gw": round(deficit, 2),
             "rel_drop_pct": round(rel, 1),
