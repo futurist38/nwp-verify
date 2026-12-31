@@ -308,3 +308,29 @@ test('TF callouts use a uniform font without nonuniform canvas scaling',()=>{
  assert.equal(result.sizes.length,1);
  assert.ok(result.sizes[0]>=20&&result.sizes[0]<=32);
 });
+test('edge drags change one dimension on both pages',()=>{
+ for(const page of [1,2])for(const side of ['e','w','s','n']){
+  const t=setup();
+  const size=t.run(`(()=>{const ed=editors[${page}];ed.editing=true;ed.setSelection([{type:'group',index:0}]);
+   const [,x,y]=ed.selectionHandles().find(h=>h[0]==='${side}');
+   ed.pointerDown({clientX:x,clientY:y,preventDefault(){}});
+   ed.pointerMove({clientX:x+12,clientY:y+12});return [ed.scene.groups[0].w,ed.scene.groups[0].h]})()`);
+  assert.deepEqual([...size].map(Math.round),[100+(side==='e'?12:side==='w'?-12:0),100+(side==='s'?12:side==='n'?-12:0)]);
+ }
+});
+test('curve endpoint wins over bounding corner at half scale',()=>{
+ const t=setup();
+ assert.equal(t.run(`(()=>{const ed=editors[1];ed.editing=true;ed.scene.boundaries[0].points=[[200,200],[300,300],[400,300],[500,400]];
+ ed.setSelection([{type:'boundary',index:0}]);ed.canvas.getBoundingClientRect=()=>({left:0,top:0,width:960,height:540});
+ ed.pointerDown({clientX:111,clientY:100,pointerType:'touch',preventDefault(){}});
+ ed.pointerMove({clientX:131,clientY:110});return JSON.stringify(ed.scene.boundaries[0].points)})()`),'[[240,220],[300,300],[400,300],[500,400]]');
+});
+test('custom 3 to 10 day layouts stay inside the TF canvas',()=>{
+ for(let n=3;n<=10;n++){
+ const t=setup();
+ assert.ok(t.run(`(()=>{const rows=Array.from({length:${n}},(_,i)=>({date:new Date(Date.UTC(2026,11,30+i)).toISOString().slice(0,10),min:-7,max:2,cities:{a:{weather:['맑음','흐리고 눈']}}}));
+ const norms=Object.fromEntries(rows.map(r=>[r.date,{min:{upper:0,lower:-4,p10:-5},max:{upper:4,lower:1}}]));
+ const s=rangeScene(rows,norms,{clear:'sun',snow:'snow',cloudy:'cloud'}).scene;
+ return s.groups.length===rows.length*4&&s.groups.every(g=>g.src&&g.x>=146&&g.x+g.w<=1920&&g.y>=62&&g.y+g.h<=182)&&s.texts.length===rows.length;})()`));
+ }
+});

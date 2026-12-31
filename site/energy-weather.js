@@ -35,10 +35,10 @@ function resizedGroupRect(start,corner,x,y,bounds,maxWidth=800){
  return {x:east?ax:ax-w,y:south?ay:ay-h,w,h};
 }
 // Unlike weather icons, anomaly boxes can span several dates without scaling their text.
-function resizedAnomalyRect(start,handle,x,y,b){
+function resizedAnomalyRect(start,handle,x,y,b,min=0){
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
  let l=start.x,r=start.x+start.w,t=start.y,bot=start.y+start.h;
- const minW=Math.min(140,start.w),minH=Math.min(48,start.h);
+ const minW=Math.min(min||140,start.w),minH=Math.min(min||48,start.h);
  if(handle.includes('w'))l=clamp(x,b.x,r-minW);
  if(handle.includes('e'))r=clamp(x,l+minW,b.x+b.w);
  if(handle.includes('n'))t=clamp(y,b.y,bot-minH);
@@ -140,7 +140,7 @@ class ReportEditor {
  }
  pointerMove(e){
   if(!this.editing||!this.scene)return;const [x,y]=this.point(e);
-  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize') :this.curveHandle(x,y,e.pointerType)?'crosshair':'grab';return;}
   if(this.drag.type==='resize')Object.assign(this.objects(this.drag.objectType)[this.drag.index],resizedGroupRect(this.drag.start,this.drag.corner,x,y,this.bounds(this.drag.objectType),this.drag.objectType==='text'?1904:800));
   else if(this.drag.type==='point'&&this.page===1)this.scene.boundaries[this.drag.b].points[this.drag.p]=[Math.max(0,Math.min(1920,x)),Math.max(90,Math.min(1025,y))];
   else if(['group','text'].includes(this.drag.type)){const g=this.objects(this.drag.type)[this.drag.index];g.x=x-this.drag.dx;g.y=y-this.drag.dy;this.constrain(g,this.drag.type);}
@@ -215,22 +215,22 @@ class ReportEditor {
   for(const g of this.scene.texts||[])if(g.kind!=='anomaly')this.drawText(g);
   for(const g of this.scene.texts||[])if(g.kind==='anomaly')this.drawAnomalyLabel(g);
   if(handles)this.drawSelection();
-  if(handles&&this.page===1)for(const [bi,b] of this.scene.boundaries.entries())if(this.selection().some(s=>s.type==='boundary'&&s.index===bi)){c.strokeStyle='#6d28d9';c.lineWidth=1;c.setLineDash([6,6]);c.beginPath();c.moveTo(...b.points[0]);for(const xy of b.points.slice(1))c.lineTo(...xy);c.stroke();c.setLineDash([]);for(const xy of b.points){c.beginPath();c.arc(...xy,8,0,2*Math.PI);c.fillStyle='white';c.fill();c.strokeStyle='#7c3aed';c.lineWidth=3;c.stroke();}}
+  if(handles&&this.page===1)for(const [bi,b] of this.scene.boundaries.entries())if(this.selection().some(s=>s.type==='boundary'&&s.index===bi)){c.strokeStyle='#6d28d9';c.lineWidth=1;c.setLineDash([6,6]);c.beginPath();c.moveTo(...b.points[0]);for(const xy of b.points.slice(1))c.lineTo(...xy);c.stroke();c.setLineDash([]);for(const xy of b.points){c.beginPath();c.arc(...xy,(xy===b.points[0]||xy===b.points[3]?8:5)*1920/Math.max(1,this.canvas.getBoundingClientRect().width),0,2*Math.PI);c.fillStyle='white';c.fill();c.strokeStyle='#7c3aed';c.lineWidth=3;c.stroke();}}
  }
- async load(day,version,token){
+ async load(day,version,token,custom){
   this.clear();this.day=day;
   try{
-   const r=await reportFetch(`${reportRoot}/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
+   const r=custom?{ok:true,json:()=>custom.scene}:await reportFetch(`${reportRoot}/${day}/editor${this.page===2?'2':''}.json?v=${version}`);if(!r.ok)throw Error('editor');const data=await r.json();
    if(!Array.isArray(data.groups)||!Array.isArray(data.boundaries)||!data.palette)throw Error('schema');
    data.palette={...data.palette,...editorSymbols};data.texts=Array.isArray(data.texts)?data.texts:[];
-   const bg=await image(`${reportRoot}/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
+   const bg=custom?.bg||await image(`${reportRoot}/${day}/${data.background}?v=${version}`);if(token!==loadToken)return;
    this.original=data;this.original.revision=data.revision||1;this.scene=clone(data);this.background=bg;if(tfMode){this.canvas.width=data.width||1920;this.canvas.height=data.height||1080;el("page"+this.page).width=this.canvas.width;el("page"+this.page).height=this.canvas.height;}
    try{const saved=JSON.parse(localStorage.getItem(this.storageKey()));if(saved&&Array.isArray(saved.groups)&&Array.isArray(saved.boundaries)&&saved.groups.every(g=>['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0&&typeof g.src==='string')){this.scene=migrateAnomalyScene(data,saved);this.scene.palette=clone(data.palette);this.scene.labels=data.labels?clone(data.labels):undefined;this.changed=true;}}catch{}
    this.scene.texts=(Array.isArray(this.scene.texts)?this.scene.texts:[]).filter(g=>g&&typeof g.text==='string'&&(g.kind==='anomaly'||g.text.trim())&&g.text.length<=(g.kind==='anomaly'?500:200)&&['x','y','w','h'].every(k=>Number.isFinite(g[k]))&&g.w>0&&g.h>0);this.scene.texts.forEach(g=>this.constrain(g,'text'));
    this.scene.panels=this.scene.panels||clone(data.panels||[]);if(this.page===2){this.scene.boundaries=[];this.scene.panels=[];this.scene.groups.forEach(g=>this.constrain(g));}
    await Promise.all([...this.original.groups,...this.scene.groups,...this.scene.panels.filter(p=>p.updated)].map(g=>this.sprite(g.src)));if(token!==loadToken)return;
    this.node('iconChoice').replaceChildren();for(const name of Object.keys(this.scene.palette)){const option=document.createElement('option');option.value=name;option.textContent=labels[name]||name;this.node('iconChoice').append(option);}
-   this.node('edit').disabled=false;this.node('editStatus').textContent=this.page===2?'아이콘·화살표·글상자를 선택한 뒤 모서리의 보라색 네모를 끌어 크기를 조절하세요. 객체를 끌면 이동합니다. 주석 문구를 입력하고 글상자 삽입을 누르면 페이지 어디에나 주석을 놓을 수 있습니다.':'아이콘·화살표·글상자를 선택한 뒤 모서리의 보라색 네모를 끌어 크기를 조절하세요. 객체를 끌면 이동하고, 경계선은 보라색 조절점으로 수정합니다. 주석은 문구를 입력하고 글상자 삽입을 누르세요.';this.controls();this.draw();
+   this.node('edit').disabled=false;this.node('editStatus').textContent=this.page===2?'아이콘·화살표·글상자를 선택한 뒤 모서리(비율 유지) 또는 변 중앙의 네모를 끌어 크기를 조절하세요. 객체를 끌면 이동합니다. 주석 문구를 입력하고 글상자 삽입을 누르면 페이지 어디에나 주석을 놓을 수 있습니다.':'아이콘·화살표·글상자를 선택한 뒤 모서리(비율 유지) 또는 변 중앙의 네모를 끌어 크기를 조절하세요. 객체를 끌면 이동하고, 경계선은 보라색 조절점으로 수정합니다. 주석은 문구를 입력하고 글상자 삽입을 누르세요.';this.controls();this.draw();
   }catch{if(token===loadToken){this.scene=null;this.node('editStatus').textContent='이 날짜의 편집 정보를 불러오지 못했습니다.';}}
  }
  async download(edited=false){
@@ -269,7 +269,7 @@ Object.assign(ReportEditor.prototype,{
   else if(count)this.node('textTools').hidden=true;
  },
  singleAnomaly(){const list=this.selection();return list.length===1&&list[0].type==='text'&&this.objects('text')[list[0].index]?.kind==='anomaly';},
- selectionHandles(){const g=this.selectionRect();if(!g)return [];const handles=[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]];if(this.singleAnomaly())handles.push(['w',g.x,g.y+g.h/2],['e',g.x+g.w,g.y+g.h/2],['n',g.x+g.w/2,g.y],['s',g.x+g.w/2,g.y+g.h]);return handles;},
+ selectionHandles(){const g=this.selectionRect();if(!g)return [];const handles=[['nw',g.x,g.y],['ne',g.x+g.w,g.y],['se',g.x+g.w,g.y+g.h],['sw',g.x,g.y+g.h]];if(this.selection().length===1&&this.selected.type==='boundary')return [];handles.push(['w',g.x,g.y+g.h/2],['e',g.x+g.w,g.y+g.h/2],['n',g.x+g.w/2,g.y],['s',g.x+g.w/2,g.y+g.h]);return handles;},
  drawSelection(){
   const g=this.selectionRect();if(!g)return;const c=this.ctx,unit=1920/Math.max(1,this.canvas.getBoundingClientRect().width);
   c.save();c.strokeStyle='#2769b0';c.fillStyle='#fff';c.lineWidth=1.5*unit;c.setLineDash([5*unit,3*unit]);
@@ -287,7 +287,7 @@ Object.assign(ReportEditor.prototype,{
   hit(x,y){
   for(const type of ['text','group'])for(let i=this.objects(type).length-1;i>=0;i--){const g=this.objects(type)[i];if(x>=g.x&&x<=g.x+g.w&&y>=g.y&&y<=g.y+g.h)return {type,index:i};}
   // Sample the visible Bezier curve, not its empty bounding box.
-  for(let i=this.objects('boundary').length-1;i>=0;i--){const p=this.objects('boundary')[i].points;for(let t=0;t<=1;t+=.02){const q=[0,1].map(k=>(1-t)**3*p[0][k]+3*(1-t)**2*t*p[1][k]+3*(1-t)*t*t*p[2][k]+t**3*p[3][k]);if(Math.hypot(x-q[0],y-q[1])<14)return {type:'boundary',index:i};}}
+  for(let i=this.objects('boundary').length-1;i>=0;i--){const p=this.objects('boundary')[i].points;for(let t=0;t<=1.001;t+=.01){const q=[0,1].map(k=>(1-t)**3*p[0][k]+3*(1-t)**2*t*p[1][k]+3*(1-t)*t*t*p[2][k]+t**3*p[3][k]);if(Math.hypot(x-q[0],y-q[1])<12*1920/Math.max(1,this.canvas.getBoundingClientRect().width))return {type:'boundary',index:i};}}
   return null;
  },
  snapshotSelection(){return this.selection().map(s=>({...s,original:clone(this.objects(s.type)[s.index])}));},
@@ -297,13 +297,24 @@ Object.assign(ReportEditor.prototype,{
   dx=Math.max(minX,Math.min(maxX,dx));dy=Math.max(minY,Math.min(maxY,dy));
   for(const s of items){const g=this.objects(s.type)[s.index];if(s.type==='boundary')g.points=s.original.points.map(p=>[p[0]+dx,p[1]+dy]);else Object.assign(g,{x:s.original.x+dx,y:s.original.y+dy});}
  },
+ curveHandle(x,y,pointer){
+  if(this.page!==1)return null;
+  const radius=(pointer==='touch'?24:15)*1920/Math.max(1,this.canvas.getBoundingClientRect().width);
+  let nearest=null;
+  this.objects('boundary').forEach((line,index)=>line.points.forEach(([px,py],k)=>{
+   if(k!==0&&k!==3&&!(this.selected?.type==='boundary'&&this.selected.index===index))return;
+   const distance=Math.hypot(x-px,y-py);
+   if(distance<=radius&&(!nearest||distance<nearest.distance))nearest={index,k,distance,dx:px-x,dy:py-y};
+  }));
+  return nearest;
+ },
  pointerDown(e){
   if(!this.editing||!this.scene)return;activeEditor=this;this.canvas.focus({preventScroll:true});const [x,y]=this.point(e);this.drag=null;
   const multi=e.ctrlKey||e.metaKey,corner=multi?null:this.handleAt(x,y,e.pointerType);
   if(corner){this.drag={type:this.singleAnomaly()?'anomalyResize':'multiResize',corner,box:this.selectionRect(),items:this.snapshotSelection(),remembered:false};}
   else{
-   let point=null;if(!multi&&this.selection().length===1&&this.selected.type==='boundary'){const b=this.objects('boundary')[this.selected.index];const k=b.points.findIndex(p=>Math.hypot(x-p[0],y-p[1])<15);if(k>=0)point={index:this.selected.index,k};}
-   if(point)this.drag={type:'curvePoint',...point,remembered:false};
+   const point=multi?null:this.curveHandle(x,y,e.pointerType);
+   if(point){this.setSelection([{type:'boundary',index:point.index}]);this.drag={type:'curvePoint',...point,remembered:false};}
    else {const label=this.anomalyLabelHit(x,y);const hit=label?{type:'text',index:label.index}:this.hit(x,y),list=this.selection();
     if(multi){if(hit){const key=selectionKey(hit);this.setSelection(list.some(s=>selectionKey(s)===key)?list.filter(s=>selectionKey(s)!==key):[...list,hit]);}this.controls();this.draw();return;}
     if(label){this.setSelection([hit]);this.drag={type:'anomalyLabelMove',index:label.index,x,y,rect:label.rect,remembered:false};}
@@ -313,12 +324,12 @@ Object.assign(ReportEditor.prototype,{
   }
   if(this.drag){e.preventDefault();this.canvas.setPointerCapture(e.pointerId);}this.controls();this.draw();
  },
- transformSelection(items,box,scale,ax,ay){
-  for(const s of items){const src=s.original,g=this.objects(s.type)[s.index];if(s.type==='boundary')g.points=src.points.map(p=>[ax+(p[0]-box.x)*scale,ay+(p[1]-box.y)*scale]);else Object.assign(g,{x:ax+(src.x-box.x)*scale,y:ay+(src.y-box.y)*scale,w:src.w*scale,h:src.h*scale});}
+ transformSelection(items,box,scale,ax,ay,sy=scale){
+  for(const s of items){const src=s.original,g=this.objects(s.type)[s.index];if(s.type==='boundary')g.points=src.points.map(p=>[ax+(p[0]-box.x)*scale,ay+(p[1]-box.y)*sy]);else Object.assign(g,{x:ax+(src.x-box.x)*scale,y:ay+(src.y-box.y)*sy,w:src.w*scale,h:src.h*sy});}
  },
  resizeBounds(){const all=this.selection().map(s=>this.bounds(s.type));return {x:Math.max(...all.map(b=>b.x)),y:Math.max(...all.map(b=>b.y)),w:Math.min(...all.map(b=>b.x+b.w))-Math.max(...all.map(b=>b.x)),h:Math.min(...all.map(b=>b.y+b.h))-Math.max(...all.map(b=>b.y))};},
  pointerMove(e){
-  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize'):'grab';return;}
+  if(!this.editing||!this.scene)return;const [x,y]=this.point(e);if(!this.drag){const corner=this.handleAt(x,y,e.pointerType);this.canvas.style.cursor=corner?(['e','w'].includes(corner)?'ew-resize':['n','s'].includes(corner)?'ns-resize':['nw','se'].includes(corner)?'nwse-resize':'nesw-resize') :this.curveHandle(x,y,e.pointerType)?'crosshair':'grab';return;}
   const d=this.drag;if(!d.remembered){if(['multiMove','anomalyLabelMove'].includes(d.type)&&Math.hypot(x-d.x,y-d.y)<2)return;this.remember();d.remembered=true;}
   if(d.type==='multiMove')this.moveSnapshot(d.items,x-d.x,y-d.y);
   if(d.type==='anomalyLabelMove'){
@@ -327,8 +338,8 @@ Object.assign(ReportEditor.prototype,{
    g.labelDx=left+r.w/2-g.x-g.w/2;g.labelDy=top-g.y;
   }
   if(d.type==='anomalyResize'){const r=resizedAnomalyRect(d.box,d.corner,x,y,this.resizeBounds());Object.assign(this.objects('text')[d.items[0].index],r);}
-   if(d.type==='multiResize'){const r=resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y);}
-  if(d.type==='curvePoint'){const b=this.bounds();this.objects('boundary')[d.index].points[d.k]=[Math.max(b.x,Math.min(b.x+b.w,x)),Math.max(b.y,Math.min(b.y+b.h,y))];}
+   if(d.type==='multiResize'){const r=d.corner.length===1?resizedAnomalyRect(d.box,d.corner,x,y,this.resizeBounds(),18):resizedGroupRect(d.box,d.corner,x,y,this.resizeBounds(),1904);this.transformSelection(d.items,d.box,r.w/d.box.w,r.x,r.y,r.h/d.box.h);}
+  if(d.type==='curvePoint'){const b=this.bounds();this.objects('boundary')[d.index].points[d.k]=[Math.max(b.x,Math.min(b.x+b.w,x+d.dx)),Math.max(b.y,Math.min(b.y+b.h,y+d.dy))];}
   this.draw();this.node('undo').disabled=!this.history.length;
  },
  resize(scale){const box=this.selectionRect();if(!box||!Number.isFinite(scale)||scale<=0)return;const b=this.resizeBounds();scale=Math.min(scale,b.w/box.w,b.h/box.h);const x=Math.max(b.x,Math.min(b.x+b.w-box.w*scale,box.x+(box.w-box.w*scale)/2)),y=Math.max(b.y,Math.min(b.y+b.h-box.h*scale,box.y+(box.h-box.h*scale)/2));this.remember();this.transformSelection(this.snapshotSelection(),box,scale,x,y);this.controls();this.draw();},
@@ -488,7 +499,7 @@ Object.assign(ReportEditor.prototype,{
   if(this.page===2)for(const [tone,label,color] of [['hot','이상고온','#e60012'],['cold','이상저온','#0074bf']]){const button=document.createElement('button');button.type='button';button.className='palette-item';button.title=label+' 박스 추가';button.setAttribute('aria-label',label+' 박스 추가');const sample=document.createElement('b');sample.textContent='▭';sample.style.cssText='color:'+color+';font-size:28px;line-height:1';const name=document.createElement('span');name.textContent=label;button.append(sample,name);button.onclick=()=>{activeEditor=this;this.addAnomaly(tone);};this.node('symbolGrid').append(button);}
   if(this.page===1){const boundary=document.createElement('button');boundary.className='palette-item';boundary.textContent='경계선';boundary.onclick=()=>this.node('addBoundary').click();this.node('symbolGrid').append(boundary);}
  },
- async load(day,version,token){await originalLoad.call(this,day,version,token);if(this.scene&&token===loadToken){this.buildPalette();if(this.page===1)this.loadSourceChoices(day,version,token);this.node('editStatus').textContent='아이콘을 클릭해 추가하고, 화면에서 선택해 이동·크기 조절하세요.';this.controls();this.draw();}},
+ async load(day,version,token,custom){await originalLoad.call(this,day,version,token,custom);if(this.scene&&token===loadToken){this.buildPalette();if(this.page===1)this.loadSourceChoices(day,version,token);this.node('editStatus').textContent='아이콘을 클릭해 추가하고, 화면에서 선택해 이동·크기 조절하세요.';this.controls();this.draw();}},
 });
 function installEditorUX(){
  for(const ed of Object.values(editors)){
@@ -518,15 +529,15 @@ el('refreshImages').onclick=async()=>{
  }catch{if(token===loadToken)el('status').textContent='최신 영상을 가져오지 못했습니다. 기존 영상과 편집 내용은 유지됩니다. 잠시 후 다시 시도해 주세요.';}finally{refreshing=false;refreshControls();}
 };
 // Read the archived report for the selected date, never substitute a newer forecast.
-async function loadCityForecast(day,version,token){
+async function loadCityForecast(day,version,token,custom){
  const panel=el('cityForecast'),host=el('cityForecastTable'),meta=el('cityForecastMeta');
  panel.hidden=false;if(tfMode)el('tfSummary').hidden=true;host.replaceChildren();el('cityForecastWeights').textContent='';meta.textContent='도시별 예보를 불러오고 있습니다…';
  const cell=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
  const num=value=>Number.isFinite(value)?value.toFixed(1):'—';
  try{
-  const r=await reportFetch(`${reportRoot}/${day}/report.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
+  const r=custom?{ok:true,json:()=>custom}:await reportFetch(`${reportRoot}/${day}/report.json?v=${version}`,{signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error('report');const data=await r.json();if(token!==loadToken)return;
-  if(data.date!==format(day)||!Array.isArray(data.forecast))throw Error('date');
+  if((!custom&&data.date!==format(day))||!Array.isArray(data.forecast))throw Error('date');
   if(tfMode){el('tfTemperature').textContent='(기온) '+(data.summary?.temperature||'—')+(data.minimum_note?' ※ '+data.minimum_note:'');el('tfWeather').textContent='(개황) '+(data.summary?.weather||'—');el('tfSummary').hidden=false;}
   const cities=['서울','인천','수원','원주','대전','대구','광주','부산'];
   const rows=new Map((data.forecast_table||data.forecast).map(r=>[r.date,r]));
@@ -534,9 +545,9 @@ async function loadCityForecast(day,version,token){
   const tables=[];
   for(let offset=0;offset<dates.length;offset+=5){
    const days=dates.slice(offset,offset+5),table=document.createElement('table');
-   table.setAttribute('aria-label',`${days[0]}부터 5일간 도시별 예보`);
+   table.setAttribute('aria-label',`${days[0]}부터 ${days.length}일간 도시별 예보`);
    const cols=document.createElement('colgroup');
-   for(const cls of ['city-col',...Array.from({length:5},()=>['temp-col','temp-col','weather-col','weather-col']).flat()]){const col=document.createElement('col');col.className=cls;cols.append(col);}table.append(cols);
+   for(const cls of ['city-col',...Array.from({length:days.length},()=>['temp-col','temp-col','weather-col','weather-col']).flat()]){const col=document.createElement('col');col.className=cls;cols.append(col);}table.append(cols);
    const head=document.createElement('thead'),top=document.createElement('tr'),middle=document.createElement('tr'),bottom=document.createElement('tr');
    for(const [name,cls] of [['도시','city-name']]){const th=cell('th',name,cls);th.rowSpan=3;th.scope='col';top.append(th);}
    days.forEach((date,i)=>{
@@ -575,6 +586,7 @@ async function loadCityForecast(day,version,token){
  }catch{if(token===loadToken){host.replaceChildren();meta.textContent='이 날짜의 도시별 예보 원자료를 불러오지 못했습니다.';}}
 }
 async function show(){
+ if(tfMode)rangeMode(false);
  const token=++loadToken,day=el('date').value;if(!slotValid(day))return;for(const ed of Object.values(editors))ed.clear();refreshControls();
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','');el('status').textContent=tfMode?`${slotLabel(day)} 예보 기준 TF 주간전망 · 금요일 다음 주 / 월요일 이번 주`:`${format(day)} 자료입니다. `+(index.automatic_generation?'매일 오전 7시 기준 자동 생성 · ':'자동 생성 연결 중 · ')+(day!==today?'오늘 자료가 아니므로 날짜를 확인해 주세요.':'');
  if(tfMode){
@@ -602,7 +614,123 @@ function updatePublicationWarning(dates){
  if(missing)alert.textContent=
    `${parts.year}-${parts.month}-${parts.day} 07시 기준 에너지기상 보고서가 아직 발행되지 않았습니다. 최신 게시 자료는 ${format(dates[0])}입니다. 자동 재시도 결과를 확인해 주세요.`;
 }
+function rangeMode(custom){
+ const ed=editors[2];
+ el('pdf').hidden=custom;
+ ed.node('saveLayout').textContent=custom?'브라우저 저장':window.energyShared?'공유 저장':'편집 저장';
+ document.querySelectorAll('.shared-reload,.city-forecast-note').forEach(n=>n.hidden=custom);
+ el('cityForecast').querySelector('h2').textContent=custom?'8대도시 기간별 예보':'8대도시 5일예보';
+}
+function rangeScene(rows,normals,palette){
+ const bg=document.createElement('canvas');bg.width=1920;bg.height=620;
+ const c=bg.getContext('2d'),w=1774/rows.length,x=i=>146+w*(i+.5);
+ const scene={width:1920,height:620,revision:1,palette,groups:[],texts:[],labels:[],panels:[],boundaries:[],group_bounds:{x:146,y:62,w:1774,h:120}};
+ const label=(x,y,text,size,color='#151515')=>scene.labels.push({x,y,text,size,color,bold:true,anchor:'mm'});
+ c.fillStyle='white';c.fillRect(0,0,1920,620);c.fillStyle='#f8bd8a';c.fillRect(0,62,146,558);
+ c.fillStyle='#222';for(const y of [0,60,181,617])c.fillRect(0,y,1920,3);
+ label(73,103,'기상',34);label(73,146,'개황',34);label(73,405,'기온',34);
+ const vals=rows.flatMap(r=>['min','max'].flatMap(k=>[r[k],normals[r.date][k].lower,normals[r.date][k].upper]));
+ const low=Math.min(...vals),high=Math.max(...vals),y=v=>562-260*(v-low)/Math.max(1,high-low);
+ function path(v,reverse=false){
+  const ids=rows.map((_,i)=>i);if(reverse)ids.reverse();
+  const first=ids.shift();c[reverse?'lineTo':'moveTo'](x(first),y(v[first]));
+  let last=first;
+  for(const i of ids){const m=(x(last)+x(i))/2;c.bezierCurveTo(m,y(v[last]),m,y(v[i]),x(i),y(v[i]));last=i;}
+ }
+ for(const k of ['max','min']){
+  c.beginPath();path(rows.map(r=>normals[r.date][k].upper));path(rows.map(r=>normals[r.date][k].lower),true);
+  c.fillStyle=k==='max'?'#f9dcdc':'#dbe8f6';c.fill();
+ }
+ for(const k of ['max','min']){
+  const color=k==='max'?'#e60012':'#0074bf';
+  c.strokeStyle=color;c.lineWidth=6;c.beginPath();path(rows.map(r=>r[k]));c.stroke();
+  rows.forEach((r,i)=>{c.beginPath();c.arc(x(i),y(r[k]),9,0,7);c.fillStyle=color;c.fill();
+   label(x(i),y(r[k])+((k==='max')===(r.max>=r.min)?-28:32),r[k].toFixed(1),36,color);});
+ }
+ const regions=['수도권','수도권','수도권','강원','충청','영남','호남','영남'];
+ rows.forEach((r,i)=>{
+  const date=new Date(r.date+'T00:00Z'),dow=date.getUTCDay(),cx=x(i);
+  c.fillStyle='#aaa';for(let yy=3;yy<181;yy+=6)c.fillRect(cx-w/2,yy,2,3);
+  label(cx,31,(date.getUTCMonth()+1)+'/'+date.getUTCDate()+'('+'일월화수목금토'[dow]+')',31,dow===0||['01-01','03-01','05-05','06-06','08-15','10-03','10-09','12-25'].includes(r.date.slice(5))?'#dc2626':dow===6?'#1561a6':'#111');
+  const wet=new Set(),icons=[0,1].map(p=>{
+   const texts=Object.values(r.cities).map(o=>o.weather[p]);
+   texts.forEach((s,j)=>{if(/눈|비|소나기/.test(s))wet.add(regions[j]);});
+   const sky=texts.map(s=>/흐/.test(s)?'cloudy':/구름/.test(s)?'sun_cloud_b':'clear');
+   const counts=sky.reduce((a,k)=>{a[k]=(a[k]||0)+1;return a;},{});
+   const main=Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0];
+   const rain=texts.some(s=>/비|소나기/.test(s)),snow=texts.some(s=>/눈/.test(s));
+   const precip=snow?rain?'snow_rain_a':'snow':rain?'rain':null;
+   return precip?[main,precip]:[main];
+  });
+  const parts=icons[0].join()===icons[1].join()?icons[0]:[...icons[0],'arrow_right',...icons[1]];
+  const widths=parts.map(k=>k==='arrow_right'?.46:1),size=Math.min(108,(w-16)/widths.reduce((a,b)=>a+b));
+  let left=cx-size*widths.reduce((a,b)=>a+b)/2;
+  parts.forEach((key,j)=>{
+   const width=size*widths[j],small=/^(snow|rain)/.test(key),h=small?size*.62:width;
+   scene.groups.push({src:palette[key]||editorSymbols[key],x:left+(width-h)/2,y:122-h/2,w:h,h});
+   if(small){label(left+width*.11,122,'(',size*.53);label(left+width*.89,122,')',size*.53);}
+   left+=width;
+  });
+  if(wet.size){const a=[...wet],bw=Math.min(w-16,265);scene.texts.push({x:cx-bw/2,y:187,w:bw,h:43,text:a.length===5?'전국 곳곳':a.length>2?a.slice(0,2).join('·')+'\n'+a.slice(2).join('·'):a.join('·')});}
+  const flags=['min','max'].map(k=>r[k]<normals[r.date][k].p10?'이상저온':r[k]>normals[r.date][k].p90?'이상고온':'');
+  const names=[...new Set(flags.filter(Boolean))];if(names.length)label(cx,249,names.join('·'),names.length>1?18:24,names[0]==='이상저온'?'#0074bf':'#e60012');
+ });
+ return {scene,bg};
+}
+if(tfMode&&el('rangeTF')){
+ const issue=el('rangeIssue'),start=el('rangeStart'),days=el('rangeDays'),build=el('rangeBuild'),note=el('rangeNote');
+ let bundle,rows=[];
+ function update(){
+  if(!rows.length){build.disabled=true;return [];}
+  const i=rows.findIndex(r=>r.date===start.value),slice=rows.slice(i,i+Number(days.value));
+  build.disabled=i<0||slice.length!==Number(days.value)||slice.some((r,j)=>Date.parse(r.date)!==Date.parse(start.value)+86400000*j||!bundle.normals[r.date]||![r.min,r.max].every(Number.isFinite));
+  el('rangeEnd').textContent=build.disabled?'제공 기간을 확인하세요':'~ '+slice.at(-1).date;
+  return slice;
+ }
+ function choose(){
+  rows=bundle.reports[issue.value].rows;
+  start.min=rows[0].date;start.max=rows.at(-3).date;start.value=rows[0].date;
+  days.value=String(Math.min(5,rows.length));update();
+ }
+ for(let n=3;n<=10;n++)days.add(new Option(n+'일',n));
+ issue.onchange=choose;start.oninput=days.onchange=update;el('rangeBack').onclick=show;
+ el('rangeTF').ontoggle=async()=>{
+  if(!el('rangeTF').open||bundle)return;
+  try{
+   const data=await (await reportFetch('energy_main/latest.json',{cache:'no-store'})).json();
+   for(const key of Object.keys(data.reports).sort().reverse()){
+    const r=data.reports[key];if(r.short_product!=='land'||r.rows.length<3)continue;
+    issue.add(new Option((key===data.today_ymd?'최신 · ':'')+format(key)+' 육상 '+r.short_issue.slice(8)+'시 / 중기 '+r.mid_issue.slice(4,6)+'월 '+r.mid_issue.slice(6,8)+'일 18시',key));
+   }
+   if(!issue.length)throw Error();bundle=data;choose();note.textContent='자유생성본은 이 브라우저에서만 저장됩니다.';
+  }catch{note.textContent='일별 예보를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.';}
+ };
+ build.onclick=async()=>{
+  const slice=update(),ed=editors[2];if(build.disabled)return;
+  if(!ed.scene){note.textContent='정기본 아이콘이 준비된 뒤 다시 시도하세요.';return;}
+  const cities=['서울','인천','수원','원주','대전','대구','광주','부산'];
+  try{
+   const forecast=slice.map(r=>({...r,cities:Object.fromEntries(cities.map(city=>{
+    const v=r.cities[city];return [city,{...v,weather:v.wx,source:r.source==='land'?'short':'mid',product_pm:r.source,weather_resolution:r.display_only_day_wx?'day':'half_day'}];
+   }))}));
+   const custom=rangeScene(forecast,bundle.normals,ed.scene.palette);
+   const title=slice[0].date+' ~ '+slice.at(-1).date;
+   const key='custom-'+title.replaceAll(' ~ ','_')+'_'+[...new Set(slice.map(r=>r.issue))].join('_');
+   const token=++loadToken;
+   await ed.load(key,'',token,custom);if(token!==loadToken)return;if(!ed.scene)throw Error();
+   rangeMode(true);el('figure2').classList.add('report-preview-only');ed.node('palettePanel').hidden=true;ed.node('imageSettings').hidden=true;el('save2').hidden=false;
+   const values=k=>forecast.map(r=>r[k]),span=k=>Math.min(...values(k)).toFixed(1)+'~'+Math.max(...values(k)).toFixed(1)+'℃';
+   const wet=forecast.filter(r=>Object.values(r.cities).some(v=>/비|눈|소나기/.test(v.wx.join(''))));
+   const data={forecast,date:format(issue.value),weights:Object.fromEntries(cities.map((c,i)=>[c,[.4376,.0558,.0448,.0306,.0633,.0838,.0647,.2194][i]])),summary:{temperature:'전국가중 최저 '+span('min')+', 최고 '+span('max'),weather:wet.length?'8대도시 중 강수 예보가 있는 날 '+wet.map(r=>r.date.slice(5)).join(', '):'8대도시 강수 예보 없음'}};
+   await loadCityForecast(issue.value+'05','',token,data);if(token!==loadToken)return;
+   el('status').textContent='자유생성 · '+title;el('cityForecastMeta').textContent=el('tfForecastCaption').textContent=title+' · '+issue.selectedOptions[0].text;
+   note.textContent='자유생성본은 이 브라우저에서만 저장됩니다.';ed.draw();
+  }catch{note.textContent='자료 생성에 실패했습니다. 정기 발행본을 다시 불러와 주세요.';}
+ };
+}
+
 (async()=>{if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));await window.energyAccess?.ready;try{const r=await reportFetch(reportRoot+'/index.json',{cache:'no-store'});if(!r.ok)throw Error('index');index=await r.json();const dates=index.dates.filter(slotValid);if(!dates.length){el('status').textContent='최근 30일 이내 게시된 자료가 없습니다.';return;}for(const d of dates){const o=document.createElement('option');o.value=d;o.textContent=slotLabel(d);el('date').append(o);}el('date').disabled=false;await show();if(!tfMode)updatePublicationWarning(dates);}catch{el('status').textContent='자료 목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.';}})();
+
 
 
 
