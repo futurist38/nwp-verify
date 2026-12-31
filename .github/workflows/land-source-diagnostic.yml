@@ -1,0 +1,23 @@
+name: Verify official land issue 2026123111
+on:
+  push:
+    branches: [diag/land-2026123111]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KMA_AUTH_KEY: ${{ secrets.KMA_AUTH_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read official public forecast, no production writes
+        run: |
+          PYTHONPATH=energy_runtime python - <<'PY'
+          import json
+          from energy_data import request,parse_short
+          issue='2026123111'
+          data=parse_short(request('/api/typ01/url/fct_afs_dl.php',{'reg':'','tmfc1':issue,'tmfc2':issue,'disp':1,'help':0}),issue)
+          print('LAND_RESULT='+json.dumps(data,ensure_ascii=False,separators=(',',':')))
+          PY
