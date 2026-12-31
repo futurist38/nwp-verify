@@ -18,12 +18,11 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),ass
     if(path.startsWith('/storage/v1/object/')){images.set(path,req.postDataBuffer());return reply({Key:'ok'});}
     return reply({message:'unexpected'},500);
    });
-   await page.goto('http://127.0.0.1:8766/energy-weather.html');await page.waitForFunction(()=>!document.getElementById('energyGateKey').disabled);
-   // Entry gate: nothing is loaded and the report stays hidden until the key is verified.
-   assert.equal(await page.locator('#energyMain').isHidden(),true);
-   await page.fill('#energyGateKey','wrong-key');await page.click('#energyGateSubmit');await page.waitForFunction(()=>document.getElementById('energyGateStatus').textContent.includes('올바르지 않습니다'));
-   assert.equal(await page.locator('#energyMain').isHidden(),true);assert.equal(earlyIndex,false);
-   await page.fill('#energyGateKey','test-only-edit-key');await page.click('#energyGateSubmit');await page.waitForFunction(()=>document.getElementById('editStatus').textContent.includes('공유된 편집이 없습니다')||document.getElementById('editStatus').textContent.includes('공유된 편집 내용을'));return page;
+   await page.goto('http://127.0.0.1:8766/energy-weather.html');
+   // Entry gate is disabled: report opens immediately without key prompt; saving still unlocks via edit-key prompt.
+   assert.equal(await page.locator('#energyGate').isHidden(),true);
+   assert.equal(await page.locator('#energyMain').isHidden(),false);
+   await page.waitForFunction(()=>document.getElementById('editStatus').textContent.includes('공유된 편집이 없습니다')||document.getElementById('editStatus').textContent.includes('공유된 편집 내용을'));return page;
   }
   const a=await client(),b=await client();await a.click('#edit');await a.waitForFunction(()=>editors[1].editing);
   await a.evaluate(()=>{editors[1].remember();editors[1].setLabel(0,'공유 저장 검증');const c=document.createElement('canvas');c.width=c.height=8;c.getContext('2d').fillRect(0,0,8,8);const p=editors[1].scene.panels[0];p.src=c.toDataURL();p.updated=true;p.custom=true;});

@@ -16,8 +16,9 @@ const {chromium}=require('playwright');const {spawn,execFileSync}=require('node:
    if(path.endsWith('/energy_editors'))return reply(unlockedAt?[{unlocked_at:unlockedAt}]:[]);
    return reply({message:'unexpected'},500);
   });
-  await page.goto('http://127.0.0.1:8765/energy-weather.html');await page.waitForFunction(()=>!document.getElementById('energyGateKey').disabled);
-  await page.fill('#energyGateKey','test-only-edit-key');await page.click('#energyGateSubmit');
+  await page.goto('http://127.0.0.1:8765/energy-weather.html');
+  assert.equal(await page.locator('#energyGate').isHidden(),true);
+  assert.equal(await page.locator('#energyMain').isHidden(),false);
   await page.waitForFunction(()=>!document.getElementById('edit').disabled);await page.click('#edit');
   assert.ok(await page.locator('#paletteGrid button').count()>10);
   await page.waitForFunction(()=>!editors[1].sourcesLoading);

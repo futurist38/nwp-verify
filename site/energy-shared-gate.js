@@ -5,7 +5,7 @@
  'use strict';
  let resolve;const ready=new Promise(r=>resolve=r);
  const store=typeof EnergySharedStore==='function'?new EnergySharedStore():null;
- const access=window.energyAccess={ready,until:Date.now()+23*3600000,store};
+ const access=window.energyAccess={ready,until:0,store};
  const $=id=>document.getElementById(id);
  function open(){
   const gate=$('energyGate'),main=$('energyMain');

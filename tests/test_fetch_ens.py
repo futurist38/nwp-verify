@@ -121,6 +121,16 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(json.loads(self.temp_path.read_text()), temp)
         self.assertFalse(self.solar_path.exists())
 
+    def test_build_members_doc_preserves_city_member_arrays(self):
+        vals = {21: [[1.23, 2.34], [3.45, 4.56]], 24: [[5.67, 6.78], [7.89, 8.91]]}
+        doc = ens.build_members_doc(vals, RUN, ["서울", "광주"], param="2t")
+        self.assertEqual(doc["run"], "2026123100")
+        self.assertEqual(doc["param"], "2t")
+        self.assertEqual(doc["n_members"], 2)
+        self.assertEqual(doc["step"], [21, 24])
+        self.assertEqual(doc["cities"]["서울"], [[1.2, 3.5], [5.7, 7.9]])
+        self.assertEqual(doc["cities"]["광주"], [[2.3, 4.6], [6.8, 8.9]])
+
     def test_partial_download_is_retried_without_deleting_user_grib(self):
         path = self.root / "ens_ssrd_2026123100.grib2"
         for local in (False, True):

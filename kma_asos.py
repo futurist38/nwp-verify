@@ -45,9 +45,9 @@ MISSING_TOKENS = {"-", "-9", "-9.0", "-9.00", "-99", "-99.0",
                   "-999", "-999.0", "-99.00"}
 
 # 시간자료 46필드 중 사용 필드 (0-base 인덱스)
-# WS(3)·HM(13)은 WW(24) 앞이라 토큰 수와 무관하게 항상 안전 (KmaApi.ps1 실측)
-H_IDX = {"TM": 0, "STN": 1, "WS": 3, "TA": 11, "HM": 13, "RN": 15,
-         "CA_TOT": 25, "SS": 33, "SI": 34}
+# WS(3)·GST_WS(5)·TA(11)·TD(12)·HM(13)·RN(15)·SD_HR3(19)·SD_TOT(21)은 모두 WW(24) 앞이라 안전
+H_IDX = {"TM": 0, "STN": 1, "WS": 3, "GST_WS": 5, "TA": 11, "TD": 12, "HM": 13,
+         "RN": 15, "SD_HR3": 19, "SD_TOT": 21, "CA_TOT": 25, "SS": 33, "SI": 34}
 
 _last_req = 0.0
 
@@ -141,13 +141,21 @@ def _parse_hourly(text: str) -> list[dict]:
         except ValueError:
             continue
         rn = _num(f[H_IDX["RN"]])
+        gst = _num(f[H_IDX["GST_WS"]])
+        has_snow = (len(f) >= 22)
+        sd_hr3 = _num(f[H_IDX["SD_HR3"]]) if has_snow else None
+        sd_tot = _num(f[H_IDX["SD_TOT"]]) if has_snow else None
         rows.append({
             "RN": rn if rn is not None and 0 <= rn < 1000 else None,
             "TM": tm,
             "STN": int(f[H_IDX["STN"]]),
             "TA": _num(f[H_IDX["TA"]]),
+            "TD": _num(f[H_IDX["TD"]]),
             "WS": _num(f[H_IDX["WS"]]),
+            "GST_WS": gst if gst is not None and 0 <= gst < 150 else None,
             "HM": _num(f[H_IDX["HM"]]),
+            "SD_HR3": sd_hr3 if sd_hr3 is not None and 0 <= sd_hr3 < 1000 else None,
+            "SD_TOT": sd_tot if sd_tot is not None and 0 <= sd_tot < 1000 else None,
             "CA_TOT": _num(f[H_IDX["CA_TOT"]]) if tail else None,
             "SS": _num(f[H_IDX["SS"]]) if tail else None,
             "SI": _num(f[H_IDX["SI"]]) if tail else None,

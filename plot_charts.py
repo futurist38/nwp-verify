@@ -166,20 +166,22 @@ def _read_windows(path, short_name, kind, scale=1.0, per_hour=False):
 
 
 def load_ecmwf(path):
-    """ECMWF IFS: {'t2m': DataArray(°C), 'tcc': DataArray(%) or None, 'run': datetime,
-    'dswrf': 3h 평균 W/m²(ssrd 차분) or None, 'tp': 3h 강수 mm or None}"""
-    out = {"dswrf": None, "tp": None}
+    """ECMWF IFS: {'t2m': DataArray(°C), 'tcc'/'lcc'/'mcc'/'hcc': DataArray(%) or None,
+    'run': datetime, 'dswrf': 3h 평균 W/m²(ssrd 차분) or None, 'tp': 3h 강수 mm or None}"""
+    out = {"tcc": None, "lcc": None, "mcc": None, "hcc": None, "dswrf": None, "tp": None}
     ds_t = _subset(_open(path, {"shortName": "2t"}))
     out["t2m"] = ds_t["t2m"] - 273.15
     out["run"] = pd.Timestamp(ds_t.time.values).to_pydatetime()
-    try:
-        ds_c = _subset(_open(path, {"shortName": "tcc"}))
-        tcc = ds_c["tcc"]
-        # IFS tcc는 0~1 비율 → %
-        out["tcc"] = tcc * 100.0 if float(tcc.max()) <= 1.5 else tcc
-    except Exception:
-        print("[판독] ECMWF tcc 없음 — 기온만 표출 (해당 런 미제공 가능)")
-        out["tcc"] = None
+    for key in ("tcc", "lcc", "mcc", "hcc"):
+        try:
+            ds_c = _subset(_open(path, {"shortName": key}))
+            da = ds_c[key]
+            # IFS 운량은 0~1 비율 → %
+            out[key] = da * 100.0 if float(da.max()) <= 1.5 else da
+        except Exception:
+            if key == "tcc":
+                print("[판독] ECMWF tcc 없음 — 기온만 표출 (해당 런 미제공 가능)")
+            out[key] = None
     # 2026-09-06 추가: 일사(ssrd, J/m² 누적)·강수(tp, m 누적) → 3h 창
     for sn, key, kw in (("ssrd", "dswrf", dict(kind="accum", per_hour=True)),
                         ("tp", "tp", dict(kind="accum", scale=1000.0))):

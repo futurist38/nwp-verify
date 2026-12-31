@@ -159,12 +159,19 @@ def _city_indices(gid):
     return idx
 
 
-def summarize(path: str, param: str = "2t") -> dict:
+def _members_path(out_dir: str, run_tag: str, param: str) -> str:
+    return os.path.join(out_dir, f"members_{param}_{run_tag}.json")
+
+
+def _read_grib_members(grib_path: str, param: str = "both") -> tuple[str, dt.datetime, dict[int, list]]:
+    """ENS GRIB에서 멤버번호(perturbationNumber) 순으로 정렬된 도시별 원값 추출."""
     import eccodes
-    vals = {}
-    accum = {}
+
     run = None
-    with open(path, "rb") as f:
+    idx = None
+    accum: dict[int, dict[int, list[float]]] = {}
+    t2m_by_num: dict[int, dict[int, list[float]]] = {}
+    with open(grib_path, "rb") as f:
         while True:
             gid = eccodes.codes_grib_new_from_file(f)
             if gid is None:
@@ -188,8 +195,12 @@ def summarize(path: str, param: str = "2t") -> dict:
                         raise ValueError(f"ssrd step {step}, member {n}: 비정상 누적값")
                     accum.setdefault(step, {})[n] = values
                 else:
+                    try:
+                        n = int(eccodes.codes_get(gid, "perturbationNumber"))
+                    except Exception:
+                        n = len(t2m_by_num.get(step, {})) + 1
                     v = eccodes.codes_get_values(gid)[idx] - 273.15
-                    vals.setdefault(step, []).append(v)
+                    t2m_by_num.setdefault(step, {})[n] = v
             finally:
                 eccodes.codes_release(gid)
     if run is None:
@@ -198,6 +209,38 @@ def summarize(path: str, param: str = "2t") -> dict:
         vals = ssrd_windows(accum, run)
         if not vals:
             raise ValueError("ssrd 3시간 차분 불가")
+    else:
+        vals = {step: [by_n[n] for n in sorted(by_n)] for step, by_n in t2m_by_num.items()}
+    return param, run, vals
+
+
+def build_members_doc(
+    vals_by_step: dict[int, list], run: dt.datetime, city_names: list[str], *, param: str = "2t",
+) -> dict:
+    """도시별 50멤버 원배열 경량 JSON 생성 (향후 시나리오 분기·검증용)."""
+    steps = sorted(vals_by_step)
+    valid_kst = [
+        (run + dt.timedelta(hours=s + KST_OFFSET_H)).strftime("%Y%m%d%H") for s in steps
+    ]
+    n_members = min((len(vals_by_step[s]) for s in steps), default=0)
+    cities: dict[str, list[list[float]]] = {}
+    for ci, name in enumerate(city_names):
+        cities[name] = [
+            [round(float(m[ci]), 1) for m in vals_by_step[s]]
+            for s in steps
+        ]
+    return {
+        "run": run.strftime("%Y%m%d%H"),
+        "param": "ssrd_Wm2" if param == "ssrd" else "2t",
+        "n_members": n_members,
+        "step": steps,
+        "valid_kst": valid_kst,
+        "cities": cities,
+    }
+
+
+def summarize(grib_path: str, param: str = "both") -> dict:
+    param, run, vals = _read_grib_members(grib_path, param)
     return summarize_members_by_step(vals, run, [name for name, *_ in CITIES], param=param)
 
 
@@ -270,8 +313,18 @@ def _collect(args, param):
     )
     if path is None:
         return
+    members_doc = None
     try:
-        summ = summarize(path, param)
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            try:
+                p_name, run_dt, vals = _read_grib_members(path, param)
+                city_names = [name for name, *_ in CITIES]
+                summ = summarize_members_by_step(vals, run_dt, city_names, param=p_name)
+                members_doc = build_members_doc(vals, run_dt, city_names, param=p_name)
+            except Exception:
+                summ = summarize(path, param)
+        else:
+            summ = summarize(path, param)
         count = len(next(iter(summ["cities"].values()))["step"])
         if param == "ssrd" and not args.grib and count != SSRD_WINDOW_COUNT:
             raise ValueError("ssrd 3시간 구간 누락")
@@ -288,6 +341,11 @@ def _collect(args, param):
     with open(out + ".tmp", "w", encoding="utf-8") as f:
         json.dump(summ, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(out + ".tmp", out)
+    if members_doc is not None:
+        m_out = _members_path(OUT_DIR, summ["run"], param)
+        with open(m_out + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(members_doc, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(m_out + ".tmp", m_out)
     print(f"[ENS] 요약 저장: {out} (멤버 {summ['n_members']}, 스텝 {count})")
 
 

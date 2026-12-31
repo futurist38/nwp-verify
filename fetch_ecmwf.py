@@ -56,7 +56,8 @@ def fetch(run_time: int | None = None, source: str = "ecmwf", workers: int = 16)
     # 스텝 병렬 수신 (.part 에 받고 완료 후 개명 — 중단 파일을 '수신됨' 으로 오인하지 않게)
     from ecmwf_parallel import retrieve_parallel
     full = list(request["param"])
-    fallbacks = [[p for p in full if p != "tcc"], ["2t"]]
+    no_layers = [p for p in full if p not in ("lcc", "mcc", "hcc")]
+    fallbacks = [no_layers, [p for p in no_layers if p != "tcc"], ["2t"]]
     request["time"] = latest.hour
     res = retrieve_parallel(client, request, target, workers, fallbacks=fallbacks, tag="[ECMWF]")
     if not res["ok"]:
