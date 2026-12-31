@@ -116,8 +116,8 @@ test("index.html sets 에너지기상 as default tab, keeps 에너지기상(보�
   assert.match(html, /href="energy-weather\.html"[^>]*>에너지기상\(보고용\)\s*↗<\/a>/);
   assert.match(html, /<button data-tab="energy" class="on">에너지기상<\/button>/);
   assert.ok(!html.includes('<button data-tab="today"'));
-  assert.match(html, /href="energy-main\.css\?v=12"/);
-  assert.match(html, /src="energy-main\.js\?v=12"/);
+  assert.match(html, /href="energy-main\.css\?v=13"/);
+  assert.match(html, /src="energy-main\.js\?v=13"/);
   assert.match(html, /data-role-min="admin" data-tab="krsi">K-RSI 지수<\/button>/);
   assert.match(html, /<section id="tab-krsi" class="tab card">/);
   assert.ok(html.indexOf("overview.js") < html.indexOf("app.js"));
@@ -1079,4 +1079,42 @@ test("K-RSI loads history for admin login and clears the view on logout", async 
   await h.setRole("guest");
   assert.equal(h.els.krsiApp.innerHTML, "");
   assert.equal(requests, 1);
+});
+
+test("K-CRI experimental mainland badge renders for admin and supports +1 manual boost toggle", async () => {
+  const h = createHarness({role: "admin", historyFetch: async () => ({ok: false, status: 404})});
+  const bundle = makeSampleBundle(false);
+  bundle.pv_forecast = {
+    krsi: {days: [{date: bundle.today, lead: 0, score: 12}]},
+    kcri: {
+      version: 1,
+      status: "experimental",
+      scope: "mainland",
+      jeju_enabled: false,
+      days: [
+        {date: "2026-12-15", lead: 0, offday: false, kc_honam: 0.96, kc_nat: 0.92, kc_eff: 0.94, temp_c: 18.2, mild: true, level: 1, tier: "관심", temp_capped: false},
+        {date: "2026-12-16", lead: 1, offday: false, kc_honam: 0.70, kc_nat: 0.72, kc_eff: 0.71, temp_c: 14.0, mild: true, level: 0, tier: "보통", temp_capped: false},
+        {date: "2026-12-19", lead: 4, offday: true, kc_honam: 1.05, kc_nat: 0.97, kc_eff: 1.01, temp_c: 8.5, mild: false, level: 2, tier: "주의", temp_capped: false},
+      ],
+    },
+  };
+  await h.mount(bundle);
+  const initialHtml = h.els.krsiApp.innerHTML;
+  assert.match(initialHtml, /K-CRI 육지 출력제어 잠재 위험도/);
+  assert.match(initialHtml, /유효 청천지수 <b>1\.010<\/b>/);
+  assert.match(initialHtml, /계통·정비 제약 수동 가산 \(\+1단계\)/);
+  assert.doesNotMatch(initialHtml, /NaN|undefined|\x7e/);
+  assert.ok(h.els.emKcriGridBoost, "boost checkbox should exist");
+  assert.ok(!h.els.emKcriGridBoost.checked);
+  // Toggle manual boost ON -> 보통(0)->관심(1), 관심(1)->주의(2), 주의(2)->주의(2)
+  h.els.emKcriGridBoost.checked = true;
+  h.els.emKcriGridBoost.onchange();
+  const boostedHtml = h.els.emKcriWrap.innerHTML;
+  assert.equal((boostedHtml.match(/\+1 반영/g) || []).length, 2);
+  assert.match(boostedHtml, /가산 적용 중/);
+  assert.match(boostedHtml, /em-kcri-badge l2">주의<\/i>/);
+  assert.doesNotMatch(boostedHtml, /em-kcri-badge l0">보통<\/i>/);
+  // Non-admin role sees nothing
+  await h.setRole("user");
+  assert.equal(h.els.krsiApp.innerHTML, "");
 });

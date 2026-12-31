@@ -692,8 +692,11 @@ class KrsiTest(PvCase):
         five = self.build(now=now)
         self.assertEqual([d["lead"] for d in five["krsi"]["days"]], [0, 1, 2, 3, 4])
         self.assertEqual(five["krsi"]["days"][:4], four["krsi"]["days"])
+        self.assertEqual([d["lead"] for d in five["kcri"]["days"]], [0, 1, 2, 3, 4])
+        self.assertEqual(five["kcri"]["days"][:4], four["kcri"]["days"])
         self.assertLess(five["krsi"]["days"][4]["output_gw"], five["krsi"]["days"][3]["output_gw"])
-        self.assertEqual({k: v for k, v in five.items() if k != "krsi"}, {k: v for k, v in four.items() if k != "krsi"})
+        self.assertEqual({k: v for k, v in five.items() if k not in ("krsi", "kcri")},
+                         {k: v for k, v in four.items() if k not in ("krsi", "kcri")})
         # D+4 는 같은 자료를 D+3 으로 볼 때와 같은 값이어야 한다(시간별 경로와 동일한 연산).
         later = self.build(now=now + dt.timedelta(days=1), today=TODAY + dt.timedelta(days=1))
         self.assertEqual(later["krsi"]["days"][3]["output_gw"], five["krsi"]["days"][4]["output_gw"])
@@ -796,6 +799,56 @@ class TrainerTest(unittest.TestCase):
         self.assertAlmostEqual(em._pv_tree_adjust(trees, [3, 0.9]), 0.05, delta=0.005)
         self.assertAlmostEqual(em._pv_tree_adjust(trees, [3, 0.1]), -0.05, delta=0.005)
         self.assertNotIsInstance(tr.fit_trees(X[:150], r[:150], n_trees=1, min_leaf=80)[0], list)
+
+
+class KcriTest(unittest.TestCase):
+    def test_kcri_level_rules(self):
+        # 주말·휴일: >=0.90 주의(2), >=0.80 관심(1), <0.80 보통(0) — 기온 무관
+        self.assertEqual(em._kcri_level(0.799, True, True), 0)
+        self.assertEqual(em._kcri_level(0.800, True, False), 1)
+        self.assertEqual(em._kcri_level(0.899, True, True), 1)
+        self.assertEqual(em._kcri_level(0.900, True, False), 2)
+        # 평일: >=0.98 & 온화 -> 주의(2), >=0.98 & 비온화 -> 관심(1 상한), >=0.90 -> 관심(1), <0.90 -> 보통(0)
+        self.assertEqual(em._kcri_level(0.899, False, True), 0)
+        self.assertEqual(em._kcri_level(0.900, False, False), 1)
+        self.assertEqual(em._kcri_level(0.979, False, True), 1)
+        self.assertEqual(em._kcri_level(0.980, False, True), 2)
+        self.assertEqual(em._kcri_level(1.050, False, False), 1)
+
+    def test_build_kcri_mainland_and_temp_cap(self):
+        # 2026-10-16(금, 평일), 2026-10-17(토, 주말), 2026-10-18(일, 주말), 2026-10-19(월, 평일 비온화)
+        days = [dt.date(2026, 10, d) for d in (16, 17, 18, 19)]
+        states = {
+            "2026-10-16": {h: {"kc_honam": 1.02, "kc_nat": 0.98, "t2m": 20.0} for h in em.KRSI_HOURS},
+            "2026-10-17": {h: {"kc_honam": 0.92, "kc_nat": 0.90, "t2m": 6.0} for h in em.KRSI_HOURS},
+            "2026-10-18": {h: {"kc_honam": 0.72, "kc_nat": 0.74, "t2m": 18.0} for h in em.KRSI_HOURS},
+            "2026-10-19": {h: {"kc_honam": 1.04, "kc_nat": 1.00, "t2m": 31.0} for h in em.KRSI_HOURS},
+        }
+        out = em._build_kcri(states, days)
+        self.assertEqual(out["status"], "experimental")
+        self.assertEqual(out["scope"], "mainland")
+        self.assertFalse(out["jeju_enabled"])
+        self.assertEqual(len(out["days"]), 4)
+        # 10-16 평일 온화 kc_eff=1.00 -> 주의(2)
+        self.assertEqual(out["days"][0]["level"], 2)
+        self.assertEqual(out["days"][0]["tier"], "주의")
+        self.assertFalse(out["days"][0]["temp_capped"])
+        # 10-17 주말 비온화 kc_eff=0.91 -> 주의(2)
+        self.assertEqual(out["days"][1]["level"], 2)
+        self.assertTrue(out["days"][1]["offday"])
+        # 10-18 주말 kc_eff=0.73 -> 보통(0)
+        self.assertEqual(out["days"][2]["level"], 0)
+        self.assertEqual(out["days"][2]["tier"], "보통")
+        # 10-19 평일 비온화(31℃) kc_eff=1.02 -> 관심(1) + temp_capped=True
+        self.assertEqual(out["days"][3]["level"], 1)
+        self.assertEqual(out["days"][3]["tier"], "관심")
+        self.assertTrue(out["days"][3]["temp_capped"])
+
+    def test_build_kcri_skips_incomplete_midday(self):
+        days = [dt.date(2026, 10, 16)]
+        states = {"2026-10-16": {12: {"kc_honam": 0.95, "kc_nat": 0.95, "t2m": 18.0}}}
+        out = em._build_kcri(states, days)
+        self.assertEqual(out["days"], [])
 
 
 if __name__ == "__main__":

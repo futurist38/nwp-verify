@@ -1601,6 +1601,7 @@ def _pv_hour_state(
     acc = dict.fromkeys(("t2m", "lcc", "mcc", "hcc", "tcc", "tp", "clr", "ext", "sa"), 0.0)
     belt: dict[str, list[tuple[float, float]]] = {}
     reg_irr: dict[str, int] = {}
+    nat_ghi = nat_clr = honam_ghi = honam_clr = 0.0
 
     def mean(vals: list[float], default: float) -> float:
         ok = [v for v in vals if math.isfinite(v)]
@@ -1636,6 +1637,12 @@ def _pv_hour_state(
         for key, v in zip(acc, vals):
             acc[key] += sh * v
         ens_c = sum(g3) / 3.0
+        if c != "제주":
+            nat_ghi += sh * ens_c
+            nat_clr += sh * clr
+        if c in ("광주", "전주"):
+            honam_ghi += sh * ens_c
+            honam_clr += sh * clr
         name = {"광주": "honam", "전주": "honam", "대전": "cc", "대구": "yn", "부산": "yn"}.get(c)
         if name:
             belt.setdefault(name, []).append((sh, ens_c))
@@ -1654,6 +1661,8 @@ def _pv_hour_state(
     phase = 2.0 * math.pi * day.timetuple().tm_yday / 365.25
     s.update(
         h=h, lead=lead, ghi=ghi, poa=poa, regions=reg_irr,
+        kc_nat=(nat_ghi / nat_clr) if nat_clr >= 20.0 else None,
+        kc_honam=(honam_ghi / honam_clr) if honam_clr >= 20.0 else None,
         has_k=kw >= 0.4, ks=ks_s / kw if kw > 0 else 0.0, kp=kp_s / kw if kw > 0 else 0.0,
         ha_sin=math.sin(math.radians(15.0 * ((h - 0.5) - 12.5))),
         sin_doy=math.sin(phase), cos_doy=math.cos(phase),
@@ -2287,9 +2296,64 @@ def _build_krsi(
     return {"version": 1, "days": days, "sukub": sukub, "scope": "total_pv_national"}
 
 
+KCRI_TIERS = ("보통", "관심", "주의")
+
+
+def _kcri_level(kc_eff: float, offday: bool, mild: bool) -> int:
+    """육지 출력제어 잠재 리스크(K-CRI · 실험) 무학습 3단계 규칙: 0=보통, 1=관심, 2=주의."""
+    if offday:
+        return 2 if kc_eff >= 0.90 else 1 if kc_eff >= 0.80 else 0
+    if kc_eff >= 0.98:
+        return 2 if mild else 1
+    return 1 if kc_eff >= 0.90 else 0
+
+
+def _build_kcri(midday_states: dict[str, dict[int, dict]], day_list: list[dt.date]) -> dict:
+    """D+0–D+4 육지 출력제어 잠재 리스크(K-CRI · 실험). 제주 Track 3 는 입찰제 보고 변경으로 비활성."""
+    days: list[dict] = []
+    for lead, day in enumerate(day_list):
+        iso = day.isoformat()
+        got = midday_states.get(iso, {})
+        if len(got) < len(KRSI_HOURS):
+            continue
+        kc_h_vals = [finite_num(s.get("kc_honam"), 0.0, 2.5) for s in got.values()]
+        kc_n_vals = [finite_num(s.get("kc_nat"), 0.0, 2.5) for s in got.values()]
+        t_vals = [finite_num(s.get("t2m"), -60.0, 60.0) for s in got.values()]
+        if None in kc_h_vals or None in kc_n_vals or None in t_vals:
+            continue
+        kc_honam = sum(kc_h_vals) / len(kc_h_vals)
+        kc_nat = sum(kc_n_vals) / len(kc_n_vals)
+        kc_eff = 0.5 * (kc_honam + kc_nat)
+        temp_c = sum(t_vals) / len(t_vals)
+        mild = abs(temp_c - 19.0) <= 9.0
+        offday = _krsi_offday(day)
+        level = _kcri_level(kc_eff, offday, mild)
+        days.append({
+            "date": iso,
+            "lead": lead,
+            "offday": offday,
+            "kc_honam": round(kc_honam, 3),
+            "kc_nat": round(kc_nat, 3),
+            "kc_eff": round(kc_eff, 3),
+            "temp_c": round(temp_c, 1),
+            "mild": mild,
+            "level": level,
+            "tier": KCRI_TIERS[level],
+            "temp_capped": (not offday) and kc_eff >= 0.98 and (not mild),
+        })
+    return {
+        "version": 1,
+        "status": "experimental",
+        "scope": "mainland",
+        "jeju_enabled": False,
+        "days": days,
+    }
+
+
 def _krsi_extra_rows(
     samples: dict, city_geo: dict[str, dict], kma_sky: dict, model: dict, version: float,
     day: dt.date, lead: int, gain: float,
+    kcri_states: dict[str, dict[int, dict]] | None = None,
 ) -> list[dict]:
     """hourly 에 싣지 않는 날(D+4)의 정오대 총 태양광 출력. 정오대 4시간이 다 없으면 _build_krsi 가 그날을 뺀다."""
     tm = model["target_models"].get("total")
@@ -2298,6 +2362,11 @@ def _krsi_extra_rows(
         return []
     states = {h: _pv_hour_state(hours, city_geo, day, h, kma_sky, lead) for h in range(7, 20)}
     states = {h: s for h, s in states.items() if s is not None}
+    if kcri_states is not None:
+        iso = day.isoformat()
+        for h in KRSI_HOURS:
+            if h in states:
+                kcri_states.setdefault(iso, {})[h] = states[h]
     raw = {h: _pv_predict_cf(tm, s, version) for h, s in states.items()}
     # 축소 계수는 D+3 까지만 학습되므로 그 뒤는 D+3 값을 쓴다.
     cf = _pv_shrink_day(raw, {h: s["clr"] for h, s in states.items()}, _pv_lead_shrink(model, min(lead, 3)))
@@ -2387,6 +2456,7 @@ def build_pv_forecast(
                     band[m][key] = slots[key] if flux is None else (flux, *slots[key][1:])
 
     hourly: list[dict] = []
+    kcri_states: dict[str, dict[int, dict]] = {}
     nowcast: dict | None = None
     ens_used = False
     for lead, day_obj in enumerate(day_list):
@@ -2396,6 +2466,9 @@ def build_pv_forecast(
             continue
         states = {h: _pv_hour_state(hours, city_geo, day_obj, h, kma_sky, lead) for h in range(7, 20)}
         states = {h: s for h, s in states.items() if s is not None}
+        for h in KRSI_HOURS:
+            if h in states:
+                kcri_states.setdefault(iso, {})[h] = states[h]
         clear = {h: s["clr"] for h, s in states.items()}
         alpha = _pv_lead_shrink(model, lead)
 
@@ -2474,12 +2547,14 @@ def build_pv_forecast(
         temp_anom_by_date = _krsi_temp_anomalies(verif_p, krsi_days, now)
     prior_streak = _krsi_prior_streak(verif_p, today, caps.get("total", 0.0), now)
     extra = [row for lead in range(len(day_list), len(krsi_days)) for row in _krsi_extra_rows(
-        samples, city_geo, kma_sky, model, version, krsi_days[lead], lead, scaler.get("total", 1.0))]
+        samples, city_geo, kma_sky, model, version, krsi_days[lead], lead, scaler.get("total", 1.0),
+        kcri_states=kcri_states)]
     krsi = _build_krsi(
         [*hourly, *extra], krsi_days, caps.get("total", 0.0),
         _pv_load_latest_sukub(verif_p, today, now), temp_anom_by_date,
         initial_streak=prior_streak,
     )
+    kcri = _build_kcri(kcri_states, krsi_days)
 
     return {
         "model_version": model.get("version", 5),
@@ -2497,6 +2572,7 @@ def build_pv_forecast(
         "nowcast": nowcast,
         "hourly": hourly,
         "krsi": krsi,
+        "kcri": kcri,
         "backtest": {
             "data_range": model.get("data_range"),
             "eval_range": model.get("eval_range"),

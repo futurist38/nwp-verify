@@ -3345,6 +3345,58 @@
         }
       }
 
+      const KCRI_TIERS = ["보통", "관심", "주의"];
+      const KCRI_BOOST_KEY = "kpx-energy-kcri-boost-v1";
+      function loadKcriBoost() {
+        try { return root.localStorage?.getItem(KCRI_BOOST_KEY) === "1"; } catch (_) { return false; }
+      }
+      function saveKcriBoost(on) {
+        try { root.localStorage?.setItem(KCRI_BOOST_KEY, on ? "1" : "0"); } catch (_) {}
+      }
+
+      function buildKcriSection(kcri, boostOn, krsiDays) {
+        const leadByDate = new Map((Array.isArray(krsiDays) ? krsiDays : []).map(d => [d.date, d.lead]));
+        const days = (Array.isArray(kcri?.days) ? kcri.days : [])
+          .filter(d => d && d.date && finite(d.kc_eff) && (!leadByDate.size || leadByDate.has(d.date)));
+        if (!days.length) return "";
+        const fmtKc = v => finite(v) ? v.toFixed(3) : "—";
+        const cards = days.map(d => {
+          const info = fmtDate(d.date);
+          const lead = leadByDate.has(d.date) ? leadByDate.get(d.date) : (Number(d.lead) || 0);
+          const baseLvl = Math.max(0, Math.min(2, Number(d.level) || 0));
+          const effLvl = boostOn ? Math.min(2, baseLvl + 1) : baseLvl;
+          const boosted = effLvl > baseLvl;
+          const dayType = d.offday ? (info.isWeekend ? "주말" : "휴일") : "평일";
+          const tempState = d.mild ? "온화" : (d.temp_capped ? "비온화 · 평일 상한" : "비온화");
+          const tip = `D+${lead} ${d.date}(${info.dow}) · ${dayType} · 유효 청천지수 ${fmtKc(d.kc_eff)} (호남 ${fmtKc(d.kc_honam)} · 전국 ${fmtKc(d.kc_nat)}) · 정오 기온 ${finite(d.temp_c) ? d.temp_c.toFixed(1) + "℃" : "—"} (${tempState})`
+            + (boosted ? ` · 계통·정비 제약 수동 가산(+1단계: ${KCRI_TIERS[baseLvl]}→${KCRI_TIERS[effLvl]})` : "");
+          return `
+            <div class="em-kcri-card l${effLvl}" title="${esc(tip)}">
+              <div class="em-kcri-top">
+                <span>D+${lead} · ${esc(info.md)}(${esc(info.dow)}) <small>${dayType}</small></span>
+                <i class="em-kcri-badge l${effLvl}">${KCRI_TIERS[effLvl]}</i>
+              </div>
+              <div class="em-kcri-metric">유효 청천지수 <b>${fmtKc(d.kc_eff)}</b>${boosted ? `<span class="em-kcri-boosted">+1 반영</span>` : ""}</div>
+              <div class="em-kcri-sub">호남 ${fmtKc(d.kc_honam)} · 전국 ${fmtKc(d.kc_nat)} · 정오 ${finite(d.temp_c) ? d.temp_c.toFixed(1) + "℃" : "—"} (${tempState})</div>
+            </div>`;
+        }).join("");
+        return `
+          <section class="em-kcri-box" aria-label="육지 출력제어 잠재 위험도 K-CRI 실험">
+            <div class="em-kcri-head">
+              <div class="em-kcri-title-wrap">
+                <h3>K-CRI 육지 출력제어 잠재 위험도 <span class="em-kcri-exp">실험 · D+0–D+4</span>${boostOn ? ` <span class="em-kcri-boosted">가산 적용 중</span>` : ""}</h3>
+                <p class="em-krsi-page-sub">기상 유발 잠재 위험도(무학습 규칙) · 호남–충청 송전선로 휴전·원전 정비 시 우측 스위치로 +1단계 보정</p>
+              </div>
+              <label class="em-kcri-boost-ctrl${boostOn ? " on" : ""}" title="호남–충청 북상 송전선로 휴전·예방정비 또는 원전 출력 제약 기간에 현업 판단으로 위험도를 +1단계 가산합니다">
+                <input type="checkbox" id="emKcriGridBoost"${boostOn ? " checked" : ""} />
+                <span>계통·정비 제약 수동 가산 (+1단계)</span>
+              </label>
+            </div>
+            <div class="em-kcri-grid">${cards}</div>
+            <div class="em-kcri-note">기준: 유효 청천지수 = 0.5×(호남+전국) · 주말·휴일 관심 ≥0.80 / 주의 ≥0.90 · 평일 관심 ≥0.90 / 주의 ≥0.98(온화 기온 10–28℃ 한정) · 제주 미표출(입찰제 보고 체계 변경으로 검증 불가)</div>
+          </section>`;
+      }
+
       async function renderKrsiPage() {
         const page = root.document?.getElementById("krsiApp");
         if (!page) return;
@@ -3390,6 +3442,8 @@
         const leadRanges = prelim => allStreaks(days.map(day => day.prelim === prelim), 1)
           .map(({start, end}) => start === end ? `D+${start}` : `D+${start}–D+${end}`).join(", ");
         const quantitative = leadRanges(false), preliminary = leadRanges(true);
+        const kcriBoost = loadKcriBoost();
+        const kcriHtml = buildKcriSection(pvData?.kcri, kcriBoost, days);
         page.innerHTML = `
           <div class="em-krsi-page-head">
             <div><h2>향후 10일 K-RSI 전망</h2>
@@ -3410,6 +3464,7 @@
           </div>
           ${krsiPvChart(days)}
           <div class="em-krsi-grid em-krsi-page-grid">${cards}</div>
+          ${kcriHtml ? `<div id="emKcriWrap">${kcriHtml}</div>` : ""}
           <div id="emKrsiHistory"><p role="status" class="em-krsi-page-sub">과거 K-RSI 자료를 불러오는 중…</p></div>
           <details class="em-krsi-guide">
             <summary>산정 기준 및 검증 요약</summary>
@@ -3422,6 +3477,19 @@
               <li><b>실적 검증(2022–2026)</b>에서 연평균 유의 이상은 15.6일, 경고는 1.6일이었습니다. 2026년 12월 7–10일 정오 시장수요가 11.0 GW 이상 증가한 구간은 나흘 연속 유의(64–67점)로 나타났습니다.</li>
             </ul>
           </details>`;
+        const bindKcriBoost = () => {
+          const boostEl = $id("emKcriGridBoost");
+          const wrapEl = $id("emKcriWrap");
+          if (boostEl && wrapEl) {
+            boostEl.onchange = () => {
+              const on = Boolean(boostEl.checked);
+              saveKcriBoost(on);
+              wrapEl.innerHTML = buildKcriSection(pvData?.kcri, on, days);
+              bindKcriBoost();
+            };
+          }
+        };
+        bindKcriBoost();
         const container = $id("emKrsiHistory");
         let history = bundle.krsi_history;
         if (!history && !preloadedBundle && typeof root.fetch === "function") {
