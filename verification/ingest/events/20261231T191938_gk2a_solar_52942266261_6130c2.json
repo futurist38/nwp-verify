@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "gk2a_solar",
+  "label": "GK2A 위성일사",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2026-12-31T19:09:38+09:00",
+  "ended_kst": "2026-12-31T19:19:38+09:00",
+  "duration_s": 600.1,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] 202612292200 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612300200 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612300200 실패(2/3): NetCDF 아님: b''\n[GK2A] 202612300400 실패(1/3): NetCDF 아님: b''\n[GK2A] 202612300400 실패(2/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[GK2A] 202612300400 실패(3/3): NetCDF 아님: b''\n[GK2A] 202612300500 실패(1/3): NetCDF 아님: b\"<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't \"\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "daily-nwp",
+  "run_id": "52942266261",
+  "run_attempt": "1"
+}
