@@ -26,6 +26,7 @@ KEYS = {
     'scores': ('valid_kst', 'city', 'model', 'run_utc', 'var'),
     'nowcast': ('issue_utc', 'lead_min', 'method'),
     'ppabtm': ('baseDateTime',),
+    'sukub': ('baseDateTime',),
 }
 MISSING = object()
 

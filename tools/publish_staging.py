@@ -193,6 +193,8 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
         if str(repo) not in sys.path:
             sys.path.insert(0, str(repo))
         import energy_main
+        if energy_main.copy_krsi_history(snapshot, repo / "verification"):
+            print("[staging] K-RSI 이력 포함")
         today = energy_main.now_kst().date()
         payload = None
         # staging 브랜치의 verification/* 가 오래됐을 수 있으므로 origin/main 최신 검증 자료를 우선 사용
@@ -204,6 +206,7 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
                     "verification/kim_solar_1h",
                     "verification/kmafcst",
                     "verification/ppabtm",
+                    "verification/sukub",
                     "verification/obs",
                     "verification/ens",
                 ]
@@ -225,6 +228,15 @@ def _write_staging_pv_forecast(repo: Path, snapshot: Path) -> bool:
         dest = snapshot / "energy_main" / "pv_forecast.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        latest_p = snapshot / "energy_main" / "latest.json"
+        if latest_p.is_file():
+            try:
+                latest_doc = json.loads(latest_p.read_text(encoding="utf-8"))
+                if isinstance(latest_doc, dict):
+                    latest_doc["pv_forecast"] = payload
+                    latest_p.write_text(json.dumps(latest_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            except (OSError, ValueError):
+                pass
         print(f"[staging] 태양광 발전량 예측·백테스트 포함 (시간 {len(payload.get('hourly') or [])}h)")
         return True
     except Exception as exc:

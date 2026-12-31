@@ -681,6 +681,45 @@
       };
     }
 
+    // K-RSI 정량 지수(D+0–D+3)가 제공되면 육지 유의·경고는 K-RSI 60점 이상 기준으로 대체
+    const krsiDays = Array.isArray(opts.krsi?.days) ? opts.krsi.days : null;
+    if (krsiDays && krsiDays.length) {
+      const hits = krsiDays.filter(d => finite(d?.score) && d.score >= 60);
+      if (hits.length) {
+        const peak = hits.slice().sort((a, b) => (b.score - a.score) || ((a.lead ?? 0) - (b.lead ?? 0)))[0];
+        const firstInfo = fmtDate(hits[0].date);
+        const lastInfo = fmtDate(hits[hits.length - 1].date);
+        const rangeLabel = hits.length === 1
+          ? `${firstInfo.md}(${firstInfo.dow})`
+          : `${firstInfo.md}(${firstInfo.dow})–${lastInfo.md}(${lastInfo.dow})`;
+        landAlert = {
+          level: peak.score >= 80 ? "alert" : "warn",
+          days: peak.streak >= 2 ? peak.streak : hits.length,
+          dates: hits.map(d => d.date),
+          rangeLabel,
+          demandTags: [],
+          hasSnow: false,
+          lightLoadNote: false,
+          hasWeakWind: false,
+          basis: "krsi",
+          transPcts: [],
+          modelsAgreeMin: null,
+          krsi: {
+            score: Math.round(peak.score),
+            tier: peak.tier || (peak.score >= 80 ? "태양광 경고" : "태양광 유의"),
+            deficit_gw: finite(peak.deficit_gw) ? peak.deficit_gw : 0,
+            streak: Number(peak.streak) || 0,
+            s: finite(peak.s) ? peak.s : 0,
+            d: finite(peak.d) ? peak.d : 0,
+            p: finite(peak.p) ? peak.p : 0,
+            sukub: opts.krsi?.sukub || null,
+          },
+        };
+      } else {
+        landAlert = null;
+      }
+    }
+
     let jejuAlert = null;
     const jejuStreaks = allStreaks(jejuFlags, 2).sort((a, b) => (b.len - a.len) || (a.start - b.start));
     if (jejuStreaks.length) {
@@ -696,6 +735,268 @@
     }
     return {landAlert, jejuAlert, horizonDays: horizon.filter(Boolean).length};
   }
+
+  const KRSI_TIERS = ["정상", "태양광 관심", "태양광 유의", "태양광 경고"];
+  const KRSI_YEARS = [2026, 2025, 2024, 2023, 2022, 2021];
+  const krsiTier = score => score >= 80 ? 3 : score >= 60 ? 2 : score >= 40 ? 1 : 0;
+  const krsiDeficit = gw => finite(gw) ? `${gw >= 0.05 ? "−" : ""}${gw.toFixed(1)} GW` : "—";
+  // 정량 산식과 같은 월 중순 기대 이용률(%). 예비 전망은 해당 월 대표값만 사용한다.
+  const KRSI_EXPECTED_CF = [44.7, 51.9, 58.3, 59.7, 61.6, 54.8, 48.2, 51.5, 48.7, 48.7, 44.2, 34.5];
+  const KRSI_SKY_DROP = [0, 25, 60, 80];
+
+  function krsiSky(row) {
+    const shares = [0, 0, 0, 0];
+    let weight = 0;
+    for (const [city, w] of Object.entries(SOLAR_WEIGHTS)) {
+      const wx = row?.cities?.[city]?.wx;
+      if (!Array.isArray(wx)) continue;
+      const slots = wx.filter(text => /맑|구름|흐|비|소나기|눈/.test(text));
+      if (!slots.length) continue;
+      weight += w;
+      for (const text of slots) shares[skyClass(text).rank] += w / slots.length;
+    }
+    if (!weight) return null;
+    const drop = round1(shares.reduce((sum, share, i) => sum + share * KRSI_SKY_DROP[i], 0) / weight);
+    const summary = ["맑음", "구름많음", "흐림", "강수"].map((label, i) =>
+      shares[i] ? `${label} ${Math.round(shares[i] / weight * 100)}%` : "").filter(Boolean).join(" · ");
+    return {drop, summary};
+  }
+
+  function krsiOutlook(bundle, rows, pvData) {
+    const forecast = pvData?.krsi?.days;
+    const capacity = pvData?.capacities_mw?.total || 42547.06;
+    const ppCap = pvData?.capacities_mw?.ppabtm || 30061.21;
+    const ppRatio = capacity > 0 ? ppCap / capacity : 0.70654;
+    let streak = 0;
+    return Array.from({length: 10}, (_, lead) => {
+      const date = addIsoDays(bundle.today || rows[0].date, lead);
+      const quant = lead < 5 && Array.isArray(forecast) && forecast.find(day => day?.date === date && finite(day.score));
+      if (quant) {
+        streak = quant.streak ?? (quant.rel_drop_pct >= 40 ? streak + 1 : 0);
+        const totalPeak = finite(quant.peak_gw) ? quant.peak_gw : (finite(quant.output_gw) ? round1(quant.output_gw * 1.12) : null);
+        const pp_peak_gw = finite(quant.ppabtm_peak_gw) ? quant.ppabtm_peak_gw : (finite(totalPeak) ? round1(totalPeak * ppRatio) : null);
+        const pp_expected_peak_gw = finite(quant.expected_gw) ? round1(quant.expected_gw * ppRatio * 1.12) : null;
+        return {...quant, lead, streak, t: krsiTier(quant.score), prelim: false, peak_gw: totalPeak, pp_peak_gw, pp_expected_peak_gw};
+      }
+      const row = rows.find(r => r.date === date);
+      const sky = krsiSky(row);
+      if (!sky) {
+        streak = 0;
+        return {date, lead, score: null};
+      }
+      const {month, isWeekend} = fmtDate(date);
+      const norm = bundle.normals?.[date];
+      const anomaly = [row.min, row.max, norm?.min?.mean, norm?.max?.mean].every(finite)
+        ? round1((row.min + row.max - norm.min.mean - norm.max.mean) / 2) : 0;
+      const expected_gw = round1(capacity / 1000 * (KRSI_EXPECTED_CF[month - 1] / 100));
+      const deficit = expected_gw * (sky.drop / 100);
+      const output_gw = round1(Math.max(0, expected_gw - deficit));
+      const expected_peak_gw = round1(expected_gw * 1.12);
+      const peak_gw = round1(output_gw * 1.12);
+      const pp_expected_peak_gw = round1(ppCap / 1000 * (KRSI_EXPECTED_CF[month - 1] / 100) * 1.12);
+      const pp_peak_gw = round1(pp_expected_peak_gw * (1 - sky.drop / 100));
+      const s = Math.min(40, 2 * deficit) + Math.min(20, sky.drop / 4);
+      const demand = [12, 1, 2].includes(month) ? 15 - 1.5 * anomaly
+        : [6, 7, 8].includes(month) ? 5 + 3 * anomaly : 10;
+      const d = isWeekend || deficit < 5 ? 0 : Math.max(0, Math.min(25, demand));
+      streak = sky.drop >= 40 ? streak + 1 : 0;
+      const p = [0, 0, 8, 12, 15, 18][Math.min(5, streak)];
+      const raw = Math.min(100, Math.round(s + d + p));
+      const score = Math.min(raw, isWeekend ? 59 : lead >= 2 && streak < 2 ? 79 : 100);
+      return {date, lead, prelim: true, sky, score, t: krsiTier(score), streak, s, d, p, capped: score < raw, output_gw, expected_gw, deficit_gw: round1(deficit), peak_gw, expected_peak_gw, pp_peak_gw, pp_expected_peak_gw};
+    });
+  }
+
+  function krsiHistoryTip(day) {
+    return `${day.d}(${fmtDate(day.d).dow}) · K-RSI ${day.s}점 (${KRSI_TIERS[day.t]})`
+      + ` · ${day.st}일 연속 · 정오 결손 ${krsiDeficit(day.def)}`
+      + (finite(day.fc) ? ` · D+1 예보 ${day.fc}점` : "");
+  }
+
+  // 결측은 막대를 비우고 예보선도 끊는다. 0점은 값과 예보점을 그대로 표시한다.
+  function krsiChart(days, monthly = false) {
+    const width = 1000, left = 36, step = (width - left - 8) / days.length;
+    const top = 24, bottom = monthly ? 212 : 140;
+    const y = score => bottom - score * (bottom - top) / 100;
+    const barWidth = Math.min(step * 0.68, 52);
+    let bg = "", bars = "", labels = "", dots = "", lines = "";
+    let segment = [];
+    function finishLine() {
+      if (segment.length > 1) lines += `<polyline points="${segment.join(" ")}"/>`;
+      segment = [];
+    }
+    days.forEach((day, i) => {
+      const {date, score, t, prelim, fc} = day;
+      const info = fmtDate(date);
+      const x = left + step * (i + 0.5);
+      if (info.isWeekend) bg += `<rect x="${x - step / 2}" y="${top}" width="${step}" height="${bottom - top}" fill="#fff1f2"/>`;
+      labels += `<text x="${x}" y="${bottom + 18}" fill="${info.isWeekend ? "#b91c1c" : "#475569"}">${monthly ? i + 1 : `D+${i}`}</text>`;
+      if (!monthly) labels += `<text x="${x}" y="${bottom + 34}" fill="#64748b">${info.md}(${info.dow})</text>`;
+      if (finite(score)) {
+        const rect = `x="${x - barWidth / 2}" y="${y(score)}" width="${barWidth}" height="${bottom - y(score)}" rx="3"`;
+        const tip = monthly ? day.tip : `${date} · ${prelim ? "중기 예비" : "정량"} · ${score}점 (${KRSI_TIERS[t]})`;
+        bars += `<g class="em-krsi-column t${t}${prelim ? " prelim" : ""}"><title>${esc(tip)}</title>
+          <rect ${rect}/>${prelim ? `<rect ${rect} fill="url(#emKrsiHatch)"/>` : ""}</g>`;
+        const above = finite(fc) && fc > score && y(score) - y(fc) < 18 ? fc : score;
+        labels += `<text class="em-krsi-value" x="${x}" y="${y(above) - 8}">${Math.round(score)}</text>`;
+      }
+      if (finite(fc)) {
+        segment.push(`${x},${y(fc)}`);
+        dots += `<circle cx="${x}" cy="${y(fc)}" r="3.6"><title>${date} · D+1 예보 ${fc}점</title></circle>`;
+      } else finishLine();
+    });
+    finishLine();
+    const grid = [0, 40, 60, 80, 100].map(level => `
+      <text x="16" y="${y(level) + 4}" fill="#64748b">${level}</text>
+      <line x1="${left}" x2="${width - 8}" y1="${y(level)}" y2="${y(level)}" stroke="#94a3b8" stroke-dasharray="${level && level < 100 ? "4 4" : "none"}"/>`).join("");
+    return `<div class="em-krsi-scroll"><svg class="em-krsi-chart ${monthly ? "monthly" : "outlook"}" viewBox="0 0 ${width} ${bottom + (monthly ? 28 : 42)}" role="img" aria-label="${monthly ? `${days[0].date.slice(0, 7)} 일별 K-RSI와 D+1 예보` : "향후 10일 K-RSI 전망"}" text-anchor="middle">
+      ${monthly ? "" : `<defs><pattern id="emKrsiHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="7" fill="#334155" opacity=".28"/></pattern></defs>`}
+      ${bg}${grid}${bars}<g class="em-krsi-fc">${lines}${dots}</g>${labels}
+    </svg></div>`;
+  }
+
+  function krsiPvChart(days) {
+    const width = 1000, left = 36, step = (width - left - 8) / days.length;
+    const top = 22, bottom = 128;
+    const maxGw = Math.max(18, ...days.flatMap(d => [d.pp_peak_gw, d.pp_expected_peak_gw].filter(finite)));
+    const yTop = Math.ceil(maxGw / 5) * 5;
+    const y = gw => bottom - Math.max(0, gw) * (bottom - top) / yTop;
+    const barWidth = Math.min(step * 0.64, 48);
+    let bg = "", bars = "", labels = "", expPts = [];
+    days.forEach((day, i) => {
+      const {date, pp_peak_gw, pp_expected_peak_gw, peak_hour, prelim} = day;
+      const info = fmtDate(date);
+      const x = left + step * (i + 0.5);
+      if (info.isWeekend) bg += `<rect x="${x - step / 2}" y="${top}" width="${step}" height="${bottom - top}" fill="#fff1f2"/>`;
+      labels += `<text x="${x}" y="${bottom + 17}" fill="${info.isWeekend ? "#b91c1c" : "#475569"}">D+${i}</text>`;
+      labels += `<text x="${x}" y="${bottom + 32}" fill="#64748b">${info.md}(${info.dow})</text>`;
+      if (finite(pp_expected_peak_gw)) expPts.push(`${x.toFixed(1)},${y(pp_expected_peak_gw).toFixed(1)}`);
+      if (finite(pp_peak_gw)) {
+        const bh = Math.max(2, bottom - y(pp_peak_gw));
+        const rect = `x="${x - barWidth / 2}" y="${y(pp_peak_gw)}" width="${barWidth}" height="${bh}" rx="3"`;
+        const hrTxt = finite(peak_hour) ? ` (${peak_hour}시)` : "";
+        const tip = `${date} · ${prelim ? "중기 추정" : "PV v8 정량"} PPABTM 피크 예측 ${pp_peak_gw.toFixed(1)} GW${hrTxt}`
+          + (finite(pp_expected_peak_gw) ? ` / 계절 기대 피크 ${pp_expected_peak_gw.toFixed(1)} GW` : "");
+        bars += `<g><title>${esc(tip)}</title><rect ${rect} fill="${prelim ? "#6ee7b7" : "#10b981"}" ${prelim ? 'stroke="#059669" stroke-dasharray="3 2" stroke-width="1"' : ""}/></g>`;
+        labels += `<text class="em-krsi-value" x="${x}" y="${y(pp_peak_gw) - 6}">${pp_peak_gw.toFixed(1)}</text>`;
+      }
+    });
+    const gridVals = [0, Math.round(yTop / 3), Math.round(yTop * 2 / 3), yTop];
+    const grid = gridVals.map(v => `
+      <text x="16" y="${y(v) + 4}" fill="#64748b">${v}G</text>
+      <line x1="${left}" x2="${width - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#94a3b8" stroke-dasharray="${v && v < yTop ? "4 4" : "none"}" opacity="0.5"/>`).join("");
+    const expLine = expPts.length > 1 ? `<polyline points="${expPts.join(" ")}" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3"/>` : "";
+    return `<div class="em-krsi-scroll"><svg class="em-krsi-chart outlook" viewBox="0 0 ${width} ${bottom + 40}" role="img" aria-label="향후 10일 PPABTM 태양광 피크 예측 GW" text-anchor="middle">
+      ${bg}${grid}${bars}${expLine}${labels}
+    </svg></div>`;
+  }
+
+  function renderKrsiHistory(container, history) {
+    const records = new Map();
+    for (const day of Array.isArray(history?.days) ? history.days : []) {
+      if (finite(day?.s) && Number.isInteger(day.t) && KRSI_TIERS[day.t]
+          && typeof day.d === "string" && KRSI_YEARS.includes(Number(day.d.slice(0, 4)))
+          && addIsoDays(day.d, 0) === day.d) records.set(day.d, day);
+    }
+    if (!records.size) {
+      container.innerHTML = `<p role="status" class="em-krsi-page-sub">과거 K-RSI 자료가 준비되면 6년 모자이크 캘린더와 월별 상세 그래프가 표시됩니다.</p>`;
+      return;
+    }
+    const pad = n => String(n).padStart(2, "0");
+    const months = KRSI_YEARS.flatMap(year => Array.from({length: 12}, (_, i) => `${year}-${pad(12 - i)}`));
+    const latest = [...records.keys()].sort().at(-1).slice(0, 7);
+    const monthLabel = ym => `${ym.slice(0, 4)}년 ${Number(ym.slice(5))}월`;
+    const monthLength = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 0)).getUTCDate();
+    const columns = Array.from({length: 31}, (_, i) => i + 1);
+    const filters = KRSI_YEARS.map(year => {
+      const counts = history.years?.[year];
+      return `<button type="button" class="em-krsi-filter" data-year="${year}" aria-pressed="false">${year}
+        <small>${counts ? `유의 ${Number(counts.warn)}일 · 경고 ${Number(counts.alert)}일` : "집계 없음"}</small></button>`;
+    }).join("");
+    const groups = KRSI_YEARS.map(year => {
+      const rows = Array.from({length: 12}, (_, index) => {
+        const ym = `${year}-${pad(index + 1)}`;
+        const last = monthLength(ym);
+        const cells = columns.map(n => {
+          if (n > last) return "<span></span>";
+          const date = `${ym}-${pad(n)}`;
+          const day = records.get(date);
+          return day ? `<span class="em-krsi-cell t${day.t}" title="${esc(krsiHistoryTip(day))}"></span>`
+            : `<span class="em-krsi-cell missing" title="${date} · 자료 없음"></span>`;
+        }).join("");
+        return `<button type="button" class="em-krsi-row" data-month="${ym}" aria-label="${monthLabel(ym)} 일별 상세" aria-controls="emKrsiMonthly">
+          <b>${index + 1}월</b>${cells}</button>`;
+      }).join("");
+      return `<div class="em-krsi-year" id="emKrsiYear${year}"><strong>${year}</strong><div>${rows}</div></div>`;
+    }).join("");
+    const legend = ["정상 0–39", "관심 40–59", "유의 60–79", "경고 80–100"].map((label, t) =>
+      `<span><i class="em-krsi-cell t${t}"></i>${label}</span>`).join("");
+    container.innerHTML = `
+      <div class="em-krsi-page-head">
+        <div><h2>6년 K-RSI 모자이크 캘린더 · 2021–2026</h2>
+        <p class="em-krsi-page-sub">월이나 날짜를 선택하면 아래에 해당 월의 일별 점수와 예보가 표시됩니다.</p></div>
+        <div class="em-krsi-legend">${legend}<span><i class="em-krsi-cell missing"></i>자료 없음</span></div>
+      </div>
+      <div class="em-krsi-filters" role="group" aria-label="연도 선택">
+        <button type="button" class="em-krsi-filter" data-year="all" aria-pressed="true">전체 (6년)</button>${filters}
+      </div>
+      <div class="em-krsi-scroll em-krsi-calendar">
+        <div class="em-krsi-mosaic">
+          <div class="em-krsi-axis"><b>연도</b><b>월</b>${columns.map(n => `<span>${n}</span>`).join("")}</div>
+          ${groups}
+        </div>
+      </div>
+      <div class="em-krsi-page-head">
+        <h2>월별 K-RSI 일별 상세</h2>
+        <select id="emKrsiMonth" aria-label="상세 조회 월">${months.map(ym =>
+          `<option value="${ym}"${ym === latest ? " selected" : ""}>${monthLabel(ym)}</option>`).join("")}</select>
+        <div class="em-krsi-legend"><span><i class="em-krsi-line-key"></i>D+1 10 KST 예보 K-RSI</span></div>
+      </div>
+      <div id="emKrsiMonthly" aria-live="polite"></div>`;
+    const selector = root.document.getElementById("emKrsiMonth");
+    const chart = root.document.getElementById("emKrsiMonthly");
+    const buttons = container.querySelectorAll(".em-krsi-filter");
+    const rows = container.querySelectorAll(".em-krsi-row");
+    let filter = "all";
+    function filterYear(year) {
+      filter = year;
+      buttons.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.year === year)));
+      for (const y of KRSI_YEARS) root.document.getElementById(`emKrsiYear${y}`).hidden = year !== "all" && year !== String(y);
+    }
+    function showMonth(ym) {
+      if (filter !== "all" && !ym.startsWith(filter)) filterYear(ym.slice(0, 4));
+      selector.value = ym;
+      rows.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.month === ym)));
+      const days = Array.from({length: monthLength(ym)}, (_, i) => {
+        const date = `${ym}-${pad(i + 1)}`;
+        const day = records.get(date);
+        return day ? {date, score: day.s, t: day.t, fc: day.fc, tip: krsiHistoryTip(day)} : {date};
+      });
+      chart.innerHTML = days.some(day => finite(day.score)) ? krsiChart(days, true)
+        : `<p class="em-krsi-page-sub">${monthLabel(ym)}에는 K-RSI 자료가 없습니다.</p>`;
+    }
+    buttons.forEach(btn => {
+      btn.onclick = () => {
+        const year = btn.dataset.year;
+        filterYear(year);
+        if (year !== "all" && !selector.value.startsWith(year)) {
+          const last = [...records.keys()].filter(date => date.startsWith(year)).sort().at(-1);
+          showMonth(last ? last.slice(0, 7) : `${year}-12`);
+        }
+      };
+    });
+    rows.forEach(btn => {
+      btn.onclick = () => {
+        showMonth(btn.dataset.month);
+        chart.scrollIntoView?.({block: "nearest"});
+      };
+    });
+    selector.onchange = () => showMonth(selector.value);
+    showMonth(latest);
+  }
+
+  let refreshKrsiPage;
+  root.addEventListener?.("em-role-change", () => refreshKrsiPage?.());
 
   api._normApi = {NORM_GRADES, NORM_AXIS_PCT, NORM_AXIS_SEG, NORM_CLAMP, evaluateNormalPercentile};
   api._lowRenApi = {SOLAR_WEIGHTS, LOW_REN_MAX_DAYS, evaluateLowRen, normalizeSolarOutlook, isHighDemandDay, isMildDay, extractWideTempWarnings};
@@ -1020,28 +1321,48 @@
         const previewTag = res.isPreview ? `<span class="em-staging-inline" title="실제 캘린더 기온·날씨와 무관한 시나리오 점검용 예시">점검 예시</span>` : "";
         if (res.landAlert) {
           const la = res.landAlert;
-          const extras = [];
-          if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
-          if (la.hasSnow) extras.push("적설 지속 유의");
-          if (la.lightLoadNote) extras.push("경부하기·계획정비시 참고");
-          if (la.hasWeakWind) extras.push("육지 약풍 동반");
-          const basisTxt = la.basis === "nwp"
-            ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
-            : la.basis === "mixed"
-              ? `NWP 일사(${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%) + 하늘상태(흐림·강수) 병합 판정`
-              : "태양광 설비권역(호남·충청·영남) 가중 흐림·강수 ≥60%";
-          parts.push(`
-            <div class="em-lowren-bar ${la.level}" role="status">
-              <div class="em-lowren-main">
-                ${previewTag}
-                <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
-                <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
-                ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
-                <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
+          if (la.basis === "krsi" && la.krsi) {
+            const kr = la.krsi;
+            const streakTxt = kr.streak >= 2 ? ` · ${kr.streak}일 연속` : "";
+            const defTxt = kr.deficit_gw >= 0.05 ? `−${kr.deficit_gw.toFixed(1)} GW` : "0.0 GW";
+            const sk = kr.sukub;
+            const resTxt = (sk && finite(sk.supp_reserve_gw)) ? ` · 실시간 예비력 ${sk.supp_reserve_gw.toFixed(1)} GW` : "";
+            parts.push(`
+              <div class="em-lowren-bar ${la.level}" role="status">
+                <div class="em-lowren-main">
+                  ${previewTag}
+                  <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
+                  <strong>K-RSI ${kr.score}점 (${esc(la.rangeLabel)}${esc(streakTxt)})</strong>
+                  <span>· 정오 결손 <b>${esc(defTxt)}</b></span>
+                  <span class="em-lowren-sub">· 공급 ${round1(kr.s)} · 수요·정비 ${round1(kr.d)} · 지속 ${round1(kr.p)}${esc(resTxt)}</span>
+                </div>
+                ${detailBtn}
               </div>
-              ${detailBtn}
-            </div>
-          `);
+            `);
+          } else {
+            const extras = [];
+            if (la.demandTags.length) extras.push(`${la.demandTags.join("·")} 동반`);
+            if (la.hasSnow) extras.push("적설 지속 유의");
+            if (la.lightLoadNote) extras.push("경부하기·계획정비시 참고");
+            if (la.hasWeakWind) extras.push("육지 약풍 동반");
+            const basisTxt = la.basis === "nwp"
+              ? `NWP 09~15시 일사 투과율 ${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%${finite(la.modelsAgreeMin) ? ` · ${la.modelsAgreeMin}개 모델 이상 동의` : ""}`
+              : la.basis === "mixed"
+                ? `NWP 일사(${Math.min(...la.transPcts).toFixed(0)}~${Math.max(...la.transPcts).toFixed(0)}%) + 하늘상태(흐림·강수) 병합 판정`
+                : "태양광 설비권역(호남·충청·영남) 가중 흐림·강수 ≥60%";
+            parts.push(`
+              <div class="em-lowren-bar ${la.level}" role="status">
+                <div class="em-lowren-main">
+                  ${previewTag}
+                  <span class="em-lowren-tag">${la.level === "alert" ? "재생e 출력 저하 경고" : "재생e 출력 저하 유의"}</span>
+                  <strong>광역 태양광 연속 부진 ${la.days}일 (${esc(la.rangeLabel)})</strong>
+                  ${extras.length ? `<span>· <b>${esc(extras.join(" · "))}</b></span>` : ""}
+                  <span class="em-lowren-sub">· ${esc(basisTxt)}</span>
+                </div>
+                ${detailBtn}
+              </div>
+            `);
+          }
         }
         if (res.jejuAlert) {
           const ja = res.jejuAlert;
@@ -2647,6 +2968,46 @@
         $id("emChartFootnote").textContent = `${sm.note}. 모델은 무차원 이용률(CF %)을 직접 예측하며, 설비용량 변경 시 재학습 없이 최신 용량을 곱해 MW를 산출합니다. Walk-Forward 검증(${rng}, ${bt.eval_slots || 0}시간 · 10–12월 동절기 포함) 기준입니다.`;
       }
 
+      // 한국형 재생e 수급압박지수(K-RSI): 총 태양광 기준이며 화면의 대상·단위 선택과 무관하다.
+      function buildKrsiPanel() {
+        const k = pvData?.krsi;
+        const days = Array.isArray(k?.days) ? k.days.filter(d => d && d.date && finite(d.score)) : [];
+        if (!days.length) return "";
+        const tierCls = {"태양광 관심": "t1", "태양광 유의": "t2", "태양광 경고": "t3"};
+        const pt = v => finite(v) ? String(round1(v)) : "—";
+        const cards = days.map(d => {
+          const info = fmtDate(d.date);
+          const tip = `정오대(11–15시) 예측 ${pt(d.output_gw)} GW / 계절 기대 ${pt(d.expected_gw)} GW (−${pt(d.rel_drop_pct)}%)`
+            + (finite(d.temp_anom) ? ` · 기온 평년차 ${d.temp_anom > 0 ? "+" : ""}${pt(d.temp_anom)}℃` : "")
+            + (d.capped ? " · 휴일 또는 단일일 상한 적용" : "");
+          return `
+              <div class="em-krsi-card ${tierCls[d.tier] || "t0"}" title="${esc(tip)}">
+                <div class="em-krsi-top"><span>D+${Number(d.lead) || 0} · ${esc(info.md)}(${esc(info.dow)})${d.offday && !info.isWeekend ? " 휴일" : ""}${Number(d.streak) >= 2 ? ` · ${Number(d.streak)}일 연속` : ""}</span><i class="em-krsi-tier">${esc(d.tier)}</i></div>
+                <div class="em-krsi-main"><b>${Math.round(d.score)}</b><small>/100</small><em>정오대 결손 ${finite(d.deficit_gw) && d.deficit_gw >= 0.05 ? `−${d.deficit_gw.toFixed(1)}` : "0.0"} GW</em></div>
+                <div class="em-krsi-parts">공급 ${pt(d.s)} · 수요·정비 ${pt(d.d)} · 지속 ${pt(d.p)}${d.capped ? " (상한)" : ""}</div>
+              </div>`;
+        }).join("");
+        const sk = k.sukub;
+        let live = `<span class="em-krsi-live off">공급예비력(Sukub5mToday) 연동 대기</span>`;
+        if (sk && finite(sk.supp_reserve_gw)) {
+          const d0 = days.find(d => d.lead === 0);
+          const stamp = String(sk.kst_iso || "");
+          const hm = stamp.slice(11, 16);
+          const isMidday = stamp.slice(0, 10) === d0?.date && hm >= "11:00" && hm <= "15:00";
+          live = `<span class="em-krsi-live">실시간 공급예비력 ${sk.supp_reserve_gw.toFixed(1)} GW`
+            + (finite(d0?.erosion_pct) ? ` · 잠식률 ${Math.round(d0.erosion_pct)}%` : "")
+            + (hm ? ` <small>${esc(stamp.slice(5, 10).replace("-", "/"))} ${esc(hm)} 기준${isMidday ? "" : " · 낮 시간대 외 참고"}</small>` : "")
+            + `</span>`;
+        }
+        return `
+            <section class="em-krsi" aria-label="한국형 재생e 수급압박지수 K-RSI">
+              <div class="em-pv-head"><span>한국형 재생e 수급압박지수 (K-RSI, D+0–D+3)</span>${live}</div>
+              <div class="em-krsi-grid">${cards}
+              </div>
+              <div class="em-krsi-note">총 태양광 기준 · 정상 0–39 · 관심 40–59 · 유의 60–79 · 경고 80–100 · 공급예비력은 참고값(점수 미반영) · 전력수급 비상단계와 무관</div>
+            </section>`;
+      }
+
       function renderPvForecastChart() {
         const chartHost = $id("emMainChart");
         if (!pvData) {
@@ -2798,6 +3159,7 @@
               <div class="em-pv-kpi"><span>최대 3모델 불확실성 폭</span><b>${spanTxt}</b><em>${esc(spanSub)}</em></div>
               <div class="em-pv-kpi accent"><span>1시간 백테스트 nMAE (${esc(sm.short)})</span><b>${finite(propBm.nmae_pct) ? propBm.nmae_pct.toFixed(2) + "%p" : "—"}</b><em>MAE ${finite(propBm.mae) ? Math.round(propBm.mae).toLocaleString() + " MW" : "—"} · 3모델 평균 대비 ${finite(impMean3) ? impMean3.toFixed(1) + "%" : "—"}</em></div>
             </div>
+            ${buildKrsiPanel()}
             <div class="em-pv-box">
               <div class="em-pv-head"><span>D+0–D+3 24시간 ${esc(sm.short)} ${isCf ? "이용률(%)" : "발전량(MW)"} 시계열 (96시간)</span><span class="em-muted">주황 띠=3모델 범위 · 점선=3모델 평균 · 커서 이동 시 이용률·MW 상세</span></div>
               <svg id="emPvSvg" viewBox="0 0 ${W} ${H}" class="em-pv-svg" role="img" aria-label="D+0–D+3 24시간 태양광 예측 시계열">
@@ -2983,6 +3345,94 @@
         }
       }
 
+      async function renderKrsiPage() {
+        const page = root.document?.getElementById("krsiApp");
+        if (!page) return;
+        if (root.energyRoleGate && root.energyRoleGate.getRole() !== "admin") {
+          page.innerHTML = "";
+          return;
+        }
+        const days = krsiOutlook(bundle, curDoc.rows, pvData);
+        const pt = v => finite(v) ? String(round1(v)) : "—";
+        const sk = pvData?.krsi?.sukub;
+        const d0 = days.find(d => d.lead === 0);
+        let liveHtml = `<span class="em-krsi-live off">실시간 공급예비력(Sukub5mToday) 연동 대기</span>`;
+        if (sk && finite(sk.supp_reserve_gw)) {
+          const stamp = String(sk.kst_iso || "");
+          const hm = stamp.slice(11, 16);
+          const isMidday = stamp.slice(0, 10) === d0?.date && hm >= "11:00" && hm <= "15:00";
+          liveHtml = `<span class="em-krsi-live">실시간 공급예비력 <b>${sk.supp_reserve_gw.toFixed(1)} GW</b>`
+            + (finite(sk.supp_ability_gw) ? ` / 공급능력 ${sk.supp_ability_gw.toFixed(1)} GW` : "")
+            + (finite(d0?.erosion_pct) ? ` · 정오 잠식률 <b>${Math.round(d0.erosion_pct)}%</b>` : "")
+            + (hm ? ` <small>(${esc(stamp.slice(5, 10).replace("-", "/"))} ${esc(hm)} 기준${isMidday ? "" : " · 낮 시간대 외 참고"})</small>` : "")
+            + `</span>`;
+        }
+        const cards = days.map(day => {
+          const {date, lead, score, t, prelim, sky, streak} = day;
+          const info = fmtDate(date);
+          const label = `D+${lead} · ${info.md}(${info.dow})${day.offday && !info.isWeekend ? " 휴일" : ""}`;
+          if (!finite(score)) return `<div class="em-krsi-card em-krsi-detail-card"><b>${label}</b>자료 없음</div>`;
+          const basis = prelim ? "중기 예비" : "정량";
+          const detail = prelim
+            ? `PPABTM 피크 추정 ${pt(day.pp_peak_gw)} GW · ${sky.summary} · 감소율 추정 ${sky.drop}%`
+            : `PPABTM 피크 ${pt(day.pp_peak_gw)} GW · 정오 결손 ${krsiDeficit(day.deficit_gw)}`;
+          const tip = `${label} · ${basis} · ${score}점 (${KRSI_TIERS[t]}) · ${detail}`
+            + (prelim ? "" : ` · 정오 예측 ${pt(day.output_gw)} GW / 기대 ${pt(day.expected_gw)} GW · 평년 기온차 ${fmtSigned(day.temp_anom)}`);
+          return `<div class="em-krsi-card em-krsi-detail-card t${t}${prelim ? " prelim" : ""}" title="${esc(tip)}">
+            <div class="em-krsi-top"><span>${label}</span><span class="em-krsi-basis">${basis}</span></div>
+            <div class="em-krsi-main"><b>${score}</b><small>점</small><i class="em-krsi-tier">${KRSI_TIERS[t]}</i>
+              ${streak >= 2 ? `<span class="em-krsi-streak">${Number(streak)}일 연속</span>` : ""}
+            </div>
+            <div class="em-krsi-meta">${detail}</div>
+            <div class="em-krsi-parts">공급 ${pt(day.s)} · 수요·정비 ${pt(day.d)} · 지속 ${pt(day.p)}${day.capped ? " (상한)" : ""}</div>
+          </div>`;
+        }).join("");
+        const leadRanges = prelim => allStreaks(days.map(day => day.prelim === prelim), 1)
+          .map(({start, end}) => start === end ? `D+${start}` : `D+${start}–D+${end}`).join(", ");
+        const quantitative = leadRanges(false), preliminary = leadRanges(true);
+        page.innerHTML = `
+          <div class="em-krsi-page-head">
+            <div><h2>향후 10일 K-RSI 전망</h2>
+              <p class="em-krsi-page-sub">한국형 재생e 수급압박지수 · 관리자 전용 · 공급예비력은 점수에 반영하지 않습니다.</p>
+            </div>${liveHtml}
+          </div>
+          <div class="em-krsi-legend">
+            ${quantitative ? `<span><i class="em-krsi-solid"></i>${quantitative} 정량</span>` : ""}
+            ${preliminary ? `<span><i class="em-krsi-hatch"></i>${preliminary} 중기 예비</span>` : ""}
+            <span>중기 예비는 하늘 상태로 추정한 값입니다. 빈칸은 자료가 없는 날입니다.</span>
+          </div>
+          ${krsiChart(days)}
+          <div class="em-krsi-legend" style="margin-top:4px">
+            <span><b>향후 10일 PPABTM 태양광 피크 예측 (GW · 한전PPA+자가용 30.06 GW)</b></span>
+            <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#10b981;vertical-align:middle;margin-right:4px"></i>D+0–D+4 PV v8 정량 피크</span>
+            <span><i style="display:inline-block;width:12px;height:10px;border-radius:2px;background:#6ee7b7;border:1px dashed #059669;vertical-align:middle;margin-right:4px"></i>D+5–D+9 중기 하늘 추정 피크</span>
+            <span><i style="display:inline-block;width:16px;border-top:2px dashed #475569;vertical-align:middle;margin-right:4px"></i>계절 기대 피크 (PPABTM)</span>
+          </div>
+          ${krsiPvChart(days)}
+          <div class="em-krsi-grid em-krsi-page-grid">${cards}</div>
+          <div id="emKrsiHistory"><p role="status" class="em-krsi-page-sub">과거 K-RSI 자료를 불러오는 중…</p></div>
+          <details class="em-krsi-guide">
+            <summary>산정 기준 및 검증 요약</summary>
+            <ul>
+              <li><b>총점 (0–100) = 공급결손 S(0–60) + 수요·정비압박 D(0–25) + 연속지속 P(0–18)</b> · 정상 0–39 · 태양광 관심 40–59 · 태양광 유의 60–79 · 태양광 경고 80–100. 전력수급 비상단계와 무관합니다.</li>
+              <li><b>공급결손 S</b>는 정오(11–15시) 총 태양광의 계절 기대치 대비 결손량(GW당 2점, 최대 40)과 감소율(4%당 1점, 최대 20)을 합산합니다.</li>
+              <li><b>중기 예비</b>는 맑음·구름많음·흐림·강수의 감소율을 각각 ${KRSI_SKY_DROP.join("·")}%로 가정합니다. 오전·오후 하늘 상태를 도시별로 평균한 뒤 태양광 설비 비중(${Object.entries(SOLAR_WEIGHTS).map(([city, w]) => `${city} ${w * 100}%`).join(", ")})으로 가중합니다. 자료가 있는 도시만 사용하며 해당 월 중순의 기대 이용률을 적용합니다. 아래 검증 결과는 예비 점수에 적용되지 않습니다.</li>
+              <li><b>수요·정비압박 D</b>는 평일 결손 5 GW 이상일 때 겨울 15 − 1.5×기온편차, 여름 5 + 3×기온편차, 봄·가을 10점입니다. 기온편차가 없으면 0℃를 적용합니다. 주말(정량은 공휴일 포함)에는 D가 0점이고 총점 상한은 59점입니다.</li>
+              <li><b>연속지속 P</b>는 40% 이상 저출력이 2일 연속이면 8점, 3일 12점, 4일 15점, 5일 이상 18점입니다. D+2 이후 단발 저출력은 79점이 상한입니다.</li>
+              <li><b>실적 검증(2022–2026)</b>에서 연평균 유의 이상은 15.6일, 경고는 1.6일이었습니다. 2026년 12월 7–10일 정오 시장수요가 11.0 GW 이상 증가한 구간은 나흘 연속 유의(64–67점)로 나타났습니다.</li>
+            </ul>
+          </details>`;
+        const container = $id("emKrsiHistory");
+        let history = bundle.krsi_history;
+        if (!history && !preloadedBundle && typeof root.fetch === "function") {
+          try {
+            const response = await root.fetch(`energy_main/krsi_history.json?v=${rev}`, {cache: "no-cache"});
+            if (response.ok) history = await response.json();
+          } catch (_) { /* 이력이 아직 배포되지 않은 경우에도 전망을 유지한다. */ }
+        }
+        if (container === $id("emKrsiHistory")) renderKrsiHistory(container, history);
+      }
+
       function renderAll() {
         const rows = buildComparison(bundle, state.baseKey);
         if (!rows.length) return;
@@ -3135,6 +3585,8 @@
         }
       }
       renderAll();
+      refreshKrsiPage = renderKrsiPage;
+      await renderKrsiPage();
     } catch (error) {
       host.innerHTML = `
         <div class="em-card">
