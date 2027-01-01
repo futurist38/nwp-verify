@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kma_land",
+  "label": "기상청 단기 육상예보",
+  "kind": "forecast",
+  "issue": "2027010205",
+  "started_kst": "2027-01-02T05:31:00+09:00",
+  "ended_kst": "2027-01-02T05:31:49+09:00",
+  "duration_s": 49.0,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "obs-hourly",
+  "run_id": "53194777434",
+  "run_attempt": "1"
+}
