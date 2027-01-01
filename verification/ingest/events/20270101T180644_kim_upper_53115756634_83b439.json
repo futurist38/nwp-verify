@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "kim_upper",
+  "label": "KIM 상층",
+  "kind": "model",
+  "issue": "2027010100",
+  "started_kst": "2027-01-01T18:04:32+09:00",
+  "ended_kst": "2027-01-01T18:06:44+09:00",
+  "duration_s": 132.1,
+  "status": "success",
+  "summary": null,
+  "detail": null,
+  "returncode": 0,
+  "workflow": "daily-nwp",
+  "run_id": "53115756634",
+  "run_attempt": "1"
+}
