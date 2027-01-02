@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "classification_version": 3,
+  "source": "nowcast",
+  "label": "GK2A 운량 나우캐스트",
+  "kind": "satellite",
+  "issue": null,
+  "started_kst": "2027-01-02T20:31:54+09:00",
+  "ended_kst": "2027-01-02T20:41:54+09:00",
+  "duration_s": 600.0,
+  "status": "failed",
+  "summary": "시간초과",
+  "detail": "[GK2A] 202701021110 실패(1/3): NetCDF 아님: b''\n[GK2A] 202701021110 실패(2/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ05/api/GK2A/LE2/CLA/KO/data?date=202701021110&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fd3e131fc80>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=300)'))\n[GK2A] 202701021110 실패(3/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ05/api/GK2A/LE2/CLA/KO/data?date=202701021110&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fd3e13582f0>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=300)'))\n[GK2A] 202701021040 실패(1/3): HTTPSConnectionPool(host='apihub-pub.kma.go.kr', port=443): Max retries exceeded with url: /api/typ05/api/GK2A/LE2/CLA/KO/data?date=202701021040&authKey=*** (Caused by ConnectTimeoutError(<HTTPSConnection(host='apihub-pub.kma.go.kr', port=443) at 0x7fd3e1358d70>, 'Connection to apihub-pub.kma.go.kr timed out. (connect timeout=300)'))\n[nowcast] 발령 2027-01-02 11:10:00 UTC\n[GK2A] 202701020810 실패(1/3): NetCDF 아님: b''\n[ingest-status] 시간초과: 600초",
+  "returncode": 124,
+  "workflow": "obs-hourly",
+  "run_id": "53290654200",
+  "run_attempt": "1"
+}
